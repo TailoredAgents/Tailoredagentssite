@@ -5,6 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/server", () => ({after:vi.fn()}));
 vi.mock("@/lib/sms/alerts", () => ({runIncomingSmsAlertWorker:vi.fn(),receiveIncomingSmsAlertStatus:vi.fn().mockResolvedValue(false)}));
 vi.mock("@/lib/meta/lead-alerts", () => ({receiveLeadAlertStatus:vi.fn().mockResolvedValue(false)}));
+vi.mock("@/lib/intelligence/alerts", () => ({receiveIntelligenceAlertStatus:vi.fn().mockResolvedValue(false)}));
 const handlers = vi.hoisted(() => ({ incoming: vi.fn(), status: vi.fn() }));
 const employeeHandlers = vi.hoisted(() => ({ incoming: vi.fn(), status: vi.fn() }));
 vi.mock("@/lib/assistant/employee-notifications", () => ({receiveEmployeeAlertReply:employeeHandlers.incoming,receiveEmployeeNotificationStatus:employeeHandlers.status}));

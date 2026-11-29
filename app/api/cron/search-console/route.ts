@@ -14,6 +14,7 @@ import {runClientSuccessWorker} from '@/lib/client-success/worker';
 import {clientSuccessRemindersEnabled} from '@/lib/client-success/notifications';
 import {runEmployeeNotificationWorker} from '@/lib/assistant/notification-worker';
 import {runAssistantWorker} from '@/lib/assistant/chat-worker';
+import {runIntelligenceWorker} from '@/lib/intelligence/worker';
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -44,12 +45,13 @@ export async function POST(request: Request) {
       voice = { checked: 0, failed: 1 };
       console.error("voice_retention_worker_failed");
     }
-    const [outcomes,callRecordings,metaLeads,metaConversions,assistant] = await Promise.all([
+    const [outcomes,callRecordings,metaLeads,metaConversions,assistant,intelligence] = await Promise.all([
       syncAllSearchConsoleConnections(),
       runCallRecordingWorker().catch(()=>{console.error("call_recording_worker_failed");return {checked:0,failed:1,more:false};}),
       runMetaLeadWorker().catch(()=>{console.error("meta_lead_worker_failed");return {checked:0,failed:1,more:false};}),
       runMetaConversionWorker().catch(()=>{console.error("meta_conversion_worker_failed");return {checked:0,failed:1,more:false};}),
       runAssistantWorker().catch(()=>{console.error('assistant_worker_failed');return {checked:0,failed:1,more:false};}),
+      runIntelligenceWorker().catch(()=>{console.error('intelligence_worker_failed');return {checked:0,failed:1,more:false};}),
     ]);
     const textAlerts = await runIncomingSmsAlertWorker().catch(() => ({ checked: 0, failed: 1, more: false }));
     const leadAlerts = await runLeadAlertWorker().catch(() => ({ checked: 0, failed: 1, more: false }));
@@ -60,8 +62,9 @@ export async function POST(request: Request) {
       AND (lease_expires_at IS NULL OR lease_expires_at < now()) LIMIT 1`);
     return privateJson({
       ok: true,
-      more: assistant.more || introductions.more || Boolean(due.rowCount) || callRecordings.more || metaLeads.more || metaConversions.more || leadAlerts.more || textAlerts.more,
+      more: intelligence.more || assistant.more || introductions.more || Boolean(due.rowCount) || callRecordings.more || metaLeads.more || metaConversions.more || leadAlerts.more || textAlerts.more,
       assistant,
+      intelligence,
       clientSuccess,
       clientAlerts,
       checked: outcomes.length,

@@ -52,6 +52,7 @@ const navigationGroups = [
     label: "Sales & prospects",
     items: [
       { label: "Prospects", href: "/dashboard/leads", icon: UsersRound },
+      { label: "Lead Intelligence", href: "/dashboard/intelligence", icon: Sparkles },
       { label: "Meetings & notes", href: "/dashboard/meetings", icon: NotebookPen },
       { label: "Sales", href: "/dashboard/sales", icon: Columns3 },
       { label: "Website Builder", href: "/dashboard/sales/factory", icon: PanelsTopLeft },
