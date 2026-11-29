@@ -20,9 +20,30 @@ export function normalizePost(raw:unknown,sourceUrl:string):Post{
  const comments=(r.topComments||[]).slice(0,20).flatMap(raw=>{try{const c=z.object({commentId:z.string(),text:z.string(),profileName:z.string().optional(),commentUrl:z.string()}).parse(raw);const cu=facebookUrl(c.commentUrl);if(cu.split('?')[0]!==key)return [];return [{id:c.commentId.slice(0,200),text:c.text.slice(0,1500),author:short(c.profileName,120),url:cu}];}catch{return [];}});
  return {key,url:key,text:r.text.slice(0,8000),authorName:short(r.user?.name,120),authorId:short(r.user?.id,200),postedAt:r.time&&Number.isFinite(Date.parse(r.time))?new Date(r.time).toISOString():null,timeVerified:r.timeSource==='story'&&!!r.time&&Number.isFinite(Date.parse(r.time)),comments};
 }
-export const qualificationSchema=z.object({title:z.string().min(1).max(120),score:z.number().int().min(0).max(100),category:z.enum(['ai_automation','software_integration','website','partnership','irrelevant']),reason:z.string().max(1200),evidence:z.string().max(800),budget:z.string().max(160),suggestedComment:z.string().max(400),uncertainties:z.array(z.string().max(300)).max(6)}).strict();
+export const signalLabels={direct_request:'Direct request',operational_pain:'Operational problem',repetitive_hiring:'Repetitive hiring duties',growth_bottleneck:'Growth bottleneck',integration_gap:'Disconnected systems',partnership:'Partnership potential',irrelevant:'Not relevant'} as const;
+export const assessmentSchema=z.object({
+ signal:z.enum(['direct_request','operational_pain','repetitive_hiring','growth_bottleneck','integration_gap','partnership','irrelevant']),
+ solutionFit:z.number().int().min(0).max(100),buyingIntent:z.number().int().min(0).max(100),confidence:z.enum(['low','medium','high']),
+ problem:z.string().min(1).max(600),possibleHelp:z.string().max(700),discoveryQuestion:z.string().max(300),sourceCommentId:z.string().min(1).max(200).nullable(),
+}).strict();
+// Existing saved assessments remain readable. New provider replies require the expanded contract.
+export const qualificationSchema=z.object({title:z.string().min(1).max(120),score:z.number().int().min(0).max(100),category:z.enum(['ai_automation','software_integration','website','partnership','irrelevant']),reason:z.string().max(1200),evidence:z.string().max(800),budget:z.string().max(160),suggestedComment:z.string().max(400),uncertainties:z.array(z.string().max(300)).max(6),assessment:assessmentSchema.optional()}).strict();
 export type Qualification=z.infer<typeof qualificationSchema>;
-export function qualification(value:unknown,p:Post){const q=qualificationSchema.parse(value);if(q.category!=='irrelevant'&&(!q.evidence||!p.text.includes(q.evidence)&&!p.comments.some(c=>c.text.includes(q.evidence))))throw Error('qualification_evidence');return q;}
+export function qualification(value:unknown,p:Post,requireAssessment=false){
+ const q=(requireAssessment?qualificationSchema.extend({assessment:assessmentSchema}):qualificationSchema).parse(value),a=q.assessment;
+ const source=a?.sourceCommentId?p.comments.find(c=>c.id===a.sourceCommentId):null;
+ if(a?.sourceCommentId&&!source)throw Error('qualification_source');
+ const evidenceMatches=a?(source?.text??p.text).includes(q.evidence):p.text.includes(q.evidence)||p.comments.some(c=>c.text.includes(q.evidence));
+ if(q.category!=='irrelevant'&&(!q.evidence||!evidenceMatches))throw Error('qualification_evidence');
+ if(a){
+  if((q.category==='irrelevant')!==(a.signal==='irrelevant'))throw Error('qualification_signal');
+  if(q.category!=='irrelevant'&&(!a.possibleHelp.trim()||!a.discoveryQuestion.trim()))throw Error('qualification_hypothesis');
+  // Latent problems can rank highly without purchase intent. Weak evidence stays below default SMS priority.
+  q.score=q.category==='irrelevant'?0:Math.min(a.solutionFit,a.confidence==='low'?59:a.confidence==='medium'?89:100);
+  if(q.category==='irrelevant'){a.solutionFit=0;a.buyingIntent=0;q.suggestedComment='';}
+ }
+ return q;
+}
 export function alertText(title:string,draft:string,postUrl:string,crmUrl:string){
  // Keep the original post and review links intact, with a short editable draft.
  const safe=(s:string,n:number)=>s.replace(/[\r\n\t]+/g,' ').slice(0,n);

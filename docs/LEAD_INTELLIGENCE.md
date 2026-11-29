@@ -29,7 +29,7 @@ Open **Sales & prospects → Lead Intelligence**. The page finder also includes 
 
 1. **Public groups:** add a friendly name and a direct `https://www.facebook.com/groups/.../` URL. Up to 25 saved groups in this pilot. Pause an individual group whenever needed. No Facebook login or cookies are requested.
 2. **Settings & activity:** an owner/admin chooses the focus, collection interval, allowance and one alert recipient. Default collection is every 6 hours and disabled. Choose Austin and his receiving mobile; the existing incoming-text alert recipient is offered as a starting value, but is not activated automatically.
-3. **Opportunity queue:** read the original post and source quote, fit score, unknowns and captured comments. Irrelevant posts are hidden from the open view but available under All. Fit score is a model judgment, not a probability or verified sales opportunity.
+3. **Opportunity queue:** read the original post and source quote, opportunity priority, separate solution-fit/buying-intent scores, suggested approach, discovery question and unknowns. Irrelevant posts are hidden from the open view but available under All. Scores are model judgments, not probabilities or verified sales opportunities.
 4. Edit/copy the suggested comment and open the original Facebook post. Check the group's rules and send it yourself. Save the review as Contacted or Replied when that actually happens. Captured comments do not prove someone responded to us.
 5. Create a prospect only when useful, or search/link an existing prospect. Confirm the person's identity; company, email and phone are optional. The source and saved notes stay with the opportunity, and new prospects also receive the post URL/text in their description. New records use `source=manual`, so the inbound introduction agent does not enroll them. Matching email/phone blocks accidental duplicate creation; names alone do not auto-merge people.
 
@@ -94,6 +94,18 @@ A Twilio timeout/worker crash leaves `unknown`, not a resend. Signed callbacks c
 - No paid Apify run, OpenAI classification, real SMS, Facebook post/DM or prospect outreach was performed. Production groups, credentials, activation, actual provider cost and delivery acceptance remain open.
 
 Reproduce the database suite only against the explicitly checked local `ta_intelligence_test` database via `TEST_INTELLIGENCE_DATABASE_URL`; `npx vitest run lib/intelligence lib/twilio/routes.test.ts`. Browser fixtures use isolated `ta_reporting_browser_test` on localhost port 55473; seed with `scripts/seed-reporting-preview.mjs`, then `npx playwright test --config playwright.intelligence.config.ts`. Keep production credentials out of both test environments.
+
+## Broader business-needs qualification — November 29 follow-up
+
+The classifier now looks beyond explicit requests for software: operational problems, specific repetitive hiring duties, growth bottlenecks, disconnected systems and partnership potential. A person does not have to mention AI, software, budget or buying intent to qualify. Hiring analysis considers described duties, not blanket employee replacement; vague titles, job seekers, physical work and unsupported assumptions about licensed judgment should not become strong automation opportunities.
+
+Each new assessment separates **solution fit** from **buying intent**, with evidence confidence, what the person described, a tentative way we could help and one discovery question. Queue/SMS priority is solution fit capped at 59 for low confidence, 89 for medium and 100 for high. Buying intent does not reduce priority: a concrete, high-confidence invoice-entry problem can meet the default 80 alert threshold despite zero stated purchasing intent. Changing the threshold below 60 can allow low-confidence alerts; scores remain judgments requiring review.
+
+Relevant evidence must be an exact quote from the selected original post or identified captured comment. Commenter needs remain attributed to that commenter, including the suggested prospect-name default. Missing identity, workflow exceptions and budgets stay uncertain. The classifier drafts a useful question; it cannot post, DM or create prospects itself.
+
+Existing saved assessments stay readable as earlier combined-score reviews and are not automatically rerun or charged again. The new JSON fields use the existing storage; no new migration beyond the pilot's 0078 is needed. Collection switches, $50 allowance, per-request reservations, SMS limits and manual outreach remain unchanged.
+
+Follow-up verification: **48 targeted tests passed** with the isolated PostgreSQL database, including high-fit/zero-intent alert eligibility, confidence caps, legacy compatibility, selected-speaker evidence and required new-provider output. The two desktop/phone Playwright flows, scoped accessibility checks, typecheck, lint and production build also passed. These use synthetic provider responses and validate the contract and pipeline, not real-model judgment. Real classification precision, noise and cost still need a reviewed pilot sample before expanding collection. No paid classification or actual alert was sent for this change.
 
 ## Later improvements
 
