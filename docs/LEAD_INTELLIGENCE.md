@@ -128,3 +128,20 @@ Live AI acceptance: all **22 posts were assessed**, with **5 relevant/possible c
 No item met the 80-point alert threshold, so no real SMS was generated or delivered during this acceptance pass; end-to-end notification delivery remains unverified for this feature. No fake high score or dummy prospect was created to force a send. Review actual high-fit alert delivery when one qualifies. One manual worker trigger overlapped a scheduled Render run and Render canceled the older run; final import and all assessments completed, with no second Apify collection created. For future checks, prefer normal five-minute scheduler cycles and avoid manually triggering over an active run.
 
 Remaining: review accepted and rejected posts after ordinary collection cycles, assess usefulness/source quality, verify a naturally qualifying SMS and explicit prospect conversion when appropriate, and renew the token before expiry. The capped pipeline is operational; no subscription or larger spend was approved by this setup.
+
+### Expanded to all 11 shortlisted groups — November 29, 2026
+
+At Austin's explicit request, added eight sources to the existing three through the production CRM. Verified **11 active groups**, with all eleven marked **Included** and no duplicate URLs. The added sources are:
+
+- [Canton Business Club](https://www.facebook.com/groups/2539178402883849/)
+- [Cleaning Business Owners Networking Group](https://www.facebook.com/groups/cleaningbusinessownersnetworkinggroup/)
+- [Lawn Care Business Owners (with Mike Andes)](https://www.facebook.com/groups/landscapebusiness/)
+- [Handyman Business Owners: Trade Talk & Business Growth](https://www.facebook.com/groups/525026358915707/)
+- [GoHighLevel Agency Owners](https://www.facebook.com/groups/gohighlevelagencyowners/)
+- [Cleaning Business Owners](https://www.facebook.com/groups/2331330603669878/)
+- [Claude for Law Firms](https://www.facebook.com/groups/1298937975750503/)
+- [Small business owners/entrepreneurs](https://www.facebook.com/groups/2815042615255352/)
+
+Verified collection remains enabled every six hours, the monthly allowance remains $50, and SMS remains Austin-only at priority 80, maximum five/day, 9 AM–6 PM Eastern. No credentials, permissions, budget, cadence or application code changed. No extra collection was manually triggered. The next scheduled collection will attempt the expanded list; the completed 22-post run above covers only the original three groups.
+
+Actual collection from the eight additions remains unverified. Prior research did not establish anonymous feed access for five shortlisted groups; inclusion is not evidence that Apify can retrieve them. Keep existing public-access boundaries. The unchanged $0.50 per-run charge limit and provider account credit can limit coverage before all groups are collected. Review per-source results and errors after ordinary scheduled collection before claiming coverage of all eleven.
