@@ -34,6 +34,45 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  it('deduplicates posts and preserves reviewed draft/status on another import',async()=>{const o=await opportunity();await updateOpportunity(member,{...o,status:'contacted',draft:'My own words',notes:'I posted'});await importPost(ws,src,raw);const data=await workspace(owner);expect(data.items).toHaveLength(1);expect(data.items[0]).toMatchObject({status:'contacted',draft:'My own words'});await expect(updateOpportunity(member,{...o,status:'dismissed'})).rejects.toThrow('Refresh');expect((await db.query('SELECT 1 FROM leads')).rowCount).toBe(0);});
  it('atomically shares the budget across paid lanes',async()=>{await db.query('UPDATE intelligence_settings SET monthly_limit_micros=500000 WHERE workspace_id=$1',[ws]);const results=await Promise.all(Array.from({length:4},()=>transaction(d=>reserve(d,ws,'collection',500000))));expect(results.filter(Boolean)).toHaveLength(1);expect((await workspace(owner)).used).toBe(.5);});
  it('uses one provider POST under concurrent workers, then imports and qualifies',async()=>{await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);expect(fixture.start).toHaveBeenCalledTimes(1);fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',usageTotalUsd:.02}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();await runIntelligenceWorker();const o=(await workspace(owner)).items[0];expect(o.qualification?.title).toBe(q.title);expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).used).toBe(.022);});
+ it('accepts the daytime schedule and makes an interval change due without altering alert limits',async()=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  await saveSettings(owner,{...defaults,enabled:true,interval_minutes:30});
+  const settings=(await db.query('SELECT *,next_run_at<=now() due FROM intelligence_settings WHERE workspace_id=$1',[ws])).rows[0];
+  expect(settings).toMatchObject({interval_minutes:30,due:true,minimum_score:80,monthly_limit_micros:'50000000',alerts_enabled:false});
+ });
+ async function completeRun(rows:unknown[],cost=.02){
+  await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',usageTotalUsd:cost}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(rows);await runIntelligenceWorker();
+ }
+ async function startNextRun(){
+  fixture.start.mockResolvedValue({id:'run67890',defaultDatasetId:'dataset67890'});await db.query('UPDATE intelligence_settings SET next_run_at=now()');
+  // SKIP LOCKED can defer collection while qualification reserves its allowance.
+  for(let i=0;i<5&&fixture.start.mock.calls.length<2;i++)await runIntelligenceWorker();
+  expect(fixture.start).toHaveBeenCalledTimes(2);
+ }
+ it('narrows the next scan after a complete import, counts duplicates and never requalifies them',async()=>{
+  await completeRun([raw]);await runIntelligenceWorker();expect(fixture.qualify).toHaveBeenCalledTimes(1);
+  expect((await workspace(owner)).runs[0]).toMatchObject({new_posts:1,duplicate_posts:0,lookback_hours:48});
+  await startNextRun();
+  expect(fixture.start.mock.calls[1][1]).toBe(2);
+  fixture.apify.mockResolvedValueOnce({data:{id:'run67890',defaultDatasetId:'dataset67890',status:'SUCCEEDED',usageTotalUsd:.01}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();await runIntelligenceWorker();
+  expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).runs[0]).toMatchObject({new_posts:0,duplicate_posts:1});
+ });
+ it('preserves a two-day initial window for a newly added group',async()=>{
+  await completeRun([raw]);await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'New group',enabled:true});
+  await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(48);
+ });
+ it.each(['charge','post limit','invalid row'])('does not advance the collection window after %s uncertainty',async reason=>{
+  const rows=reason==='post limit'?Array.from({length:20},(_,i)=>({...raw,url:group+'posts/'+(800+i)+'/'})):reason==='invalid row'?[{...raw,inputUrl:'https://evil.test/'}]:[raw];
+  await completeRun(rows,reason==='charge'?.5:.02);expect((await workspace(owner)).runs[0].error_code).toBeTruthy();
+  await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(48);
+ });
+ it('qualifies fresh posts before older backlog and preserves duplicate assessments',async()=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  for(let i=0;i<5;i++)await importPost(ws,src,{...raw,url:group+'posts/'+(900+i)+'/'});
+  await db.query("UPDATE intelligence_opportunities SET time_verified=true,posted_at=now()-interval '1 day'");
+  await db.query("UPDATE intelligence_opportunities SET posted_at=now()-interval '1 minute' WHERE post_url=$1",[group+'posts/904/']);
+  await runIntelligenceWorker();expect(fixture.qualify.mock.calls.some(([post])=>post.url===group+'posts/904/')).toBe(true);
+ });
  it('holds uncertain collection charges and does not create another run',async()=>{fixture.start.mockRejectedValueOnce(Error('timeout'));await runIntelligenceWorker();await db.query('UPDATE intelligence_settings SET next_run_at=now()');await runIntelligenceWorker();expect(fixture.start).toHaveBeenCalledTimes(1);expect((await workspace(owner)).runs[0].status).toBe('unknown');expect((await workspace(owner)).used).toBe(.5);});
  it('does not retry expired AI jobs or call providers when disabled',async()=>{const o=await opportunity();await db.query("UPDATE intelligence_opportunities SET qualification_status='working',lease_until=now()-interval '1 minute' WHERE id=$1",[o.id]);await runIntelligenceWorker();expect(fixture.qualify).not.toHaveBeenCalled();expect((await workspace(owner)).items[0].error_code).toBe('qualification_unknown');vi.stubEnv('LEAD_INTELLIGENCE_ENABLED','false');fixture.start.mockClear();await runIntelligenceWorker();expect(fixture.start).not.toHaveBeenCalled();});
  it('creates an idempotent manual prospect without an automatic introduction',async()=>{const o=await opportunity();const ids=await Promise.all([prospect(member,{id:o.id,name:'Confirmed person'}),prospect(member,{id:o.id,name:'Confirmed person'})]);expect(ids[0]).toBe(ids[1]);const lead=(await db.query('SELECT * FROM leads')).rows[0];expect(lead.source).toBe('manual');expect(lead.description).toContain(o.post_url);expect((await db.query('SELECT 1 FROM lead_intro_jobs')).rowCount).toBe(0);});

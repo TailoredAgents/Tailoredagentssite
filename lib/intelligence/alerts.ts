@@ -6,6 +6,7 @@ import {createSms,fetchSms,TwilioProviderError} from '@/lib/twilio/provider';
 import {TwilioWebhookError} from '@/lib/twilio/webhook';
 import {transaction,reserve} from './service';
 import {alertText} from './contract';
+import {freshOpportunityOrder} from './collection-policy';
 
 export async function runAlert(now=new Date()){
  const config=getTwilioConfiguration();if(!config.enabled||!config.ready)return false;
@@ -23,7 +24,7 @@ export async function runAlert(now=new Date()){
  AND NOT EXISTS(SELECT 1 FROM crm_channel_preferences p WHERE p.workspace_id=o.workspace_id AND p.channel='sms' AND p.normalized_address=s.recipient_phone AND p.status='blocked')
  AND (SELECT count(*) FROM intelligence_alerts a WHERE a.workspace_id=o.workspace_id AND (a.created_at AT TIME ZONE 'America/New_York')::date=($3::timestamptz AT TIME ZONE 'America/New_York')::date)<5
  AND EXTRACT(hour FROM $3::timestamptz AT TIME ZONE 'America/New_York') BETWEEN 9 AND 17
- ORDER BY o.score DESC,o.created_at LIMIT 1 FOR UPDATE OF o,s SKIP LOCKED`,[config.accountSid,config.phoneNumber,now.toISOString()])).rows[0];if(!o)return null;
+ ORDER BY ${freshOpportunityOrder} LIMIT 1 FOR UPDATE OF o,s SKIP LOCKED`,[config.accountSid,config.phoneNumber,now.toISOString()])).rows[0];if(!o)return null;
  const text=alertText(o.qualification.title,o.draft,o.post_url,`${config.baseUrl}/dashboard/intelligence?opportunity=${o.id}`);
  if(text.length>600)return null;
  if(!await reserve(db,o.workspace_id,'sms',500000))return null;

@@ -18,8 +18,9 @@ export async function apify(path:string,body?:unknown){
  const token=process.env.APIFY_API_TOKEN?.trim();if(!token)throw Error('apify_not_configured');
  return boundedJson(await fetch('https://api.apify.com/v2/'+path,{method:body?'POST':'GET',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20_000),cache:'no-store'}));
 }
-export async function startCollection(urls:string[]){
- return (await apify(`actors/${ACTOR}/runs?maxTotalChargeUsd=0.5&timeout=300&restartOnError=false`,{startUrls:urls.map(url=>({url})),viewOption:'CHRONOLOGICAL',onlyPostsNewerThan:'2 days',maxItems:20,includeComments:true,fetchAllComments:false,includeCommentReplies:false,monitoringMode:false})).data;
+export async function startCollection(urls:string[],lookbackHours=48){
+ if(!Number.isInteger(lookbackHours)||lookbackHours<2||lookbackHours>48)throw Error('invalid_collection_window');
+ return (await apify(`actors/${ACTOR}/runs?maxTotalChargeUsd=0.5&timeout=300&restartOnError=false`,{startUrls:urls.map(url=>({url})),viewOption:'CHRONOLOGICAL',onlyPostsNewerThanHours:lookbackHours,maxItems:20,includeComments:true,fetchAllComments:false,includeCommentReplies:false,monitoringMode:false})).data;
 }
 export async function qualifyPost(post:Post,focus:string){
  const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw Error('ai_not_configured');

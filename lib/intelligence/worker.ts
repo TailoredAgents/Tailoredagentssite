@@ -5,12 +5,13 @@ import {transaction,reserve,lockSettings} from './service';
 import {apify,startCollection,qualifyPost} from './provider';
 import {normalizePost,facebookUrl,type Post} from './contract';
 import {runAlert} from './alerts';
+import {collectionHours,nextCollectionAt,freshOpportunityOrder} from './collection-policy';
 
 type Source={id:string;url:string};
 const providerId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9]{5,40}$/.test(v);
 export async function importPost(workspaceId:string,source:Source,raw:unknown){
- const p=normalizePost(raw,source.url);await getDatabasePool().query(`INSERT INTO intelligence_opportunities(id,workspace_id,source_id,source_key,post_url,original_text,author_name,author_id,comments,posted_at,time_verified)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) ON CONFLICT(workspace_id,source_key) DO UPDATE SET comments=EXCLUDED.comments,updated_at=now()`,[randomUUID(),workspaceId,source.id,p.key,p.url,p.text,p.authorName,p.authorId,JSON.stringify(p.comments),p.postedAt,p.timeVerified]);
+ const p=normalizePost(raw,source.url);const result=await getDatabasePool().query(`INSERT INTO intelligence_opportunities(id,workspace_id,source_id,source_key,post_url,original_text,author_name,author_id,comments,posted_at,time_verified)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) ON CONFLICT(workspace_id,source_key) DO UPDATE SET comments=EXCLUDED.comments,updated_at=now() RETURNING (xmax=0) AS inserted`,[randomUUID(),workspaceId,source.id,p.key,p.url,p.text,p.authorName,p.authorId,JSON.stringify(p.comments),p.postedAt,p.timeVerified]);return result.rows[0].inserted as boolean;
 }
 async function collect(){
  const pool=getDatabasePool();
@@ -21,15 +22,21 @@ async function collect(){
  if(row){row.token=randomUUID();await db.query("UPDATE intelligence_runs SET lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",[row.id,row.token]);return row;}
  if(!process.env.APIFY_API_TOKEN)return null;
  const s=(await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active' WHERE s.enabled AND s.next_run_at<=now() AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled) AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown')) ORDER BY s.next_run_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)).rows[0];if(!s)return null;
- await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '1 minute'*interval_minutes WHERE workspace_id=$1",[s.workspace_id]);
+ const now=new Date();await db.query('UPDATE intelligence_settings SET next_run_at=$2 WHERE workspace_id=$1',[s.workspace_id,nextCollectionAt(now,s.interval_minutes)]);
  const spend=await reserve(db,s.workspace_id,'collection',500000);if(!spend)return null;
- const sources=(await db.query('SELECT id,url FROM intelligence_sources WHERE workspace_id=$1 AND enabled ORDER BY id LIMIT 25',[s.workspace_id])).rows as Source[];
- const id=randomUUID(),token=randomUUID();await db.query("INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,lease_token,lease_until) VALUES($1,$2,$3,$4::jsonb,$5,now()+interval '2 minutes')",[id,s.workspace_id,spend,JSON.stringify(sources),token]);return {id,workspace_id:s.workspace_id,status:'starting',source_snapshot:sources,spend_id:spend,token};
+ const groups=(await db.query(`SELECT g.id,g.url,(SELECT max(r.created_at) FROM intelligence_runs r WHERE r.workspace_id=g.workspace_id AND r.status='completed' AND r.error_code IS NULL AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id::text))) AS checkpoint FROM intelligence_sources g WHERE g.workspace_id=$1 AND g.enabled ORDER BY g.id LIMIT 25`,[s.workspace_id])).rows;
+ const hours=collectionHours(groups.map(g=>g.checkpoint),now);
+ const sources=groups.map(({id,url})=>({id,url})) as Source[];
+ // Rotate the first group so a capped batch does not always favor the same sources.
+ const previous=(await db.query('SELECT source_snapshot FROM intelligence_runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 1',[s.workspace_id])).rows[0]?.source_snapshot as Source[]|undefined;
+ const first=previous?.[0]?.id,index=sources.findIndex(source=>source.id===first);
+ if(index>=0)sources.push(...sources.splice(0,index+1));
+ const id=randomUUID(),token=randomUUID();await db.query("INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,lease_token,lease_until,lookback_hours,new_posts,duplicate_posts) VALUES($1,$2,$3,$4::jsonb,$5,now()+interval '2 minutes',$6,0,0)",[id,s.workspace_id,spend,JSON.stringify(sources),token,hours]);return {id,workspace_id:s.workspace_id,status:'starting',source_snapshot:sources,spend_id:spend,token,lookback_hours:hours};
  });if(!job)return false;
  const sources=job.source_snapshot as Source[];
  try{
  if(job.status==='starting'){
- const r=await startCollection(sources.map(s=>s.url));if(!providerId(r?.id)||!providerId(r?.defaultDatasetId))throw Error('invalid_provider_identity');
+ const r=await startCollection(sources.map(s=>s.url),job.lookback_hours);if(!providerId(r?.id)||!providerId(r?.defaultDatasetId))throw Error('invalid_provider_identity');
  await pool.query("UPDATE intelligence_runs SET provider_id=$2,dataset_id=$3,status='running',lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$4 AND status IN ('starting','unknown')",[job.id,r.id,r.defaultDatasetId,job.token]);return true;
  }
  if(!providerId(job.provider_id)||!providerId(job.dataset_id))throw Error('invalid_provider_identity');
@@ -40,20 +47,23 @@ async function collect(){
  if(!['SUCCEEDED','FAILED','TIMED-OUT','ABORTED'].includes(r.status))throw Error('unknown_provider_status');
  // Only release the unused reservation when the provider confirms a final cost.
  await transaction(async db=>{await lockSettings(db,job.workspace_id);if(typeof r.usageTotalUsd==='number'&&Number.isFinite(r.usageTotalUsd)&&r.usageTotalUsd>=0){const cost=Math.ceil(r.usageTotalUsd*1e6);await db.query('UPDATE intelligence_spend SET reserved_micros=$2 WHERE id=$1',[job.spend_id,cost]);if(cost>500000)await db.query('UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1',[job.workspace_id]);}
- await db.query("UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,r.status==='SUCCEEDED'?'importing':'failed',r.status==='SUCCEEDED'?null:'provider_run_failed']);});return true;
+ await db.query("UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,r.status==='SUCCEEDED'?'importing':'failed',r.status!=='SUCCEEDED'?'provider_run_failed':typeof r.usageTotalUsd!=='number'||r.usageTotalUsd>=.49?'collection_coverage_uncertain':null]);});return true;
  }
  const offset=Number(job.item_offset),limit=Math.min(100,500-offset);
  const rows=await apify(`datasets/${job.dataset_id}/items?format=json&clean=true&offset=${offset}&limit=${limit}`);
- if(!Array.isArray(rows)||rows.length>limit)throw Error('invalid_dataset');let imported=0,rejected=0;
+ if(!Array.isArray(rows)||rows.length>limit)throw Error('invalid_dataset');let imported=0,rejected=0,newPosts=0;const counts=new Map<string,number>();
  for(const raw of rows){
  let source:Source|undefined;try{const input=facebookUrl(raw.inputUrl||raw.facebookUrl,true);source=sources.find(s=>s.url===input);}catch{}
  if(!source){rejected++;continue;}
+ counts.set(source.id,(counts.get(source.id)||0)+1);
  // A group paused while a collection was running no longer imports new opportunities.
  if(!(await pool.query('SELECT 1 FROM intelligence_sources WHERE workspace_id=$1 AND id=$2 AND enabled',[job.workspace_id,source.id])).rowCount)continue;
- try{await importPost(job.workspace_id,source,raw);imported++;}catch(e){if(e instanceof Error&&(e.message.includes('Post')||e.message.includes('URL')||e.message.includes('post')||e.name==='ZodError'))rejected++;else throw e;}
+ try{if(await importPost(job.workspace_id,source,raw))newPosts++;imported++;}catch(e){if(e instanceof Error&&(e.message.includes('Post')||e.message.includes('URL')||e.message.includes('post')||e.name==='ZodError'))rejected++;else throw e;}
  }
  const done=rows.length<limit||offset+rows.length>=500;
- await pool.query("UPDATE intelligence_runs SET item_offset=item_offset+$3,imported=imported+$4,status=$5,error_code=COALESCE($6,error_code),lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,rows.length,imported,done?'completed':'importing',rejected?'some_rows_rejected':null]);
+ // Full pages are conservatively incomplete too: a group's rows can straddle pages.
+ const warning=rejected?'some_rows_rejected':rows.length===limit||[...counts.values()].some(n=>n>=20)?'collection_coverage_uncertain':null;
+ await pool.query("UPDATE intelligence_runs SET item_offset=item_offset+$3,imported=imported+$4,status=$5,error_code=COALESCE($6,error_code),new_posts=COALESCE(new_posts,0)+$7,duplicate_posts=COALESCE(duplicate_posts,0)+$8,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,rows.length,imported,done?'completed':'importing',warning,newPosts,imported-newPosts]);
  }catch{await pool.query("UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,job.status==='starting'?'unknown':'failed',job.status==='starting'?'collection_start_unknown':'collection_read_failed']);}
  return true;
 }
@@ -61,7 +71,7 @@ async function qualify(){
  if(!process.env.OPENAI_API_KEY)return false;const pool=getDatabasePool();
  await pool.query("UPDATE intelligence_opportunities SET qualification_status='failed',error_code='qualification_unknown',lease_until=NULL WHERE qualification_status='working' AND lease_until<now()");
  const job=await transaction(async db=>{
- const o=(await db.query(`SELECT o.*,s.focus FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled WHERE s.enabled AND o.qualification_status='pending' AND o.status<>'dismissed' ORDER BY o.created_at LIMIT 1 FOR UPDATE OF o SKIP LOCKED`)).rows[0];if(!o)return null;
+ const o=(await db.query(`SELECT o.*,s.focus FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled WHERE s.enabled AND o.qualification_status='pending' AND o.status<>'dismissed' ORDER BY ${freshOpportunityOrder} LIMIT 1 FOR UPDATE OF o SKIP LOCKED`)).rows[0];if(!o)return null;
  const spend=await reserve(db,o.workspace_id,'ai',10000);if(!spend)return null;const token=randomUUID();await db.query("UPDATE intelligence_opportunities SET qualification_status='working',lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",[o.id,token]);return {...o,token,spend};
  });if(!job)return false;
  const p:Post={key:job.source_key,url:job.post_url,text:job.original_text,authorName:job.author_name,authorId:job.author_id,postedAt:job.posted_at?.toISOString()??null,timeVerified:job.time_verified,comments:job.comments};
