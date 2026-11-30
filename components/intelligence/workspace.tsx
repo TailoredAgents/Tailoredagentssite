@@ -40,7 +40,7 @@ function SettingsForm({data,busy,action}:{data:Workspace;busy:boolean;action:Act
  <p className="intel-help">The $50 pilot covers this feature’s tracked runs, AI reservations and SMS reservations. Your Apify subscription and unrelated account usage are separate. Unknown charges stay reserved. Collection stops when the allowance runs out.</p>
  <label className="intel-check"><input type="checkbox" checked={s.alerts_enabled} onChange={e=>set({...s,alerts_enabled:e.target.checked})}/> Text me high-fit opportunities</label>
  <div className="intel-form-grid"><label>Receiving teammate<select value={s.recipient_user_id} onChange={e=>set({...s,recipient_user_id:e.target.value})}><option value="">Choose teammate</option>{data.members.map(m=><option value={m.id} key={m.id}>{m.name}</option>)}</select></label><label>Mobile phone<input type="tel" value={s.recipient_phone} onChange={e=>set({...s,recipient_phone:e.target.value})} placeholder="10-digit US number"/></label><label>Minimum opportunity priority<input type="number" min={0} max={100} value={s.minimum_score} onChange={e=>set({...s,minimum_score:Number(e.target.value)})}/></label></div>
- <p className="intel-help">Only this recipient gets alerts. Up to 5 per day, 9 AM–6 PM Eastern, once per opportunity. Alerts include the post, a short suggested comment and a CRM link. Older opportunities remain in the queue without a late text.</p>
+ <p className="intel-help">Only this recipient gets alerts. Alerts run 24/7, up to 5 per Eastern calendar day, once per opportunity. Alerts include the post, a short suggested comment and a CRM link. Older opportunities remain in the queue without a late text.</p>
  <button className="primary" disabled={busy}>Save settings</button></form></section>;
 }
 function OpportunityDetail({o,canEdit,busy,action}:{o:Opportunity;canEdit:boolean;busy:boolean;action:Action}){
@@ -52,7 +52,7 @@ function OpportunityDetail({o,canEdit,busy,action}:{o:Opportunity;canEdit:boolea
  {a?<section className="intel-assessment" aria-label="Opportunity assessment">
   <span className="intel-signal">{signalLabels[a.signal]}</span>
   <dl className="intel-scores"><div><dt>Solution fit</dt><dd>{a.solutionFit}<small>/100</small></dd></div><div><dt>Buying intent</dt><dd>{a.buyingIntent}<small>/100</small></dd></div><div><dt>Evidence confidence</dt><dd className="intel-confidence">{a.confidence}</dd></div></dl>
-  <p className="intel-help">Fit describes how we might help. Buying intent describes expressed purchasing interest. Neither score confirms a customer or budget. Queue and alert priority use fit, with a confidence limit.</p>
+  <p className="intel-help">Fit describes how we might help. Buying intent describes expressed purchasing interest. Neither score confirms a customer or budget. Buying intent is never added to or averaged into priority. Queue and alert priority use solution fit, with a confidence limit.</p>
   <h3>What they described</h3><p>{a.problem}</p>
   <div className="intel-hypothesis"><h3>How we might help</h3><span>Suggestion to verify</span><p>{a.possibleHelp||'No supported solution hypothesis.'}</p></div>
   {a.discoveryQuestion&&<><h3>What to ask next</h3><p>{a.discoveryQuestion}</p></>}

@@ -87,7 +87,15 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=70,qualification=$2::jsonb,draft=$3 WHERE id=$1",[o.id,JSON.stringify(discovery),'What work is taking the most time right now?']);
   await saveSettings(owner,{...defaults,enabled:true,alerts_enabled:true,minimum_score:65,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
   await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
-  const noon=new Date();noon.setUTCHours(17);await runAlert(noon);expect(fixture.sms).toHaveBeenCalledTimes(1);expect(fixture.sms.mock.calls[0][0].text).toContain(raw.url);await runAlert(noon);expect(fixture.sms).toHaveBeenCalledTimes(1);
+  const night=(await db.query("SELECT ((now() AT TIME ZONE 'America/New_York')::date+time '01:00') AT TIME ZONE 'America/New_York' AS time")).rows[0].time;
+  await runAlert(night);expect(fixture.sms).toHaveBeenCalledTimes(1);expect(fixture.sms.mock.calls[0][0].text).toContain(raw.url);await runAlert(night);expect(fixture.sms).toHaveBeenCalledTimes(1);
+  // Quiet hours are removed; the workspace's daily ceiling and shared budget remain.
+  for(let i=0;i<5;i++){
+   await importPost(ws,src,{...raw,url:group+'posts/'+(2000+i)+'/'});
+   await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=70,qualification=$2::jsonb,draft='What work takes the most time?' WHERE post_url=$1",[group+'posts/'+(2000+i)+'/',JSON.stringify(discovery)]);
+  }
+  for(let i=0;i<6;i++)await runAlert(night);
+  expect(fixture.sms).toHaveBeenCalledTimes(5);
  });
  it('alerts on high fit despite zero buying intent, validates callbacks and never replays unknown sends',async()=>{const o=await opportunity();await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=92,qualification=$2::jsonb,draft=$3 WHERE id=$1",[o.id,JSON.stringify(q),q.suggestedComment]);await saveSettings(owner,{...defaults,enabled:true,alerts_enabled:true,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
  await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);

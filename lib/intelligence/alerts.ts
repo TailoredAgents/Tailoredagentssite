@@ -23,8 +23,12 @@ export async function runAlert(now=new Date()){
  AND NOT EXISTS(SELECT 1 FROM intelligence_alerts a WHERE a.opportunity_id=o.id)
  AND NOT EXISTS(SELECT 1 FROM crm_channel_preferences p WHERE p.workspace_id=o.workspace_id AND p.channel='sms' AND p.normalized_address=s.recipient_phone AND p.status='blocked')
  AND (SELECT count(*) FROM intelligence_alerts a WHERE a.workspace_id=o.workspace_id AND (a.created_at AT TIME ZONE 'America/New_York')::date=($3::timestamptz AT TIME ZONE 'America/New_York')::date)<5
- AND EXTRACT(hour FROM $3::timestamptz AT TIME ZONE 'America/New_York') BETWEEN 9 AND 17
  ORDER BY ${freshOpportunityOrder} LIMIT 1 FOR UPDATE OF o,s SKIP LOCKED`,[config.accountSid,config.phoneNumber,now.toISOString()])).rows[0];if(!o)return null;
+ // The selecting statement may have started before another sender committed. With the
+ // opportunity/settings locks now held, use a fresh snapshot before reserving or sending.
+ const gate=(await db.query(`SELECT EXISTS(SELECT 1 FROM intelligence_alerts WHERE opportunity_id=$1) AS already,
+ (SELECT count(*) FROM intelligence_alerts WHERE workspace_id=$2 AND (created_at AT TIME ZONE 'America/New_York')::date=($3::timestamptz AT TIME ZONE 'America/New_York')::date) AS today`,[o.id,o.workspace_id,now.toISOString()])).rows[0];
+ if(gate.already||Number(gate.today)>=5)return null;
  const text=alertText(o.qualification.title,o.draft,o.post_url,`${config.baseUrl}/dashboard/intelligence?opportunity=${o.id}`);
  if(text.length>600)return null;
  if(!await reserve(db,o.workspace_id,'sms',500000))return null;
