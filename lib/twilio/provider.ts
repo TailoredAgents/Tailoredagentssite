@@ -1,5 +1,6 @@
 import "server-only";
 import twilio from "twilio";
+import { messageCostMicros } from './message-cost';
 import {
   E164_PHONE,
   TWILIO_MESSAGE_SID,
@@ -222,4 +223,16 @@ export async function fetchSms(sid: string): Promise<TwilioSmsResult> {
   } catch (error) {
     throw safeProviderError(error);
   }
+}
+
+/** Separate read-only billing lookup; ordinary mailbox reads still omit price/body. */
+export async function fetchSmsCost(sid: string): Promise<TwilioSmsResult & {costMicros:number|null}> {
+  if (!TWILIO_MESSAGE_SID.test(sid)) throw new TwilioProviderError('rejected', 'Choose a valid SMS message.');
+  const {api,config}=client();
+  try {
+    const raw=await api.messages(sid).fetch();
+    const message=normalized(raw,config.accountSid);
+    if(message.sid!==sid) throw new TwilioProviderError('rejected','Twilio returned a different message.');
+    return {...message,costMicros:messageCostMicros(raw.price,raw.priceUnit)};
+  } catch(error) { throw safeProviderError(error); }
 }

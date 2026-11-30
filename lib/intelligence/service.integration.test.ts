@@ -3,15 +3,16 @@ import {readFile,readdir} from 'node:fs/promises';
 import {beforeAll,beforeEach,afterAll,describe,it,expect,vi} from 'vitest';
 import type {DashboardContext} from '@/lib/dashboard/data';
 import {getDatabasePool} from '@/lib/dashboard/db';
-const fixture=vi.hoisted(()=>({context:null as DashboardContext|null,start:vi.fn(),apify:vi.fn(),qualify:vi.fn(),sms:vi.fn(),fetchSms:vi.fn(),config:{enabled:true,ready:true,accountSid:'AC'+'a'.repeat(32),phoneNumber:'+15005550006',baseUrl:'https://www.tailoredagents.com'}}));
+const fixture=vi.hoisted(()=>({context:null as DashboardContext|null,start:vi.fn(),apify:vi.fn(),qualify:vi.fn(),sms:vi.fn(),fetchSms:vi.fn(),cost:vi.fn(),config:{enabled:true,ready:true,accountSid:'AC'+'a'.repeat(32),phoneNumber:'+15005550006',baseUrl:'https://www.tailoredagents.com'}}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/dashboard/data',()=>({getOptionalDashboardContext:async()=>fixture.context}));
 vi.mock('@/lib/twilio/config',()=>({getTwilioConfiguration:()=>fixture.config,TWILIO_MESSAGE_SID:/^SM[0-9a-f]{32}$/i}));
-vi.mock('@/lib/twilio/provider',()=>({createSms:fixture.sms,fetchSms:fixture.fetchSms,TwilioProviderError:class extends Error{outcome='unknown';}}));
+vi.mock('@/lib/twilio/provider',()=>({createSms:fixture.sms,fetchSms:fixture.fetchSms,fetchSmsCost:fixture.cost,TwilioProviderError:class extends Error{outcome='unknown';}}));
 vi.mock('./provider',()=>({startCollection:fixture.start,apify:fixture.apify,qualifyPost:fixture.qualify}));
 import {workspace,saveSettings,source,updateOpportunity,prospect,transaction,reserve,defaults} from './service';
 import {runIntelligenceWorker,importPost} from './worker';
 import {runAlert,receiveIntelligenceAlertStatus} from './alerts';
+import {reconcileSmsCosts} from './sms-costs';
 import {GET,POST} from '@/app/api/intelligence/route';
 const url=process.env.TEST_INTELLIGENCE_DATABASE_URL,ws='00000000-0000-4000-8000-000000000001',ws2='a07b7fd3-886e-432a-8abb-16d06180a889';
 function context(id:string,workspaceId=ws,role:DashboardContext['role']='owner'):DashboardContext{return {user:{id,name:id,email:id+'@example.test'},workspace:{id:workspaceId,slug:'test',name:'Synthetic'},role};}
@@ -24,7 +25,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  beforeEach(async()=>{
  await db.query('TRUNCATE intelligence_spend,intelligence_settings,intelligence_sources,"user",leads,audit_logs,sms_numbers,request_rate_limits CASCADE');await db.query("INSERT INTO workspaces(id,slug,name,kind,status) VALUES($1,'intel-other','Other','internal','active') ON CONFLICT DO NOTHING",[ws2]);
  for(const c of [owner,member,viewer,other]){await db.query('INSERT INTO "user"(id,name,email) VALUES($1,$2,$3)',[c.user.id,c.user.name,c.user.email]);await db.query("INSERT INTO workspace_memberships(id,workspace_id,user_id,role,status) VALUES($1,$2,$3,$4,'active')",[randomUUID(),c.workspace.id,c.user.id,c.role]);}
- vi.stubEnv('LEAD_INTELLIGENCE_ENABLED','true');vi.stubEnv('APIFY_API_TOKEN','synthetic-only');vi.stubEnv('OPENAI_API_KEY','synthetic-only');fixture.context=owner;fixture.start.mockReset().mockResolvedValue({id:'run12345',defaultDatasetId:'dataset12345'});fixture.apify.mockReset();fixture.qualify.mockReset().mockResolvedValue({qualification:q,costMicros:2000});fixture.sms.mockReset().mockResolvedValue({sid:'SM'+'b'.repeat(32),status:'queued',accountSid:fixture.config.accountSid,from:fixture.config.phoneNumber,to:'+15005550009'});
+ vi.stubEnv('LEAD_INTELLIGENCE_ENABLED','true');vi.stubEnv('APIFY_API_TOKEN','synthetic-only');vi.stubEnv('OPENAI_API_KEY','synthetic-only');fixture.cost.mockReset();fixture.context=owner;fixture.start.mockReset().mockResolvedValue({id:'run12345',defaultDatasetId:'dataset12345'});fixture.apify.mockReset();fixture.qualify.mockReset().mockResolvedValue({qualification:q,costMicros:2000});fixture.sms.mockReset().mockResolvedValue({sid:'SM'+'b'.repeat(32),status:'queued',accountSid:fixture.config.accountSid,from:fixture.config.phoneNumber,to:'+15005550009'});
  await source(owner,{url:group,name:'Synthetic group',enabled:true});src=(await workspace(owner)).sources[0];await saveSettings(owner,{...defaults,enabled:true,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
  });
  afterAll(async()=>{await db?.end();delete (globalThis as {tailoredAgentsDatabasePool?:unknown}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();});
@@ -103,4 +104,58 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  await receiveIntelligenceAlertStatus(alert.id,{MessageSid:'SM'+'b'.repeat(32),MessageStatus:'delivered',AccountSid:fixture.config.accountSid,From:fixture.config.phoneNumber,To:'+15005550009'});await receiveIntelligenceAlertStatus(alert.id,{MessageSid:'SM'+'b'.repeat(32),MessageStatus:'sent',AccountSid:fixture.config.accountSid,From:fixture.config.phoneNumber,To:'+15005550009'});expect((await db.query('SELECT status FROM intelligence_alerts')).rows[0].status).toBe('delivered');
  await db.query("UPDATE intelligence_alerts SET status='unknown'");await runAlert(noon);expect(fixture.sms).toHaveBeenCalledTimes(1);
  });
+ async function costAlert(legacy=false){
+  const o=await opportunity(),id=randomUUID();
+  const spend=await transaction(async d=>{
+   const spend=await reserve(d,ws,'sms',500000);
+   await d.query(`INSERT INTO intelligence_alerts(id,workspace_id,opportunity_id,recipient_user_id,recipient_phone,status,body,account_sid,sender_phone,provider_sid,spend_id)
+    VALUES($1,$2,$3,$4,'+15005550009','delivered','Synthetic',$5,$6,$7,$8)`,[id,ws,o.id,owner.user.id,fixture.config.accountSid,fixture.config.phoneNumber,'SM'+'b'.repeat(32),legacy?null:spend]);return spend;
+  });
+  fixture.cost.mockResolvedValue({sid:'SM'+'b'.repeat(32),accountSid:fixture.config.accountSid,from:fixture.config.phoneNumber,to:'+15005550009',status:'delivered',costMicros:24000});
+  return {id,spend};
+ }
+ it('reconciles linked and exact-match historical SMS holds with no new sends, even when paused',async()=>{
+  const a=await costAlert(true);await db.query('UPDATE intelligence_settings SET enabled=false');
+  expect((await workspace(owner))).toMatchObject({used:.5,confirmed:0,pending:.5});
+  await Promise.all([reconcileSmsCosts(),reconcileSmsCosts()]);
+  expect(fixture.cost).toHaveBeenCalledTimes(1);expect(fixture.sms).not.toHaveBeenCalled();
+  expect((await workspace(owner))).toMatchObject({used:.024,confirmed:.024,pending:0});
+  expect((await db.query('SELECT spend_id FROM intelligence_alerts WHERE id=$1',[a.id])).rows[0].spend_id).toBe(a.spend);
+  await reconcileSmsCosts();expect(fixture.cost).toHaveBeenCalledTimes(1);
+ });
+ it.each([null,0])('keeps unavailable costs reserved and accepts confirmed zero: %s',async costMicros=>{
+  await costAlert();fixture.cost.mockResolvedValue({...await fixture.cost(),costMicros});fixture.cost.mockClear();
+  await reconcileSmsCosts();expect((await workspace(owner)).used).toBe(costMicros===null?.5:0);
+  expect((await workspace(owner)).pending).toBe(costMicros===null?.5:0);
+ });
+ it.each(['sid','accountSid','from','to'])('does not release costs for a mismatched %s',async field=>{
+  await costAlert();fixture.cost.mockResolvedValue({...await fixture.cost(),[field]:'wrong'});
+  await reconcileSmsCosts();expect((await workspace(owner)).used).toBe(.5);
+  expect((await db.query('SELECT cost_error_code FROM intelligence_alerts')).rows[0].cost_error_code).toBe('price_check_failed');
+ });
+ it('retains holds after provider failures and retries reads after the backoff without resending',async()=>{
+  const a=await costAlert();fixture.cost.mockRejectedValueOnce(Error('offline'));
+  await reconcileSmsCosts();await reconcileSmsCosts();expect(fixture.cost).toHaveBeenCalledTimes(1);expect((await workspace(owner)).pending).toBe(.5);
+  await db.query("UPDATE intelligence_alerts SET cost_checked_at=now()-interval '16 minutes' WHERE id=$1",[a.id]);
+  await reconcileSmsCosts();expect((await workspace(owner)).used).toBe(.024);expect(fixture.sms).not.toHaveBeenCalled();
+ });
+ it('keeps ambiguous historical reservations intact instead of guessing a link',async()=>{
+  const a=await costAlert(true);
+  await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,created_at) SELECT $2,workspace_id,month,kind,reserved_micros,created_at FROM intelligence_spend WHERE id=$1",[a.spend,randomUUID()]);
+  await reconcileSmsCosts();expect(fixture.cost).not.toHaveBeenCalled();expect((await workspace(owner)).pending).toBe(1);
+ });
+ it('settles the original accounting month and cannot link another workspace spend',async()=>{
+  const a=await costAlert();await db.query("UPDATE intelligence_spend SET month=(month-interval '1 month')::date WHERE id=$1",[a.spend]);
+  await reconcileSmsCosts();expect((await workspace(owner)).used).toBe(0);
+  expect(Number((await db.query('SELECT actual_micros FROM intelligence_spend WHERE id=$1',[a.spend])).rows[0].actual_micros)).toBe(24000);
+  const otherSpend=await transaction(async d=>{await d.query('UPDATE intelligence_settings SET enabled=true WHERE workspace_id=$1',[ws2]);return reserve(d,ws2,'sms',500000);});
+  // lockSettings created disabled settings if absent; create the other reservation explicitly for the FK check.
+  const bad=randomUUID();await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros) VALUES($1,$2,current_date,'sms',1)",[bad,ws2]);
+  await expect(db.query('UPDATE intelligence_alerts SET spend_id=$1 WHERE id=$2',[otherSpend||bad,a.id])).rejects.toThrow();
+ });
+ it('records actual charges above the hold and pauses new spending if over the cap',async()=>{
+  await costAlert();fixture.cost.mockResolvedValue({...await fixture.cost(),costMicros:600000});await db.query('UPDATE intelligence_settings SET monthly_limit_micros=500000');
+  await reconcileSmsCosts();expect((await workspace(owner))).toMatchObject({used:.6,confirmed:.6,pending:0});expect((await workspace(owner)).settings.enabled).toBe(false);
+ });
+
 });

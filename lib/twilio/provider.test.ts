@@ -15,7 +15,7 @@ const sdk = vi.hoisted(() => {
   return { create, fetch, list, messages, constructor };
 });
 vi.mock("twilio", () => ({ default: sdk.constructor }));
-import { createSms, fetchSms, lookupOwnedNumber } from "./provider";
+import { createSms, fetchSms, fetchSmsCost, lookupOwnedNumber } from "./provider";
 
 const accountSid = "AC" + "a".repeat(32),
   apiKeySid = "SK" + "c".repeat(32),
@@ -190,4 +190,13 @@ describe("Twilio SMS transport", () => {
     sdk.fetch.mockResolvedValue({ ...result, from: "whatsapp:" + phone });
     await expect(fetchSms(sid)).rejects.toMatchObject({ outcome: "rejected" });
   });
+  it('reads only validated message identity and USD price, without body or secrets',async()=>{
+    sdk.fetch.mockResolvedValue({...result,status:'delivered',price:'-0.0237',priceUnit:'USD'});
+    expect(await fetchSmsCost(sid)).toEqual({sid,status:'delivered',accountSid,from:phone,to,costMicros:23700});
+    sdk.fetch.mockResolvedValue({...result,price:null,priceUnit:'usd'});
+    expect((await fetchSmsCost(sid)).costMicros).toBeNull();
+    sdk.fetch.mockResolvedValue({...result,sid:'SM'+'f'.repeat(32)});
+    await expect(fetchSmsCost(sid)).rejects.toThrow('different message');
+  });
+
 });

@@ -31,8 +31,8 @@ export async function runAlert(now=new Date()){
  if(gate.already||Number(gate.today)>=5)return null;
  const text=alertText(o.qualification.title,o.draft,o.post_url,`${config.baseUrl}/dashboard/intelligence?opportunity=${o.id}`);
  if(text.length>600)return null;
- if(!await reserve(db,o.workspace_id,'sms',500000))return null;
- const id=randomUUID();await db.query(`INSERT INTO intelligence_alerts(id,workspace_id,opportunity_id,recipient_user_id,recipient_phone,status,body,account_sid,sender_phone) VALUES($1,$2,$3,$4,$5,'sending',$6,$7,$8)`,[id,o.workspace_id,o.id,o.recipient_user_id,o.recipient_phone,text,config.accountSid,config.phoneNumber]);return {id,phone:o.recipient_phone,text};
+ const spend=await reserve(db,o.workspace_id,'sms',500000);if(!spend)return null;
+ const id=randomUUID();await db.query(`INSERT INTO intelligence_alerts(id,workspace_id,opportunity_id,recipient_user_id,recipient_phone,status,body,account_sid,sender_phone,spend_id) VALUES($1,$2,$3,$4,$5,'sending',$6,$7,$8,$9)`,[id,o.workspace_id,o.id,o.recipient_user_id,o.recipient_phone,text,config.accountSid,config.phoneNumber,spend]);return {id,phone:o.recipient_phone,text};
  });if(!job)return false;
  try{const r=await createSms({from:config.phoneNumber,to:job.phone,text:job.text,attemptId:job.id});if(r.accountSid!==config.accountSid||r.from!==config.phoneNumber||r.to!==job.phone)throw Error('identity');
  await pool.query("UPDATE intelligence_alerts SET provider_sid=$2,status=$3,updated_at=now() WHERE id=$1 AND status IN ('sending','unknown') AND (provider_sid IS NULL OR provider_sid=$2)",[job.id,r.sid,r.status==='delivered'?'delivered':['failed','undelivered'].includes(r.status)?'failed':'accepted']);

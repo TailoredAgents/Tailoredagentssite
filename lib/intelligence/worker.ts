@@ -5,6 +5,7 @@ import {transaction,reserve,lockSettings} from './service';
 import {apify,startCollection,qualifyPost} from './provider';
 import {normalizePost,facebookUrl,type Post} from './contract';
 import {runAlert} from './alerts';
+import {reconcileSmsCosts} from './sms-costs';
 import {collectionHours,nextCollectionAt,freshOpportunityOrder} from './collection-policy';
 
 type Source={id:string;url:string};
@@ -46,7 +47,7 @@ async function collect(){
  if(['READY','RUNNING','ABORTING','TIMING-OUT'].includes(r.status)){await pool.query('UPDATE intelligence_runs SET lease_until=NULL WHERE id=$1 AND lease_token=$2',[job.id,job.token]);return true;}
  if(!['SUCCEEDED','FAILED','TIMED-OUT','ABORTED'].includes(r.status))throw Error('unknown_provider_status');
  // Only release the unused reservation when the provider confirms a final cost.
- await transaction(async db=>{await lockSettings(db,job.workspace_id);if(typeof r.usageTotalUsd==='number'&&Number.isFinite(r.usageTotalUsd)&&r.usageTotalUsd>=0){const cost=Math.ceil(r.usageTotalUsd*1e6);await db.query('UPDATE intelligence_spend SET reserved_micros=$2 WHERE id=$1',[job.spend_id,cost]);if(cost>500000)await db.query('UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1',[job.workspace_id]);}
+ await transaction(async db=>{await lockSettings(db,job.workspace_id);if(typeof r.usageTotalUsd==='number'&&Number.isFinite(r.usageTotalUsd)&&r.usageTotalUsd>=0){const cost=Math.ceil(r.usageTotalUsd*1e6);await db.query('UPDATE intelligence_spend SET reserved_micros=$2,actual_micros=$2 WHERE id=$1',[job.spend_id,cost]);if(cost>500000)await db.query('UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1',[job.workspace_id]);}
  await db.query("UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,r.status==='SUCCEEDED'?'importing':'failed',r.status!=='SUCCEEDED'?'provider_run_failed':typeof r.usageTotalUsd!=='number'||r.usageTotalUsd>=.49?'collection_coverage_uncertain':null]);});return true;
  }
  const offset=Number(job.item_offset),limit=Math.min(100,500-offset);
@@ -75,12 +76,14 @@ async function qualify(){
  const spend=await reserve(db,o.workspace_id,'ai',10000);if(!spend)return null;const token=randomUUID();await db.query("UPDATE intelligence_opportunities SET qualification_status='working',lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",[o.id,token]);return {...o,token,spend};
  });if(!job)return false;
  const p:Post={key:job.source_key,url:job.post_url,text:job.original_text,authorName:job.author_name,authorId:job.author_id,postedAt:job.posted_at?.toISOString()??null,timeVerified:job.time_verified,comments:job.comments};
- try{const result=await qualifyPost(p,job.focus),q=result.qualification;await transaction(async db=>{await lockSettings(db,job.workspace_id);if(result.costMicros!==null){await db.query('UPDATE intelligence_spend SET reserved_micros=$2 WHERE id=$1',[job.spend,result.costMicros]);if(result.costMicros>10000)await db.query('UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1',[job.workspace_id]);}await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',qualification=$3::jsonb,score=$4,draft=CASE WHEN revision=$6 THEN $5 ELSE draft END,revision=revision+1,error_code=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND qualification_status='working'",[job.id,job.token,JSON.stringify(q),q.score,q.suggestedComment,job.revision]);});}
+ try{const result=await qualifyPost(p,job.focus),q=result.qualification;await transaction(async db=>{await lockSettings(db,job.workspace_id);if(result.costMicros!==null){await db.query('UPDATE intelligence_spend SET reserved_micros=$2,actual_micros=$2 WHERE id=$1',[job.spend,result.costMicros]);if(result.costMicros>10000)await db.query('UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1',[job.workspace_id]);}await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',qualification=$3::jsonb,score=$4,draft=CASE WHEN revision=$6 THEN $5 ELSE draft END,revision=revision+1,error_code=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND qualification_status='working'",[job.id,job.token,JSON.stringify(q),q.score,q.suggestedComment,job.revision]);});}
  catch{await pool.query("UPDATE intelligence_opportunities SET qualification_status='failed',error_code='qualification_failed',updated_at=now() WHERE id=$1 AND lease_token=$2 AND qualification_status='working'",[job.id,job.token]);}return true;
 }
 /** Bounded parallel qualification; the existing cron can drain another batch only after progress. */
 export async function runIntelligenceWorker(){
  if(process.env.LEAD_INTELLIGENCE_ENABLED!=='true')return {checked:0,more:false};
+ // Settle existing charges even when the workspace has paused collection/sending.
+ await reconcileSmsCosts().catch(()=>0);
  const results=await Promise.allSettled([collect(),qualify(),qualify(),qualify()]);
  const alert=await runAlert().catch(()=>false);
  return {checked:results.filter(r=>r.status==='fulfilled'&&r.value).length+Number(alert),failed:results.filter(r=>r.status==='rejected').length,more:results.slice(1).every(r=>r.status==='fulfilled'&&r.value===true)};
