@@ -34,6 +34,17 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  it('does not leak another workspace or stale membership',async()=>{const o=await opportunity();expect((await workspace(other,1,'all',o.id)).detail).toBeNull();expect((await workspace(other)).items).toHaveLength(0);await expect(prospect(other,{id:o.id,name:'No'})).rejects.toThrow();await db.query("UPDATE workspace_memberships SET status='suspended' WHERE user_id=$1",[owner.user.id]);await expect(workspace(owner)).rejects.toThrow();});
  it('deduplicates posts and preserves reviewed draft/status on another import',async()=>{const o=await opportunity();await updateOpportunity(member,{...o,status:'contacted',draft:'My own words',notes:'I posted'});await importPost(ws,src,raw);const data=await workspace(owner);expect(data.items).toHaveLength(1);expect(data.items[0]).toMatchObject({status:'contacted',draft:'My own words'});await expect(updateOpportunity(member,{...o,status:'dismissed'})).rejects.toThrow('Refresh');expect((await db.query('SELECT 1 FROM leads')).rowCount).toBe(0);});
  it('atomically shares the budget across paid lanes',async()=>{await db.query('UPDATE intelligence_settings SET monthly_limit_micros=500000 WHERE workspace_id=$1',[ws]);const results=await Promise.all(Array.from({length:4},()=>transaction(d=>reserve(d,ws,'collection',500000))));expect(results.filter(Boolean)).toHaveLength(1);expect((await workspace(owner)).used).toBe(.5);});
+ it('enforces one daily allowance atomically across collection, AI and SMS and resets on Eastern date',async()=>{
+  const results=await Promise.all(['collection','ai','sms','collection'].map(kind=>transaction(d=>reserve(d,ws,kind as 'collection'|'ai'|'sms',500000))));
+  expect(results.filter(Boolean)).toHaveLength(3);
+  expect((await workspace(owner)).dailyUsed).toBe(1.5);
+  expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeNull();
+  await db.query("UPDATE intelligence_spend SET created_at=((now() AT TIME ZONE 'America/New_York')::date AT TIME ZONE 'America/New_York')-interval '1 second'");
+  expect((await workspace(owner)).dailyUsed).toBe(0);
+  expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeTruthy();
+  await db.query('UPDATE intelligence_settings SET monthly_limit_micros=1510000');
+  expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeNull();
+ });
  it('uses one provider POST under concurrent workers, then imports and qualifies',async()=>{await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);expect(fixture.start).toHaveBeenCalledTimes(1);fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',usageTotalUsd:.02}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();await runIntelligenceWorker();const o=(await workspace(owner)).items[0];expect(o.qualification?.title).toBe(q.title);expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).used).toBe(.022);});
  it('accepts the daytime schedule and makes an interval change due without altering alert limits',async()=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
@@ -47,7 +58,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  async function startNextRun(){
   fixture.start.mockResolvedValue({id:'run67890',defaultDatasetId:'dataset67890'});await db.query('UPDATE intelligence_settings SET next_run_at=now()');
   // SKIP LOCKED can defer collection while qualification reserves its allowance.
-  for(let i=0;i<5&&fixture.start.mock.calls.length<2;i++)await runIntelligenceWorker();
+  for(let i=0;i<12&&fixture.start.mock.calls.length<2;i++)await runIntelligenceWorker();
   expect(fixture.start).toHaveBeenCalledTimes(2);
  }
  it('narrows the next scan after a complete import, counts duplicates and never requalifies them',async()=>{
@@ -62,10 +73,10 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await completeRun([raw]);await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'New group',enabled:true});
   await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(48);
  });
- it.each(['charge','post limit','invalid row'])('does not advance the collection window after %s uncertainty',async reason=>{
+ it.each(['charge','post limit','invalid row'])('advances bounded monitoring after %s warning while preserving its visibility',async reason=>{
   const rows=reason==='post limit'?Array.from({length:20},(_,i)=>({...raw,url:group+'posts/'+(800+i)+'/'})):reason==='invalid row'?[{...raw,inputUrl:'https://evil.test/'}]:[raw];
   await completeRun(rows,reason==='charge'?.5:.02);expect((await workspace(owner)).runs[0].error_code).toBeTruthy();
-  await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(48);
+  await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(2);
  });
  it('qualifies fresh posts before older backlog and preserves duplicate assessments',async()=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
@@ -75,6 +86,17 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await runIntelligenceWorker();expect(fixture.qualify.mock.calls.some(([post])=>post.url===group+'posts/904/')).toBe(true);
  });
  it('holds uncertain collection charges and does not create another run',async()=>{fixture.start.mockRejectedValueOnce(Error('timeout'));await runIntelligenceWorker();await db.query('UPDATE intelligence_settings SET next_run_at=now()');await runIntelligenceWorker();expect(fixture.start).toHaveBeenCalledTimes(1);expect((await workspace(owner)).runs[0].status).toBe('unknown');expect((await workspace(owner)).used).toBe(.5);});
+ it('reconciles a proven absent old start without sending or launching a replacement while paused',async()=>{
+  fixture.start.mockRejectedValueOnce(Error('timeout'));await runIntelligenceWorker();
+  await db.query("UPDATE intelligence_runs SET created_at=now()-interval '2 hours' WHERE status='unknown'");
+  await db.query('UPDATE intelligence_settings SET enabled=false');
+  fixture.apify.mockResolvedValue({data:{total:0,items:[]}});
+  await runIntelligenceWorker();
+  expect((await workspace(owner)).runs[0]).toMatchObject({status:'failed',error_code:'collection_start_not_created'});
+  expect((await workspace(owner)).used).toBe(0);
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+  expect(fixture.sms).not.toHaveBeenCalled();
+ });
  it('does not retry expired AI jobs or call providers when disabled',async()=>{const o=await opportunity();await db.query("UPDATE intelligence_opportunities SET qualification_status='working',lease_until=now()-interval '1 minute' WHERE id=$1",[o.id]);await runIntelligenceWorker();expect(fixture.qualify).not.toHaveBeenCalled();expect((await workspace(owner)).items[0].error_code).toBe('qualification_unknown');vi.stubEnv('LEAD_INTELLIGENCE_ENABLED','false');fixture.start.mockClear();await runIntelligenceWorker();expect(fixture.start).not.toHaveBeenCalled();});
  it('creates an idempotent manual prospect without an automatic introduction',async()=>{const o=await opportunity();const ids=await Promise.all([prospect(member,{id:o.id,name:'Confirmed person'}),prospect(member,{id:o.id,name:'Confirmed person'})]);expect(ids[0]).toBe(ids[1]);const lead=(await db.query('SELECT * FROM leads')).rows[0];expect(lead.source).toBe('manual');expect(lead.description).toContain(o.post_url);expect((await db.query('SELECT 1 FROM lead_intro_jobs')).rowCount).toBe(0);});
  it('links only an existing same-workspace prospect and hides recipient details from members',async()=>{const o=await opportunity();const id=await prospect(owner,{id:o.id,name:'Person'});await importPost(ws,src,{...raw,url:group+'posts/888/'});const next=(await workspace(owner)).items[0];expect(await prospect(member,{id:next.id,leadId:id})).toBe(id);expect((await workspace(member)).settings.recipient_phone).toBe('');});
@@ -89,13 +111,13 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await saveSettings(owner,{...defaults,enabled:true,alerts_enabled:true,minimum_score:65,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
   await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
   const night=(await db.query("SELECT ((now() AT TIME ZONE 'America/New_York')::date+time '01:00') AT TIME ZONE 'America/New_York' AS time")).rows[0].time;
-  await runAlert(night);expect(fixture.sms).toHaveBeenCalledTimes(1);expect(fixture.sms.mock.calls[0][0].text).toContain(raw.url);await runAlert(night);expect(fixture.sms).toHaveBeenCalledTimes(1);
+  await runAlert(night);await db.query("UPDATE intelligence_spend SET reserved_micros=24900,actual_micros=24900 WHERE kind='sms'");expect(fixture.sms).toHaveBeenCalledTimes(1);expect(fixture.sms.mock.calls[0][0].text).toContain(raw.url);await runAlert(night);expect(fixture.sms).toHaveBeenCalledTimes(1);
   // Quiet hours are removed; the workspace's daily ceiling and shared budget remain.
   for(let i=0;i<5;i++){
    await importPost(ws,src,{...raw,url:group+'posts/'+(2000+i)+'/'});
    await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=70,qualification=$2::jsonb,draft='What work takes the most time?' WHERE post_url=$1",[group+'posts/'+(2000+i)+'/',JSON.stringify(discovery)]);
   }
-  for(let i=0;i<6;i++)await runAlert(night);
+  for(let i=0;i<6;i++){await runAlert(night);await db.query("UPDATE intelligence_spend SET reserved_micros=24900,actual_micros=24900 WHERE kind='sms'");}
   expect(fixture.sms).toHaveBeenCalledTimes(5);
  });
  it('alerts on high fit despite zero buying intent, validates callbacks and never replays unknown sends',async()=>{const o=await opportunity();await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=92,qualification=$2::jsonb,draft=$3 WHERE id=$1",[o.id,JSON.stringify(q),q.suggestedComment]);await saveSettings(owner,{...defaults,enabled:true,alerts_enabled:true,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});

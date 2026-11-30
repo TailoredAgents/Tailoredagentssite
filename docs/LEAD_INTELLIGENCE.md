@@ -200,3 +200,17 @@ Local verification: 113 targeted tests passed (isolated PostgreSQL plus provider
 
 
 Live acceptance November 29: source **3470653** deployed via Render **dep-dc6cf560tbcc73f4vp7g**, observed **Deploy succeeded | Live** (2m 21s). The new authenticated CRM breakdown initially showed $0.52 recorded/usage-based plus $1.01 pending. The ordinary scheduled worker then reconciled both existing delivered alerts: financial-records-access and general-contractor opportunities each show **$0.0249 confirmed**, totaling **$0.0498**. The displayed total fell from **$1.53 to $0.58**, now **$0.57 recorded/usage-based + $0.01 pending** (rounded display). This verifies production price retrieval and release of historical SMS holds. No test text, email, Facebook outreach, manual cron trigger, credential or recipient change was performed. Unrelated next-env.d.ts changes were preserved.
+
+## Spending and collection update - November 30, 2026
+
+Austin approved $1.50 per Eastern calendar day for this project's collection, AI and SMS combined, retaining the existing monthly allowance. All new paid reservations check both limits under the same workspace row lock, including pending charges. Existing scans and price reconciliation can finish when the allowance is exhausted. These are limits on tracked usage/reservations, not an Apify invoice cap: subscription fees, taxes, unrelated use and unforeseen provider overcharges are separate. Today already exceeded the new daily allowance before this release, so new paid work waits for the next Eastern day.
+
+Saved daytime mode (interval value 30, retained for compatibility) now means 9 AM, noon and 3 PM Eastern. Overdue starts cannot launch overnight; the morning scan covers overnight activity. Other explicitly selected fixed intervals retain their meaning, with the daily cap always enforced. The UI displays today's usage including reservations.
+
+Completed bounded imports now advance the next search window even with skipped-row or coverage warnings. Failed/incomplete runs do not. A new group still requests the initial 48-hour window; subsequent scans overlap their last completed attempt by an hour. The 20-post/group and $0.50/run bounds remain, so this is forward monitoring, not a guarantee of exhaustive group history; coverage warnings remain visible. Duplicate posts are not reassessed or texted again.
+
+Old uncertain starts are reconciled using read-only, paginated actor history after a one-hour settling period. Exact group-set matching can reconnect one original provider run. Complete history proving no matching run releases the unused hold and records collection_start_not_created; ambiguous, malformed or incomplete evidence stays held. No replacement start is sent by reconciliation.
+
+Verification: isolated PostgreSQL concurrency tests cover the daily allowance shared across scraping/AI/SMS, Eastern-day accounting and the existing monthly cap. Scheduling tests cover the morning/day slots and DST. Simulated provider tests cover uncertain-start absence, matching and ambiguity. Deployment and live observation are recorded separately.
+
+The actor input now sends the supported onlyPostsNewerThan string (for example, 4 hours), replacing the undocumented onlyPostsNewerThanHours field.

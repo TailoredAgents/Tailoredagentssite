@@ -1,3 +1,4 @@
+import { inspectUnknownStart } from "./collection-recovery";
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -6,7 +7,7 @@ import {apify,startCollection,qualifyPost} from './provider';
 import {normalizePost,facebookUrl,type Post} from './contract';
 import {runAlert} from './alerts';
 import {reconcileSmsCosts} from './sms-costs';
-import {collectionHours,nextCollectionAt,freshOpportunityOrder} from './collection-policy';
+import {collectionHours,collectionWindowOpen,nextCollectionAt,freshOpportunityOrder} from './collection-policy';
 
 type Source={id:string;url:string};
 const providerId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9]{5,40}$/.test(v);
@@ -18,14 +19,36 @@ async function collect(){
  const pool=getDatabasePool();
  // Expired creation leases are uncertain, never an excuse for a second charged POST.
  await pool.query("UPDATE intelligence_runs SET status='unknown',error_code='collection_start_unknown',updated_at=now() WHERE status='starting' AND lease_until<now()");
+
+  // Resolve an old uncertain start from complete provider history before allowing another paid run.
+  const held = (await pool.query<{id:string;workspace_id:string;spend_id:string;created_at:Date|string;source_snapshot:Source[]}>(
+    "SELECT id,workspace_id,spend_id,created_at,source_snapshot FROM intelligence_runs WHERE status='unknown' AND provider_id IS NULL AND created_at<now()-interval '1 hour' ORDER BY created_at LIMIT 1"
+  )).rows[0];
+  if (held && process.env["APIFY_API_TOKEN"]) {
+    const result = await inspectUnknownStart(held.created_at, held.source_snapshot.map(s => s.url), path => apify(path)).catch(() => null);
+    if (result) await transaction(async db => {
+      await lockSettings(db, held.workspace_id);
+      const current = (await db.query("SELECT id FROM intelligence_runs WHERE id=$1 AND status='unknown' AND provider_id IS NULL FOR UPDATE", [held.id])).rows[0];
+      if (!current) return;
+      if (result.kind === "found") {
+        if ((await db.query("SELECT 1 FROM intelligence_runs WHERE provider_id=$1", [result.providerId])).rowCount) return;
+        await db.query("UPDATE intelligence_runs SET provider_id=$2,dataset_id=$3,status='running',error_code=NULL,lease_until=NULL,updated_at=now() WHERE id=$1", [held.id,result.providerId,result.datasetId]);
+      } else {
+        await db.query("UPDATE intelligence_spend SET reserved_micros=0,actual_micros=0 WHERE id=$1", [held.spend_id]);
+        await db.query("UPDATE intelligence_runs SET status='failed',error_code='collection_start_not_created',lease_until=NULL,updated_at=now() WHERE id=$1", [held.id]);
+      }
+    });
+  }
+
  const job=await transaction(async db=>{
  const row=(await db.query(`SELECT r.* FROM intelligence_runs r JOIN intelligence_settings s ON s.workspace_id=r.workspace_id JOIN workspaces w ON w.id=r.workspace_id AND w.status='active' WHERE s.enabled AND r.status IN ('running','importing') AND (r.lease_until IS NULL OR r.lease_until<now()) ORDER BY r.created_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)).rows[0];
  if(row){row.token=randomUUID();await db.query("UPDATE intelligence_runs SET lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",[row.id,row.token]);return row;}
  if(!process.env.APIFY_API_TOKEN)return null;
  const s=(await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active' WHERE s.enabled AND s.next_run_at<=now() AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled) AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown')) ORDER BY s.next_run_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)).rows[0];if(!s)return null;
  const now=new Date();await db.query('UPDATE intelligence_settings SET next_run_at=$2 WHERE workspace_id=$1',[s.workspace_id,nextCollectionAt(now,s.interval_minutes)]);
+ if(!collectionWindowOpen(now,s.interval_minutes))return null;
  const spend=await reserve(db,s.workspace_id,'collection',500000);if(!spend)return null;
- const groups=(await db.query(`SELECT g.id,g.url,(SELECT max(r.created_at) FROM intelligence_runs r WHERE r.workspace_id=g.workspace_id AND r.status='completed' AND r.error_code IS NULL AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id::text))) AS checkpoint FROM intelligence_sources g WHERE g.workspace_id=$1 AND g.enabled ORDER BY g.id LIMIT 25`,[s.workspace_id])).rows;
+ const groups=(await db.query(`SELECT g.id,g.url,(SELECT max(r.created_at) FROM intelligence_runs r WHERE r.workspace_id=g.workspace_id AND r.status='completed' AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id::text))) AS checkpoint FROM intelligence_sources g WHERE g.workspace_id=$1 AND g.enabled ORDER BY g.id LIMIT 25`,[s.workspace_id])).rows;
  const hours=collectionHours(groups.map(g=>g.checkpoint),now);
  const sources=groups.map(({id,url})=>({id,url})) as Source[];
  // Rotate the first group so a capped batch does not always favor the same sources.

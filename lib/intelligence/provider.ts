@@ -20,7 +20,7 @@ export async function apify(path:string,body?:unknown){
 }
 export async function startCollection(urls:string[],lookbackHours=48){
  if(!Number.isInteger(lookbackHours)||lookbackHours<2||lookbackHours>48)throw Error('invalid_collection_window');
- return (await apify(`actors/${ACTOR}/runs?maxTotalChargeUsd=0.5&timeout=300&restartOnError=false`,{startUrls:urls.map(url=>({url})),viewOption:'CHRONOLOGICAL',onlyPostsNewerThanHours:lookbackHours,maxItems:20,includeComments:true,fetchAllComments:false,includeCommentReplies:false,monitoringMode:false})).data;
+ return (await apify(`actors/${ACTOR}/runs?maxTotalChargeUsd=0.5&timeout=300&restartOnError=false`,{startUrls:urls.map(url=>({url})),viewOption:'CHRONOLOGICAL',onlyPostsNewerThan:`${lookbackHours} hours`,maxItems:20,includeComments:true,fetchAllComments:false,includeCommentReplies:false,monitoringMode:false})).data;
 }
 export async function qualifyPost(post:Post,focus:string){
  const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw Error('ai_not_configured');
