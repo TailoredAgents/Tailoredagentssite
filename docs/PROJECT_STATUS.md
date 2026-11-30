@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+**November 30 Lead Intelligence visibility (local verification; release pending):** Adds a Performance & health view, per-group new/repeated scan counters, accepted/rejected/failed review visibility, per-post SMS reasons and protected processing room within the existing daily cap. Migration 0081 records new scan evidence without inventing historical per-group totals. The saved cadence and threshold are unchanged. See [behavior, checks and the next-days review plan](LEAD_INTELLIGENCE.md#performance-visibility-and-protected-processing-room--november-30-2026).
+
 **November 30 Lead Intelligence cost controls:** Austin approved a $1.50/day shared allowance for scraping, AI and SMS, retaining $50/month, and daytime collection at 9 AM, noon and 3 PM Eastern. Source adds daily reservation checks, the corrected Apify date input, bounded forward checkpoints despite import warnings, and read-only reconciliation of old uncertain starts. See the current cost update in [Lead Intelligence](LEAD_INTELLIGENCE.md). Local and live verification are recorded separately; this supersedes earlier faster-scan cadence.
 
 

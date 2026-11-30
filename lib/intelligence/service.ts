@@ -7,11 +7,13 @@ import {getDatabasePool,insertAuditLog} from '@/lib/dashboard/db';
 import {AssistantError} from '@/lib/assistant/config';
 import {phoneSchema} from '@/lib/sms/validation';
 import {getTwilioConfiguration} from '@/lib/twilio/config';
+import {allowanceDecision,readAllowance} from './allowance';
+import {readHealth,explainAlert} from './health';
 import {facebookUrl,statuses,type Post,type Qualification} from './contract';
 
 export const defaults={enabled:false,alerts_enabled:false,monthly_limit_micros:50_000_000,minimum_score:80,interval_minutes:360,recipient_user_id:'',recipient_phone:'',focus:'Custom AI agents, business automation, connected software, integrations, websites and referral or white-label partnerships.'};
 export type Settings=typeof defaults;
-export type Opportunity={id:string;source_id:string;post_url:string;original_text:string;author_name:string;author_id:string;comments:Post['comments'];posted_at:string|null;time_verified:boolean;qualification_status:string;qualification:Qualification|null;score:number|null;error_code:string|null;status:typeof statuses[number];draft:string;notes:string;revision:number;lead_id:string|null;created_at:string;source_name:string;alert_status:string|null;alert_cost_micros:number|null;alert_cost_error:string|null};
+export type Opportunity={id:string;source_id:string;post_url:string;original_text:string;author_name:string;author_id:string;comments:Post['comments'];posted_at:string|null;time_verified:boolean;qualification_status:string;qualification:Qualification|null;score:number|null;error_code:string|null;status:typeof statuses[number];draft:string;notes:string;revision:number;lead_id:string|null;created_at:string;source_name:string;alert_status:string|null;alert_cost_micros:number|null;alert_cost_error:string|null;alert_reason:string};
 export async function transaction<T>(fn:(db:PoolClient)=>Promise<T>){const db=await getDatabasePool().connect();try{await db.query('BEGIN');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}}
 export async function access(db:PoolClient,c:DashboardContext,level:'read'|'write'|'admin'='read'){
  const role=(await db.query(`SELECT m.role FROM workspace_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.status='active' AND w.status='active' FOR SHARE OF m,w`,[c.workspace.id,c.user.id])).rows[0]?.role;
@@ -20,17 +22,18 @@ export async function access(db:PoolClient,c:DashboardContext,level:'read'|'writ
 export async function lockSettings(db:PoolClient,ws:string){await db.query('INSERT INTO intelligence_settings(workspace_id,interval_minutes) VALUES($1,360) ON CONFLICT DO NOTHING',[ws]);return (await db.query('SELECT * FROM intelligence_settings WHERE workspace_id=$1 FOR UPDATE',[ws])).rows[0] as Settings;}
 /** All paid lanes lock the same workspace row before reserving. Unknown costs stay reserved. */
 export async function reserve(db:PoolClient,ws:string,kind:'collection'|'ai'|'sms',micros:number){
- const s=await lockSettings(db,ws);const used=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date",[ws])).rows[0].total);
- const dailyUsed=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= date_trunc('day',now(),'America/New_York')",[ws])).rows[0]?.total??0);
- if(!s.enabled||dailyUsed+micros>1500000||used+micros>Number(s.monthly_limit_micros))return null;const id=randomUUID();await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4)",[id,ws,kind,micros]);return id;
+ const s=await lockSettings(db,ws);
+ const allowance=await readAllowance(db,ws,s);
+ if(!s.enabled||allowanceDecision(allowance,kind,micros))return null;
+ const id=randomUUID();await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4)",[id,ws,kind,micros]);return id;
 }
 export async function workspace(c:DashboardContext,page=1,filter='active',selected?:string){return transaction(async db=>{
  const role=await access(db,c),ws=c.workspace.id,admin=['owner','admin'].includes(role);
  const saved=(await db.query('SELECT * FROM intelligence_settings WHERE workspace_id=$1',[ws])).rows[0];
  const previous=admin?(await db.query('SELECT user_id,phone FROM sms_alert_settings WHERE workspace_id=$1',[ws])).rows[0]:null;
  const settings:Settings={...defaults,...saved,monthly_limit_micros:Number(saved?.monthly_limit_micros??defaults.monthly_limit_micros),recipient_user_id:admin?(saved?.recipient_user_id??previous?.user_id??''):'',recipient_phone:admin?(saved?.recipient_phone??previous?.phone??''):''};
- const where=filter==='active'?"o.status NOT IN ('dismissed','converted') AND (o.qualification IS NULL OR o.qualification->>'category'<>'irrelevant')":filter==='all'?'true':'o.status=$2';
- const args=filter==='active'||filter==='all'?[ws]:[ws,filter];
+ const where=filter==='active'?"o.status NOT IN ('dismissed','converted') AND (o.qualification IS NULL OR o.qualification->>'category'<>'irrelevant')":filter==='all'?'true':filter==='irrelevant'?"o.qualification->>'category'='irrelevant'":filter==='failed'?"o.qualification_status='failed'":'o.status=$2';
+ const args=['active','all','irrelevant','failed'].includes(filter)?[ws]:[ws,filter];
  const select=`SELECT o.*,s.name source_name,a.status alert_status,sp.actual_micros alert_cost_micros,a.cost_error_code alert_cost_error FROM intelligence_opportunities o JOIN intelligence_sources s ON s.id=o.source_id AND s.workspace_id=o.workspace_id LEFT JOIN intelligence_alerts a ON a.opportunity_id=o.id LEFT JOIN intelligence_spend sp ON sp.id=a.spend_id AND sp.workspace_id=o.workspace_id`;
  const items=(await db.query(`${select} WHERE o.workspace_id=$1 AND ${where} ORDER BY o.score DESC NULLS LAST,o.created_at DESC,o.id LIMIT 30 OFFSET $${args.length+1}`,[...args,(page-1)*30])).rows;
  const detail=selected?(await db.query(`${select} WHERE o.workspace_id=$1 AND o.id=$2`,[ws,selected])).rows[0]??null:null;
@@ -40,8 +43,11 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const spend=(await db.query("SELECT COALESCE(sum(reserved_micros),0) total,COALESCE(sum(actual_micros),0) confirmed,COALESCE(sum(reserved_micros) FILTER(WHERE actual_micros IS NULL),0) pending FROM intelligence_spend WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date",[ws])).rows[0];
  const used=Number(spend.total)/1e6,confirmed=Number(spend.confirmed)/1e6,pending=Number(spend.pending)/1e6;
  const members=admin?(await db.query(`SELECT u.id,u.name FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id WHERE m.workspace_id=$1 AND m.status='active' ORDER BY u.name`,[ws])).rows as {id:string;name:string}[]:[];
- const dailyUsed=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= date_trunc('day',now(),'America/New_York')",[ws])).rows[0]?.total??0)/1e6;
- return {dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
+ const allowance=await readAllowance(db,ws,settings),dailyUsed=allowance.daily/1e6;
+ const health=await readHealth(db,ws,saved,settings,allowance);
+ for(const item of [...items,...(detail?[detail]:[])])item.alert_reason=explainAlert(item,health.alertGate,settings);
+
+ return {health:health.public,dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
 });}
 export type Workspace=Awaited<ReturnType<typeof workspace>>;
 const settingsSchema=z.object({enabled:z.boolean(),alerts_enabled:z.boolean(),monthly_limit_micros:z.number().int().min(0).max(50_000_000),minimum_score:z.number().int().min(0).max(100),interval_minutes:z.number().int().min(30).max(1440),recipient_user_id:z.string().max(200),recipient_phone:z.string().max(30),focus:z.string().trim().min(10).max(1500)});

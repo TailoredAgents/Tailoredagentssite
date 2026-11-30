@@ -72,6 +72,52 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   fixture.apify.mockResolvedValueOnce({data:{id:'run67890',defaultDatasetId:'dataset67890',status:'SUCCEEDED',usageTotalUsd:.01}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();await runIntelligenceWorker();
   expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).runs[0]).toMatchObject({new_posts:0,duplicate_posts:1});
  });
+ it('records group-level scan evidence without inventing results for empty groups',async()=>{
+  await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'Empty group',enabled:true});
+  await completeRun([raw,raw,{...raw,url:group+'posts/888/',text:''}]);
+  const h=(await workspace(owner)).health;
+  expect(h.groups.find(g=>g.id===src.id)).toMatchObject({measured_scans:1,returned:3,new_posts:1,duplicates:1,rejected_rows:1});
+  expect(h.groups.find(g=>g.name==='Empty group')).toMatchObject({measured_scans:1,returned:0,new_posts:0});
+  expect(h.runs[0].cost).toBe(.02);expect(h.runs[0].error).toBe('some_rows_rejected');
+  expect(h.lastWorkerAt).toBeTruthy();expect(h.lastCollectionCheck).toBeTruthy();
+  expect((await workspace(other)).health.groups).toHaveLength(0);
+  expect((await workspace(other)).health.runs).toHaveLength(0);
+  expect((await workspace(viewer)).health.groups).toHaveLength(2);
+ });
+ it('rolls back posts and counters together when page accounting fails',async()=>{
+  await runIntelligenceWorker();
+  fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',usageTotalUsd:.02}});await runIntelligenceWorker();
+  await db.query("CREATE FUNCTION synthetic_intel_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic counter failure'; END $$");
+  await db.query('CREATE TRIGGER synthetic_intel_failure BEFORE UPDATE ON intelligence_run_sources FOR EACH ROW EXECUTE FUNCTION synthetic_intel_failure()');
+  try{
+   fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();
+   expect((await workspace(owner)).items).toHaveLength(0);
+   expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'failed',imported:0,newPosts:0});
+   expect((await workspace(owner)).health.groups[0]).toMatchObject({returned:0,new_posts:0});
+   expect((await db.query('SELECT item_offset FROM intelligence_runs')).rows[0].item_offset).toBe(0);
+  }finally{await db.query('DROP TRIGGER synthetic_intel_failure ON intelligence_run_sources');await db.query('DROP FUNCTION synthetic_intel_failure()');}
+ });
+ it('keeps a protected reservation decision atomic and lets AI and SMS use the room',async()=>{
+  await db.query('UPDATE intelligence_settings SET alerts_enabled=true WHERE workspace_id=$1',[ws]);
+  const results=await Promise.all(Array.from({length:3},()=>transaction(d=>reserve(d,ws,'collection',500000))));
+  expect(results.filter(Boolean)).toHaveLength(1);
+  expect((await workspace(owner)).health.collectionBlock).toContain('protected');
+  expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeTruthy();
+  expect(await transaction(d=>reserve(d,ws,'sms',500000))).toBeTruthy();
+  expect((await workspace(owner)).dailyUsed).toBe(1.01);
+ });
+ it('shows review filters and a truthful alert reason without changing post state',async()=>{
+  const o=await opportunity();
+  await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',qualification=$2::jsonb,score=92 WHERE id=$1",[o.id,JSON.stringify(q)]);
+  expect((await workspace(owner)).items[0].alert_reason).toBe('SMS alerts are switched off');
+  await db.query("UPDATE intelligence_opportunities SET qualification=$2::jsonb,score=0 WHERE id=$1",[o.id,JSON.stringify({...q,category:'irrelevant'})]);
+  expect((await workspace(owner,1,'irrelevant')).count).toBe(1);
+  expect((await workspace(owner,1,'active')).count).toBe(0);
+  await db.query("UPDATE intelligence_opportunities SET qualification_status='failed' WHERE id=$1",[o.id]);
+  expect((await workspace(owner,1,'failed')).items[0].alert_reason).toContain('AI review failed');
+  expect((await db.query('SELECT status FROM intelligence_opportunities WHERE id=$1',[o.id])).rows[0].status).toBe('new');
+  expect(fixture.sms).not.toHaveBeenCalled();
+ });
  it('preserves a two-day initial window for a newly added group',async()=>{
   await completeRun([raw]);await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'New group',enabled:true});
   await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(48);

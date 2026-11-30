@@ -9,7 +9,7 @@ export const dynamic='force-dynamic';
 async function context(){const c=await getOptionalDashboardContext();if(!c)throw new AssistantError('unauthorized','Sign in to continue.',401);return c;}
 export async function GET(request:Request){return endpoint(async()=>{const c=await context(),p=new URL(request.url).searchParams;
  if(p.has('search'))return json({prospects:await searchProspects(c,(p.get('search')||'').slice(0,120))});
- const page=z.coerce.number().int().min(1).max(10000).parse(p.get('page')||1),filter=z.enum(['active','all',...statuses]).parse(p.get('filter')||'active'),id=p.get('opportunity');return json(await workspace(c,page,filter,id?z.uuid().parse(id):undefined));});}
+ const page=z.coerce.number().int().min(1).max(10000).parse(p.get('page')||1),filter=z.enum(['active','all','irrelevant','failed',...statuses]).parse(p.get('filter')||'active'),id=p.get('opportunity');return json(await workspace(c,page,filter,id?z.uuid().parse(id):undefined));});}
 export async function POST(request:Request){return endpoint(async()=>{checkOrigin(request,true);const c=await context();await limitRequest(request,'intelligence-write',30);const v=await body(request,20000);
  if(v.operation==='settings')await saveSettings(c,v);
  else if(v.operation==='source')await source(c,v);

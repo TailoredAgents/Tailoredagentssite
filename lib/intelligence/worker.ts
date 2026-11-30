@@ -1,5 +1,6 @@
 import { inspectUnknownStart } from "./collection-recovery";
 import 'server-only';
+import type {PoolClient} from 'pg';
 import {randomUUID} from 'node:crypto';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {transaction,reserve,lockSettings} from './service';
@@ -11,8 +12,8 @@ import {collectionHours,collectionWindowOpen,nextCollectionAt,freshOpportunityOr
 
 type Source={id:string;url:string};
 const providerId=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9]{5,40}$/.test(v);
-export async function importPost(workspaceId:string,source:Source,raw:unknown){
- const p=normalizePost(raw,source.url);const result=await getDatabasePool().query(`INSERT INTO intelligence_opportunities(id,workspace_id,source_id,source_key,post_url,original_text,author_name,author_id,comments,posted_at,time_verified)
+export async function importPost(workspaceId:string,source:Source,raw:unknown,db:Pick<PoolClient,'query'>=getDatabasePool()){
+ const p=normalizePost(raw,source.url);const result=await db.query(`INSERT INTO intelligence_opportunities(id,workspace_id,source_id,source_key,post_url,original_text,author_name,author_id,comments,posted_at,time_verified)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11) ON CONFLICT(workspace_id,source_key) DO UPDATE SET comments=EXCLUDED.comments,updated_at=now() RETURNING (xmax=0) AS inserted`,[randomUUID(),workspaceId,source.id,p.key,p.url,p.text,p.authorName,p.authorId,JSON.stringify(p.comments),p.postedAt,p.timeVerified]);return result.rows[0].inserted as boolean;
 }
 async function collect(){
@@ -45,9 +46,9 @@ async function collect(){
  if(row){row.token=randomUUID();await db.query("UPDATE intelligence_runs SET lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",[row.id,row.token]);return row;}
  if(!process.env.APIFY_API_TOKEN)return null;
  const s=(await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active' WHERE s.enabled AND s.next_run_at<=now() AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled) AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown')) ORDER BY s.next_run_at LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)).rows[0];if(!s)return null;
- const now=new Date();await db.query('UPDATE intelligence_settings SET next_run_at=$2 WHERE workspace_id=$1',[s.workspace_id,nextCollectionAt(now,s.interval_minutes)]);
- if(!collectionWindowOpen(now,s.interval_minutes))return null;
- const spend=await reserve(db,s.workspace_id,'collection',500000);if(!spend)return null;
+ const now=new Date();await db.query('UPDATE intelligence_settings SET next_run_at=$2,collection_checked_at=now(),collection_block_reason=NULL WHERE workspace_id=$1',[s.workspace_id,nextCollectionAt(now,s.interval_minutes)]);
+ if(!collectionWindowOpen(now,s.interval_minutes)){await db.query("UPDATE intelligence_settings SET collection_block_reason='outside_schedule' WHERE workspace_id=$1",[s.workspace_id]);return null;}
+ const spend=await reserve(db,s.workspace_id,'collection',500000);if(!spend){await db.query("UPDATE intelligence_settings SET collection_block_reason='allowance' WHERE workspace_id=$1",[s.workspace_id]);return null;}
  const groups=(await db.query(`SELECT g.id,g.url,(SELECT max(r.created_at) FROM intelligence_runs r WHERE r.workspace_id=g.workspace_id AND r.status='completed' AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id::text))) AS checkpoint FROM intelligence_sources g WHERE g.workspace_id=$1 AND g.enabled ORDER BY g.id LIMIT 25`,[s.workspace_id])).rows;
  const hours=collectionHours(groups.map(g=>g.checkpoint),now);
  const sources=groups.map(({id,url})=>({id,url})) as Source[];
@@ -55,7 +56,9 @@ async function collect(){
  const previous=(await db.query('SELECT source_snapshot FROM intelligence_runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 1',[s.workspace_id])).rows[0]?.source_snapshot as Source[]|undefined;
  const first=previous?.[0]?.id,index=sources.findIndex(source=>source.id===first);
  if(index>=0)sources.push(...sources.splice(0,index+1));
- const id=randomUUID(),token=randomUUID();await db.query("INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,lease_token,lease_until,lookback_hours,new_posts,duplicate_posts) VALUES($1,$2,$3,$4::jsonb,$5,now()+interval '2 minutes',$6,0,0)",[id,s.workspace_id,spend,JSON.stringify(sources),token,hours]);return {id,workspace_id:s.workspace_id,status:'starting',source_snapshot:sources,spend_id:spend,token,lookback_hours:hours};
+ const id=randomUUID(),token=randomUUID();await db.query("INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,lease_token,lease_until,lookback_hours,new_posts,duplicate_posts) VALUES($1,$2,$3,$4::jsonb,$5,now()+interval '2 minutes',$6,0,0)",[id,s.workspace_id,spend,JSON.stringify(sources),token,hours]);
+ for(const source of sources)await db.query('INSERT INTO intelligence_run_sources(run_id,source_id) VALUES($1,$2)',[id,source.id]);
+ return {id,workspace_id:s.workspace_id,status:'starting',source_snapshot:sources,spend_id:spend,token,lookback_hours:hours};
  });if(!job)return false;
  const sources=job.source_snapshot as Source[];
  try{
@@ -75,19 +78,32 @@ async function collect(){
  }
  const offset=Number(job.item_offset),limit=Math.min(100,500-offset);
  const rows=await apify(`datasets/${job.dataset_id}/items?format=json&clean=true&offset=${offset}&limit=${limit}`);
- if(!Array.isArray(rows)||rows.length>limit)throw Error('invalid_dataset');let imported=0,rejected=0,newPosts=0;const counts=new Map<string,number>();
+ if(!Array.isArray(rows)||rows.length>limit)throw Error('invalid_dataset');
+ // Commit opportunities, group counters and the dataset cursor together. A replay must
+ // neither count new posts as duplicates nor count the same page twice.
+ await transaction(async db=>{
+ const current=(await db.query("SELECT id FROM intelligence_runs WHERE id=$1 AND lease_token=$2 AND item_offset=$3 AND status='importing' FOR UPDATE",[job.id,job.token,offset])).rows[0];
+ if(!current)return;
+ let imported=0,rejected=0,newPosts=0;
+ for(const source of sources)await db.query('INSERT INTO intelligence_run_sources(run_id,source_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[job.id,source.id]);
  for(const raw of rows){
  let source:Source|undefined;try{const input=facebookUrl(raw.inputUrl||raw.facebookUrl,true);source=sources.find(s=>s.url===input);}catch{}
  if(!source){rejected++;continue;}
- counts.set(source.id,(counts.get(source.id)||0)+1);
- // A group paused while a collection was running no longer imports new opportunities.
- if(!(await pool.query('SELECT 1 FROM intelligence_sources WHERE workspace_id=$1 AND id=$2 AND enabled',[job.workspace_id,source.id])).rowCount)continue;
- try{if(await importPost(job.workspace_id,source,raw))newPosts++;imported++;}catch(e){if(e instanceof Error&&(e.message.includes('Post')||e.message.includes('URL')||e.message.includes('post')||e.name==='ZodError'))rejected++;else throw e;}
+ let inserted=0,duplicate=0,invalid=0,skipped=0;
+ const enabled=(await db.query('SELECT enabled FROM intelligence_sources WHERE workspace_id=$1 AND id=$2 FOR SHARE',[job.workspace_id,source.id])).rows[0]?.enabled;
+ if(!enabled)skipped=1;
+ else {
+ // Validate before touching SQL: a rejected post must not abort the page transaction.
+ try{normalizePost(raw,source.url);}catch{invalid=1;rejected++;}
+ if(!invalid){if(await importPost(job.workspace_id,source,raw,db)){inserted=1;newPosts++;}else duplicate=1;imported++;}
+ }
+ await db.query('UPDATE intelligence_run_sources SET returned=returned+1,new_posts=new_posts+$3,duplicate_posts=duplicate_posts+$4,rejected=rejected+$5,skipped=skipped+$6 WHERE run_id=$1 AND source_id=$2',[job.id,source.id,inserted,duplicate,invalid,skipped]);
  }
  const done=rows.length<limit||offset+rows.length>=500;
- // Full pages are conservatively incomplete too: a group's rows can straddle pages.
- const warning=rejected?'some_rows_rejected':rows.length===limit||[...counts.values()].some(n=>n>=20)?'collection_coverage_uncertain':null;
- await pool.query("UPDATE intelligence_runs SET item_offset=item_offset+$3,imported=imported+$4,status=$5,error_code=COALESCE($6,error_code),new_posts=COALESCE(new_posts,0)+$7,duplicate_posts=COALESCE(duplicate_posts,0)+$8,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,rows.length,imported,done?'completed':'importing',warning,newPosts,imported-newPosts]);
+ const capped=(await db.query('SELECT 1 FROM intelligence_run_sources WHERE run_id=$1 AND returned>=20',[job.id])).rowCount;
+ const warning=rejected?'some_rows_rejected':rows.length===limit||capped?'collection_coverage_uncertain':null;
+ await db.query("UPDATE intelligence_runs SET item_offset=item_offset+$3,imported=imported+$4,status=$5,error_code=COALESCE($6,error_code),new_posts=COALESCE(new_posts,0)+$7,duplicate_posts=COALESCE(duplicate_posts,0)+$8,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,rows.length,imported,done?'completed':'importing',warning,newPosts,imported-newPosts]);
+ });
  }catch{await pool.query("UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2",[job.id,job.token,job.status==='starting'?'unknown':'failed',job.status==='starting'?'collection_start_unknown':'collection_read_failed']);}
  return true;
 }
@@ -105,6 +121,7 @@ async function qualify(){
 /** Bounded parallel qualification; the existing cron can drain another batch only after progress. */
 export async function runIntelligenceWorker(){
  if(process.env.LEAD_INTELLIGENCE_ENABLED!=='true')return {checked:0,more:false};
+ await getDatabasePool().query('UPDATE intelligence_settings SET last_worker_at=now() WHERE enabled');
  // Settle existing charges even when the workspace has paused collection/sending.
  await reconcileSmsCosts().catch(()=>0);
  const results=await Promise.allSettled([collect(),qualify(),qualify(),qualify()]);

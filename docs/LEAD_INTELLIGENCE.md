@@ -214,3 +214,31 @@ Old uncertain starts are reconciled using read-only, paginated actor history aft
 Verification: isolated PostgreSQL concurrency tests cover the daily allowance shared across scraping/AI/SMS, Eastern-day accounting and the existing monthly cap. Scheduling tests cover the morning/day slots and DST. Simulated provider tests cover uncertain-start absence, matching and ambiguity. Deployment and live observation are recorded separately.
 
 The actor input now sends the supported onlyPostsNewerThan string (for example, 4 hours), replacing the undocumented onlyPostsNewerThanHours field.
+
+## Performance visibility and protected processing room — November 30, 2026
+
+This update preserves the saved collection cadence, score threshold, recipient, $1.50/Eastern-day cap and $50/month pilot. It does not send test messages, rerun failed AI jobs, backfill historical posts, or contact Facebook authors.
+
+### What changed
+
+- **Performance & health** is readable by active workspace members, including viewers. It reports the last worker invocation, last collection scheduling check, next scheduled check, current allowance/configuration blocks, retained AI outcomes, and seven-day alert outcomes. A worker invocation is not proof every provider operation succeeded. A missing or older-than-15-minute invocation is flagged while enabled.
+- Each opportunity explains why no SMS has been sent: pending/failed review, irrelevant, below the **saved** threshold, already handled, older than 24 hours since import, paused source, disabled/incomplete configuration, blocked recipient, five-alert daily ceiling, or insufficient allowance. “Eligible” is not “sent”; accepted is not delivered. This is a read-time snapshot, not a delivery promise.
+- **AI rejected** and **Failed AI reviews** filters support sampling decisions without changing them or calling a provider.
+- Migration **0081_intelligence_health.sql** adds per-run/per-group returned, new, duplicate, invalid and paused-source counters, plus worker/scheduling timestamps. Counters and the dataset cursor commit in the same transaction as imported opportunities, guarded by the run lease and cursor. A failed page rolls back together. Historical group scan counters are **not reconstructed**. Group AI outcomes are based on posts imported in the last seven days; their scope differs from measured scans that start with this release.
+- Zero returned rows means **coverage unknown**, not a proven quiet group. Group caps, full dataset pages, invalid rows and provider cost caps remain warnings. Costs are displayed per shared run; no invented exact cost-per-group allocation. Duplicate imports still preserve saved qualification and team edits and avoid another AI review/SMS, although Apify can charge for fetching duplicates.
+- Collection preserves the unused portion of **$0.25/day for AI review** and **$0.50/day for SMS when alerts are enabled**. AI also preserves unused SMS room. These are deductions from room available to new collection reservations, not new ledger charges or extra budget. Actual/reserved downstream spend reduces the remaining protection. Existing monthly limits and daily hard ceilings always apply. SMS retains its existing conservative $0.50 reservation, later reconciled to Twilio’s reported price. This may defer a scheduled scan even before total spend reaches $1.50.
+
+### Release and verification
+
+Source/local work at this entry: implementation ready; commit/deployment evidence will be appended after release verification. An unchanged local `next-env.d.ts` development-path modification belongs to the existing checkout and is excluded from the release.
+
+Local validation: 130 targeted tests passed (127 integration/provider/policy tests plus 3 alert-reason tests), including isolated PostgreSQL migration, workspace boundaries, concurrent reservations, group counters, empty-group ambiguity, rejected/failed filtering, rollback on accounting failure, no duplicate send, and read-only SMS price reconciliation. Providers are mocked: these tests send no real texts and perform no paid scraping or AI calls. Desktop and phone Playwright flows passed (2 tests), including automated accessibility checks and no horizontal overflow. TypeScript, lint, whitespace checks and the production build passed. The first browser run exposed an ambiguous select label; explicit accessible names fixed it and the repeat passed.
+
+### Watch over the next few days
+
+1. **December 1:** verify the worker timestamp advances, the next scheduled 9 AM/noon/3 PM Eastern scan actually starts when allowance permits, and imports/AI reviews progress. Check both shared-run cost and remaining reservations; a health page deployment alone does not verify a real scheduled run.
+2. **December 1–3:** compare each group’s new/repeated returned rows, coverage warnings, relevant and above-threshold outcomes, failed reviews and SMS delivery. Sample both accepted and rejected posts. A false negative is relevant context the model missed, not simply a low buying-intent score.
+3. Do not lower group cadence solely because a capped or incomplete run returned zero. Wait for multiple representative scans; rotate or reduce proven high-duplicate, low-yield groups first. Keep all changes within the existing caps.
+4. After roughly a week, include actual comments posted, replies and converted prospects when deciding which groups deserve more collection budget. Team progress must be saved for those outcomes to appear.
+
+No future monitoring automation was created by this release. Austin/team can inspect this view and bring back results; a separate scheduled review requires its own setup.
