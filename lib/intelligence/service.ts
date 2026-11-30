@@ -21,7 +21,7 @@ export async function lockSettings(db:PoolClient,ws:string){await db.query('INSE
 /** All paid lanes lock the same workspace row before reserving. Unknown costs stay reserved. */
 export async function reserve(db:PoolClient,ws:string,kind:'collection'|'ai'|'sms',micros:number){
  const s=await lockSettings(db,ws);const used=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date",[ws])).rows[0].total);
- const dailyUsed=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= ((now() AT TIME ZONE 'America/New_York')::date AT TIME ZONE 'America/New_York')",[ws])).rows[0]?.total??0);
+ const dailyUsed=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= date_trunc('day',now(),'America/New_York')",[ws])).rows[0]?.total??0);
  if(!s.enabled||dailyUsed+micros>1500000||used+micros>Number(s.monthly_limit_micros))return null;const id=randomUUID();await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4)",[id,ws,kind,micros]);return id;
 }
 export async function workspace(c:DashboardContext,page=1,filter='active',selected?:string){return transaction(async db=>{
@@ -40,7 +40,7 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const spend=(await db.query("SELECT COALESCE(sum(reserved_micros),0) total,COALESCE(sum(actual_micros),0) confirmed,COALESCE(sum(reserved_micros) FILTER(WHERE actual_micros IS NULL),0) pending FROM intelligence_spend WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date",[ws])).rows[0];
  const used=Number(spend.total)/1e6,confirmed=Number(spend.confirmed)/1e6,pending=Number(spend.pending)/1e6;
  const members=admin?(await db.query(`SELECT u.id,u.name FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id WHERE m.workspace_id=$1 AND m.status='active' ORDER BY u.name`,[ws])).rows as {id:string;name:string}[]:[];
- const dailyUsed=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= ((now() AT TIME ZONE 'America/New_York')::date AT TIME ZONE 'America/New_York')",[ws])).rows[0]?.total??0)/1e6;
+ const dailyUsed=Number((await db.query("SELECT COALESCE(sum(reserved_micros),0) total FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= date_trunc('day',now(),'America/New_York')",[ws])).rows[0]?.total??0)/1e6;
  return {dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
 });}
 export type Workspace=Awaited<ReturnType<typeof workspace>>;

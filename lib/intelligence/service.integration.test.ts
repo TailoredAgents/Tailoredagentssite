@@ -35,11 +35,14 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  it('deduplicates posts and preserves reviewed draft/status on another import',async()=>{const o=await opportunity();await updateOpportunity(member,{...o,status:'contacted',draft:'My own words',notes:'I posted'});await importPost(ws,src,raw);const data=await workspace(owner);expect(data.items).toHaveLength(1);expect(data.items[0]).toMatchObject({status:'contacted',draft:'My own words'});await expect(updateOpportunity(member,{...o,status:'dismissed'})).rejects.toThrow('Refresh');expect((await db.query('SELECT 1 FROM leads')).rowCount).toBe(0);});
  it('atomically shares the budget across paid lanes',async()=>{await db.query('UPDATE intelligence_settings SET monthly_limit_micros=500000 WHERE workspace_id=$1',[ws]);const results=await Promise.all(Array.from({length:4},()=>transaction(d=>reserve(d,ws,'collection',500000))));expect(results.filter(Boolean)).toHaveLength(1);expect((await workspace(owner)).used).toBe(.5);});
  it('enforces one daily allowance atomically across collection, AI and SMS and resets on Eastern date',async()=>{
+  const boundary=(await db.query("SELECT date_trunc('day','2026-11-30T16:00:00Z'::timestamptz,'America/New_York') winter,date_trunc('day','2026-07-01T16:00:00Z'::timestamptz,'America/New_York') summer")).rows[0];
+  expect(boundary.winter.toISOString()).toBe('2026-11-30T05:00:00.000Z');
+  expect(boundary.summer.toISOString()).toBe('2026-07-01T04:00:00.000Z');
   const results=await Promise.all(['collection','ai','sms','collection'].map(kind=>transaction(d=>reserve(d,ws,kind as 'collection'|'ai'|'sms',500000))));
   expect(results.filter(Boolean)).toHaveLength(3);
   expect((await workspace(owner)).dailyUsed).toBe(1.5);
   expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeNull();
-  await db.query("UPDATE intelligence_spend SET created_at=((now() AT TIME ZONE 'America/New_York')::date AT TIME ZONE 'America/New_York')-interval '1 second'");
+  await db.query("UPDATE intelligence_spend SET created_at=date_trunc('day',now(),'America/New_York')-interval '1 second'");
   expect((await workspace(owner)).dailyUsed).toBe(0);
   expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeTruthy();
   await db.query('UPDATE intelligence_settings SET monthly_limit_micros=1510000');
