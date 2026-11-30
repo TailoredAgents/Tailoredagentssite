@@ -230,7 +230,7 @@ This update preserves the saved collection cadence, score threshold, recipient, 
 
 ### Release and verification
 
-Source/local work at this entry: implementation ready; commit/deployment evidence will be appended after release verification. An unchanged local `next-env.d.ts` development-path modification belongs to the existing checkout and is excluded from the release.
+Source release `2a86c7f` was pushed to `main` and verified live on Render deployment `dep-dc70f1ijnfac7382ippg` November 30, 2026 around 6:35 PM Eastern. Render showed migration 0081 applied at 6:32:49 PM and the deployment succeeded in 2m 23s. An unchanged local `next-env.d.ts` development-path modification belongs to the existing checkout and is excluded from the release.
 
 Local validation: 130 targeted tests passed (127 integration/provider/policy tests plus 3 alert-reason tests), including isolated PostgreSQL migration, workspace boundaries, concurrent reservations, group counters, empty-group ambiguity, rejected/failed filtering, rollback on accounting failure, no duplicate send, and read-only SMS price reconciliation. Providers are mocked: these tests send no real texts and perform no paid scraping or AI calls. Desktop and phone Playwright flows passed (2 tests), including automated accessibility checks and no horizontal overflow. TypeScript, lint, whitespace checks and the production build passed. The first browser run exposed an ambiguous select label; explicit accessible names fixed it and the repeat passed.
 
@@ -242,3 +242,12 @@ Local validation: 130 targeted tests passed (127 integration/provider/policy tes
 4. After roughly a week, include actual comments posted, replies and converted prospects when deciding which groups deserve more collection budget. Team progress must be saved for those outcomes to appear.
 
 No future monitoring automation was created by this release. Austin/team can inspect this view and bring back results; a separate scheduled review requires its own setup.
+
+### Observed production acceptance — November 30, 6:35 PM Eastern
+
+- Austin’s authenticated CRM loads Performance & health. The failed-review filter returns the one existing failure and its detail correctly says no SMS score is ready. No review, recipient, schedule or score setting was changed.
+- The normal scheduled worker recorded its first heartbeat at **6:35 PM Eastern**, observed by refreshing the page. No manual worker trigger, new collection, AI retry or test SMS was used for acceptance.
+- Current retained outcomes: **90 total, 13 relevant, 76 AI rejected, 1 failed**, no pending/working review. The saved priority threshold is **70**, not 65; this release preserved it. Two historical alerts show delivered across the seven-day period; zero alerts today.
+- Displayed tracked spend: **$1.95 today / $1.50 cap**, **$2.93 this month / $50** ($2.9216 confirmed/usage-based and $0.01 pending). This daily overage was already displayed before this release. Paid work remains blocked; next collection check is **December 1, 9 AM Eastern**. No budget was increased to bypass it.
+- All 11 groups remain included. Historical scan entries show 9:35 AM imported 2 new / 48 repeated and 9:01 AM imported 8 new / 41 repeated. New group counters correctly say not measured yet. Their first scheduled live import is still unverified and belongs to the next-days observation plan.
+- Public HTTP checks: `/api/health` 200; unauthenticated `/api/intelligence` 401 with sign-in required. The live authenticated health page and database-backed counters load successfully.
