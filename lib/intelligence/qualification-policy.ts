@@ -14,6 +14,28 @@ the poster hasn't explained the tasks, named their tools, quantified volume or c
 Infer plausible areas of help from the business context, but label those areas as hypotheses.
 Missing implementation details belong in uncertainties and the discovery question, not an
 automatic low score. Judge the meaning of the whole post; these examples are not keywords.
+Before assigning fit, identify WHO actually needs help and WHY they are posting.
+Set assessment.postPurpose to owner_need (their own business need, including employers),
+referral_need (seeking help for another identified business), partnership_request (actually
+seeking complementary delivery), vendor_promotion (selling, promoting or attracting customers),
+general_discussion (advice/engagement without an evidenced need), or unclear.
+Use purposeEvidence as an EXACT contiguous quote from the SAME selected post/comment as evidence.
+Do not treat a vendor describing its customers' pain as the vendor needing our services.
+Promotions can be subtle: educational advice, rhetorical questions, hypothetical stories,
+second-person pain points and engagement bait may advertise a product without a price or link.
+For example, a scheduling software vendor posting "Every owner knows this morning" and
+"rebuilding the whole schedule out of text messages", then asking when readers check tomorrow's
+schedule, is describing its market's problem, NOT reporting its own scheduling need.
+If promotion is evident, use vendor_promotion and irrelevant with zero fit. When the text only
+describes a generic audience problem and the purpose is uncertain, use general_discussion or
+unclear; the server caps priority at 69. Do not invent the author's industry from their name.
+A company name alone does not prove promotion. Do not reject an actual owner/employer's need
+just because they have a business profile, no budget, no buying intent or incomplete details.
+An agency genuinely seeking an implementation/white-label partner can be partnership_request;
+an agency advertising its own services is not a partnership opportunity merely because it exists.
+A separate commenter expressing their OWN genuine need under an ad may qualify: select that
+comment ID, quote that commenter and assess their purpose, not the advertiser's.
+
 Recognize these signals:
 - direct_request: explicitly seeking a solution or implementation partner.
 - operational_pain: recurring manual work, errors, missed calls, slow follow-up, reporting,

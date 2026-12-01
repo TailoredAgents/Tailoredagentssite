@@ -1,5 +1,5 @@
 import 'server-only';
-import {ACTOR,qualification,type Post} from './contract';
+import {ACTOR,qualification,postPurposes,type Post} from './contract';
 import {modelCost} from '@/lib/seo/config';
 import {QUALIFICATION_INSTRUCTIONS} from './qualification-policy';
 /** Byte bound also provides a conservative token ceiling, including non-Latin text. */
@@ -24,7 +24,7 @@ export async function startCollection(urls:string[],lookbackHours=48){
 }
 export async function qualifyPost(post:Post,focus:string){
  const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw Error('ai_not_configured');
- const assessment={type:'object',additionalProperties:false,required:['signal','solutionFit','buyingIntent','confidence','problem','possibleHelp','discoveryQuestion','sourceCommentId'],properties:{signal:{type:'string',enum:['direct_request','operational_pain','repetitive_hiring','growth_bottleneck','integration_gap','partnership','irrelevant']},solutionFit:{type:'integer'},buyingIntent:{type:'integer'},confidence:{type:'string',enum:['low','medium','high']},problem:{type:'string'},possibleHelp:{type:'string'},discoveryQuestion:{type:'string'},sourceCommentId:{type:['string','null']}}};
+ const assessment={type:'object',additionalProperties:false,required:['postPurpose','purposeEvidence','signal','solutionFit','buyingIntent','confidence','problem','possibleHelp','discoveryQuestion','sourceCommentId'],properties:{postPurpose:{type:'string',enum:postPurposes},purposeEvidence:{type:'string'},signal:{type:'string',enum:['direct_request','operational_pain','repetitive_hiring','growth_bottleneck','integration_gap','partnership','irrelevant']},solutionFit:{type:'integer'},buyingIntent:{type:'integer'},confidence:{type:'string',enum:['low','medium','high']},problem:{type:'string'},possibleHelp:{type:'string'},discoveryQuestion:{type:'string'},sourceCommentId:{type:['string','null']}}};
  const schema={type:'object',additionalProperties:false,required:['title','score','category','reason','evidence','budget','suggestedComment','uncertainties','assessment'],properties:{title:{type:'string'},score:{type:'integer'},category:{type:'string',enum:['ai_automation','software_integration','website','partnership','irrelevant']},reason:{type:'string'},evidence:{type:'string'},budget:{type:'string'},suggestedComment:{type:'string'},uncertainties:{type:'array',items:{type:'string'}},assessment}};
  const r=await boundedJson(await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{authorization:`Bearer ${key}`,'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(45_000),body:JSON.stringify({model:'gpt-6-luna',store:false,max_output_tokens:2200,reasoning:{effort:'low'},input:[{role:'system',content:QUALIFICATION_INSTRUCTIONS},{role:'user',content:qualificationInput(post,focus)}],text:{format:{type:'json_schema',name:'opportunity',strict:true,schema}}})}),200_000);
  if(r.status!=='completed')throw Error('qualification_incomplete');const text=(r.output||[]).flatMap((o:{content?:{type:string;text?:string}[]})=>o.content||[]).filter((c:{type:string})=>c.type==='output_text').map((c:{text:string})=>c.text).join('');

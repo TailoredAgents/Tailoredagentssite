@@ -1,5 +1,15 @@
 # Lead Intelligence
 
+## Vendor-promotion filtering — December 1, 2026
+
+New qualifications must identify the selected speaker's post purpose and quote supporting source text before scoring. Distinguish actual business/employer needs, referrals and explicit delivery-partner requests from vendor promotions, generic discussion and unclear purpose. Educational sales pitches can describe real customer pain without the author needing our services. Company names alone do not prove promotion; no company blacklist or external profile lookup is added.
+
+The server forces identified vendor promotions to irrelevant/zero priority with no suggested outreach. General-discussion and unclear-purpose assessments have a 69 priority ceiling, alongside existing confidence limits. Buying intent remains independent. Genuine administrative hiring and implied operational needs remain eligible without purchasing intent. A genuine commenter beneath an advertisement can qualify using that comment's own evidence. The review panel shows the purpose or identifies an older assessment without this check.
+
+Historical assessments and delivery records are retained, not silently rescored or sent again. Austin identified Qleno's scheduling post as vendor marketing; its live review was saved as dismissed with that human explanation. Austin's saved threshold was observed at **75** on December 1; this change does not overwrite it. Allowances, cadence, 24/7 alert eligibility, recipient and daily alert cap remain unchanged.
+
+Local verification: 138 targeted Intelligence/Twilio tests passed, including isolated PostgreSQL integration tests; desktop and phone Playwright workflows passed (2 tests); TypeScript, lint and production build passed. The first database attempt was blocked by a stopped local container, then passed after starting the existing isolated test database. No real test SMS, paid requalification or backlog replay was performed. Synthetic model outputs establish contract behavior, not measured classification accuracy. Review future accepted AND rejected samples for subtle advertising and over-rejection. Deployment acceptance is recorded separately after publication; no migration is needed.
+
 ## Agreed direction — November 29, 2026
 
 Build inside the existing Next.js/PostgreSQL/Render CRM. Use `memo23/facebook-public-group-posts-scraper` on Apify. Austin approved a separate **$50/month pilot**; group URLs will be added later. No Facebook posting or direct messaging is automated. Notifications go to Austin, with the original Facebook link, suggested comment and CRM review link. Creating a prospect is an explicit staff action; it must not trigger the inbound-lead introduction agent.

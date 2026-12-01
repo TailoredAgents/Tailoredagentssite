@@ -55,7 +55,8 @@ function OpportunityDetail({o,canEdit,busy,action}:{o:Opportunity;canEdit:boolea
  {a?<section className="intel-assessment" aria-label="Opportunity assessment">
   <span className="intel-signal">{signalLabels[a.signal]}</span>
   <dl className="intel-scores"><div><dt>Solution fit</dt><dd>{a.solutionFit}<small>/100</small></dd></div><div><dt>Buying intent</dt><dd>{a.buyingIntent}<small>/100</small></dd></div><div><dt>Evidence confidence</dt><dd className="intel-confidence">{a.confidence}</dd></div></dl>
-  <p className="intel-help">Fit describes how we might help. Buying intent describes expressed purchasing interest. Neither score confirms a customer or budget. Buying intent is never added to or averaged into priority. Queue and alert priority use solution fit, with a confidence limit.</p>
+  <p className="intel-help">Fit describes how we might help. Buying intent describes expressed purchasing interest. Neither score confirms a customer or budget. Buying intent is never added to or averaged into priority. Queue and alert priority use solution fit, with confidence and post-purpose limits.</p>
+  {a.postPurpose?<p className="intel-help"><strong>Post purpose:</strong> {({owner_need:'Their own business need',referral_need:'Seeking help for another business',partnership_request:'Seeking a delivery partner',vendor_promotion:'Vendor promotion · excluded from alerts',general_discussion:'General discussion · priority capped at 69',unclear:'Unclear purpose · priority capped at 69'})[a.postPurpose]}</p>:<p className="intel-help">Earlier assessment: the separate promotion check was not recorded.</p>}
   <h3>What they described</h3><p>{a.problem}</p>
   <div className="intel-hypothesis"><h3>How we might help</h3><span>Suggestion to verify</span><p>{a.possibleHelp||'No supported solution hypothesis.'}</p></div>
   {a.discoveryQuestion&&<><h3>What to ask next</h3><p>{a.discoveryQuestion}</p></>}
