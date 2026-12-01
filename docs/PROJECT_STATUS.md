@@ -10,7 +10,7 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
-**December 1 outreach planning.** The [Outreach implementation plan](OUTREACH_WORKSPACE_PLAN.md) covers cold-list import through CSV or Operations MCP, Alex's one-at-a-time Twilio calling workspace, shared conversation history and appointments for Austin or Jeffrey. Phase 1 adds list storage, CSV file intake and the Operations MCP import tool. The dashboard workspace and calling workflow are pending.
+**December 1 outreach planning.** The [Outreach implementation plan](OUTREACH_WORKSPACE_PLAN.md) covers cold-list import through CSV or Operations MCP, Alex's one-at-a-time Twilio calling workspace, shared conversation history and appointments for Austin or Jeffrey. Phase 1 adds list storage, CSV file intake and the Operations MCP import tool. Phase 2 adds the dashboard list picker, CSV preview and import, contact editor and per-user browser resume. Communications and follow-up are next.
 
 **December 1 expanded Lead Intelligence schedule (eb42f2f verified live):** Austin requested daily checks at 9/11 AM and 1/3/6 PM Eastern. The daytime mode uses those slots with DST-safe scheduling and a delayed-worker window through 6:59 PM. Existing $1.50/day and $50/month limits can still defer collection; today's noon scan was blocked by protected processing room. Only one scan has measured per-group counters, so group depths remain unchanged pending several days of evidence under the new promotion rules. See [schedule, group findings and release evidence](LEAD_INTELLIGENCE.md#five-daily-scan-slots-and-group-review--december-1-2026).
 
