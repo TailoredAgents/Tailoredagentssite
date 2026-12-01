@@ -1,5 +1,8 @@
 import { easternInputCandidates } from "@/lib/time";
 export type ImportRow = {
+  address?: string;
+  role?: string;
+  alternatePhone?: string;
   rowNumber: number;
   businessName: string;
   contactName?: string;
@@ -41,6 +44,7 @@ const MAX_COLUMNS = 80;
 const MAX_FIELD_LENGTH = 20000;
 
 const aliases: Record<ImportField, string[]> = {
+  address: [], role: [], alternatePhone: [],
   businessName: [
     "business",
     "business name",
@@ -435,7 +439,7 @@ function normalizedDate(value: string): string | null {
 
 export function parseProspectCsv(
   text: string,
-  options: { mode?: "prospects" | "dialer" } = {},
+  options: { mode?: "prospects" | "dialer" | "outreach" } = {},
 ): CsvImportResult {
   const result: CsvImportResult = {
     rows: [],
@@ -458,12 +462,14 @@ export function parseProspectCsv(
     return result;
   }
   result.headers = parsed.records[0].cells.map((header) => header.trim());
-  const fields = result.headers.map((header) =>
-    headerFields.get(headerKey(header)),
-  );
+  const outreachFields: Record<string, ImportField> = { address: "address", streetaddress: "address", role: "role", title: "role", alternatephone: "alternatePhone", phone2: "alternatePhone" };
+  const fields = result.headers.map((header) => {
+    const key = headerKey(header);
+    return (options.mode === "outreach" && outreachFields[key.replace(/[^a-z0-9]/g,"")]) || headerFields.get(key);
+  });
   // A generic Name column denotes the business only when no explicit company
   // column exists; otherwise it is the person's name.
-  if (!fields.includes("businessName"))
+  if (options.mode !== "outreach" && !fields.includes("businessName"))
     result.headers.forEach((header, index) => {
       if (headerKey(header) === "name") fields[index] = "businessName";
     });
@@ -540,6 +546,15 @@ export function parseProspectCsv(
       if (contactName.length > 300)
         errors.push("Contact name exceeds 300 characters.");
       else row.contactName = contactName;
+    }
+    if (mode === "outreach") {
+      row.role = values.role;
+      row.address = values.address;
+      if (values.alternatePhone) {
+        const normalized = normalizePhone(values.alternatePhone);
+        if (normalized) row.alternatePhone = normalized;
+        else errors.push("Invalid alternate phone.");
+      }
     }
     if (values.email) {
       const email = normalizeEmail(values.email);
@@ -618,6 +633,8 @@ export function parseProspectCsv(
           "Dialer result needs a Lead ID/Call ID or a dated call to prevent duplicate activity.",
         );
     }
+    if (mode === "outreach" && ![row.businessName, row.contactName, row.phone, row.email, row.websiteUrl].some(Boolean))
+      errors.push("Include a business, person, phone, email or website.");
     const notes = [values.notes, ...extraNotes].filter(Boolean).join("\n");
     if (notes.length > MAX_FIELD_LENGTH)
       errors.push("Combined research notes exceed 20000 characters.");

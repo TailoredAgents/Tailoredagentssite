@@ -1,4 +1,5 @@
 import 'server-only';
+import {outreachRowsSchema,importOutreachRows} from "@/lib/outreach/import";
 import {z} from 'zod';
 import {operationChanges} from './operation-changes';
 import {communicationChanges} from './communication-changes';
@@ -36,6 +37,7 @@ export const changeTools:ChangeTool[]=[
  ...cardChanges,
  ...draftChanges,
  change('save_goal','Save private goal','Create or update a private goal. Existing goals require their current revision. Progress must reflect facts supplied by the user.',goalSchema,(p,v)=>saveGoal(p.context,v),['personal:write']),
+ change('import_outreach_list','Import outreach contacts','Add rows to a named outreach list. Importing does not contact anyone or create sales opportunities.',outreachRowsSchema,(p,v)=>importOutreachRows(p.context,v)),
  change('create_opportunity','Create sales opportunity','Create an opportunity with contact identity and owner. Does not contact anyone.',createOpportunitySchema,(p,v)=>createOpportunity(p.context,v)),
  change('update_opportunity','Update sales opportunity','Update a sales opportunity using the exact current opportunity and business revision timestamps.',updateOpportunitySchema,(p,v)=>updateOpportunity(p.context,v)),
  change('log_activity','Add sales note','Record an internal sales note. Do not invent calls, messages, outcomes or promises.',activitySchema.omit({kind:true,direction:true}).extend({kind:z.literal('note').default('note'),direction:z.literal('internal').default('internal')}),(p,v)=>logActivity(p.context,v)),

@@ -1,12 +1,14 @@
 # Outreach workspace implementation plan
 
-December 1, 2026. Status: planned. The dashboard feature is called **Outreach**. Campaign names come from the team's lists.
+December 1, 2026. Status: phase 1 implemented in source. Phases 2–5 remain. The dashboard feature is called **Outreach**. Campaign names come from the team's lists.
 
 Build one workspace where Alex can work through local businesses on the Tailored Agents line and book a meeting for Austin or Jeffrey. Keep the list, contact, conversation and next action together. Use the [Stonegate Partner Outreach workspace](https://github.com/TailoredAgents/StonegateOS/blob/11465873cff0c71312857b34c407586ad8618d03/apps/site/src/app/team/components/OutboundSection.tsx) as the reference for the list and conversation layout, and [Wholesale's call wrap-up](https://github.com/TailoredAgents/Wholesale/blob/032ae5a37d7d0e1d0f957ad5f0237bb83263ec4b/apps/web/src/app/os/prospecting/prospecting-wrap-up-state.ts) for outcomes and appointment handoff.
 
 ## 1. Build the database and shared importer
 
-Inspect the constraints on `crm_lists` and `crm_list_members`. Reuse compatible CRM business and contact records. Add the storage needed for list membership, assignment, attempts, outcomes and callbacks. Keep outreach progress separate from sales opportunity stages. Preserve historical lists and existing customer data.
+Migration 0082 stores cold list members separately because historical list membership requires a sales opportunity. Unmatched identities stay in Outreach. CSV intake and the Operations MCP tool `import_outreach_list` share one transaction service.
+
+Original scope: inspect the constraints on `crm_lists` and `crm_list_members`. Reuse compatible CRM business and contact records. Add the storage needed for list membership, assignment, attempts, outcomes and callbacks. Keep outreach progress separate from sales opportunity stages. Preserve historical lists and existing customer data.
 
 Implement one import service for the CSV upload and the Operations MCP tool. Reuse parsing and normalization from `lib/sales/import.ts`. The existing prospect importer opens sales opportunities and expects a business name. Outreach should accept partial contact details, support additional contacts, and create or link an opportunity only at a qualified handoff. Map names, roles, phone numbers, email, address, website and notes when supplied. Return added, matched and skipped counts with row-specific conflicts.
 

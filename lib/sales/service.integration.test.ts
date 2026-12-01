@@ -1,3 +1,4 @@
+import { importOutreachCsv, importOutreachRows } from "@/lib/outreach/import";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import type { Pool } from "pg";
@@ -254,6 +255,21 @@ describe.skipIf(!databaseUrl)(
       delete (globalThis as { tailoredAgentsDatabasePool?: Pool })
         .tailoredAgentsDatabasePool;
       vi.unstubAllEnvs();
+    });
+
+    it("imports outreach across both inputs without duplicating shared numbers or starting a sale", async () => {
+      const rows = [
+        {business:"Sample shop",name:"Maria",phone:"2125550100"},
+        {business:"Sample shop",name:"Pat",phone:"2125550100"},
+        {email:"only@example.test"},
+      ];
+      const first = await importOutreachRows(member,{listName:"Local businesses",rows});
+      expect(first).toMatchObject({added:3, matched:0, skipped:0});
+      const csv = "business,name,phone,email\nSample shop,Maria,(212) 555-0100,\nSample shop,Pat,2125550100,\n,,,only@example.test\n,,,bad";
+      expect(await importOutreachCsv(member,"Local Businesses",csv)).toMatchObject({listId:first.listId, added:0,matched:3,skipped:1});
+      expect(await count("crm_opportunities")).toBe(0);
+      expect((await pool.query("select id from leads")).rowCount).toBe(0);
+      await expect(importOutreachCsv(viewer,"Denied",csv)).rejects.toThrow();
     });
 
     it("creates a phone-only manual lead without invented email, public delivery, or website analytics", async () => {

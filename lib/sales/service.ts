@@ -48,6 +48,7 @@ type OpportunityRow = {
 };
 const missing = () =>
   new SalesInputError("That record is no longer available in this workspace.");
+export { transaction as salesTransaction };
 async function transaction<T>(
   context: DashboardContext,
   work: (db: PoolClient) => Promise<T>,
