@@ -10,7 +10,9 @@ Austin requested **9 AM, 11 AM, 1 PM, 3 PM and 6 PM Eastern every day**. The sav
 
 Keep group depths unchanged for now. Collect several days of measured scans under the new promotion rule, review accepted/rejected examples and record real outreach outcomes before allocating more depth. Consider increasing depth only for groups repeatedly reaching the 20-row warning boundary with useful unique posts. Reduce depth for persistent repeats/low useful yield only after ruling out incomplete provider coverage. Zero rows from Claude for Law Firms, GoHighLevel Agency Owners and Property Management do not establish that those groups are quiet. Exact group costs are unavailable because the actor charges a shared run. A 3–7 day observation period is a practical review target, not a guarantee of sufficient data.
 
-Local verification: all 99 Lead Intelligence tests passed, including the isolated database suite, five-slot winter/summer progression, DST transition cases, delayed 6 PM acceptance, overnight closure and unchanged fixed-interval modes. TypeScript, lint and production build passed. No migration or paid test scan is needed. Live deployment acceptance is recorded separately.
+Local verification: all 99 Lead Intelligence tests passed, including the isolated database suite, five-slot winter/summer progression, DST transition cases, delayed 6 PM acceptance, overnight closure and unchanged fixed-interval modes. TypeScript, lint and production build passed. No migration or paid test scan is needed.
+
+Live acceptance: **eb42f2f** was pushed to main; Render reported Deploy succeeded / Live after 2m 11s (December 1, 1:42 PM Eastern start). The authenticated Settings page displayed the selected five-slot schedule and unchanged 75 threshold. A page opened during deployment briefly showed the reload error screen; reloading after switchover restored the page and successful settings navigation. No settings overwrite was necessary because the existing daytime mode remains selected. Actual future scan execution remains subject to allowance/provider availability; five completed runs have not been observed.
 
 ## Vendor-promotion filtering — December 1, 2026
 
