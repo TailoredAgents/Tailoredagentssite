@@ -55,6 +55,7 @@ export const draftSchema = z.object({
   text: z.string().max(1600).default(""),
 });
 export const sendSchema = draftSchema.extend({
+  outreachId: identifier.optional(),
   requestId: identifier,
   text: z
     .string()

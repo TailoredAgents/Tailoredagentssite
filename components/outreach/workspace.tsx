@@ -1,5 +1,6 @@
 "use client";
 
+import { FollowUp } from "./follow-up";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import type { Details, Workspace } from "@/lib/outreach/workspace";
 const fields = {contactName:"Contact name",role:"Role",phone:"Main phone",alternatePhone:"Alternate phone",email:"Email",address:"Address",ownerName:"Owner name",ownerPhone:"Owner direct phone",notes:"Notes"} as const;
 const keys = Object.keys(fields) as (keyof typeof fields)[];
 const title = (d:Details) => d.businessName || d.contactName || d.ownerName || d.email || d.phone || d.websiteUrl || "Contact";
-const href = (list:string,page=1,member="") => "/dashboard/outreach?" + new URLSearchParams({list,page:String(page),...(member ? {member} : {})});
+const href = (list:string,page=1,member="",q="") => "/dashboard/outreach?" + new URLSearchParams({list,page:String(page),...(member ? {member} : {}),...(q ? {q} : {})});
 type Member = NonNullable<Workspace["selected"]>;
 
 function Contact({member,editable}:{member:Member;editable:boolean}) {
@@ -76,16 +77,31 @@ export function Outreach({data,cookie,detailOpen}:{data:Workspace;cookie:string;
   const [importing,setImporting]=useState(false),[receipt,setReceipt]=useState("");
   const {active,selected,page}=data;
   useEffect(()=>{
+    if(active) {
+      const resultKey=cookie+":import:"+active.id;
+      const message=sessionStorage.getItem(resultKey);
+      if(message){setReceipt(message);sessionStorage.removeItem(resultKey);}
+    }
     if(active) document.cookie=`${cookie}=${active.id}.${page}.${selected?.id || ""}; Path=/dashboard/outreach; SameSite=Lax; Max-Age=2592000`;
-  },[active,selected,page,cookie]);
+  },[active,selected,page,cookie,router]);
+  useEffect(()=>{
+    const timer=window.setInterval(()=>{
+      if(document.visibilityState==="visible" && !importing && !document.activeElement?.closest("form") && !Array.from(document.querySelectorAll("audio")).some(a=>!a.paused)) router.refresh();
+    },30000);
+    return ()=>window.clearInterval(timer);
+  },[router,importing]);
   return <><div className="out-head"><h1>Outreach</h1>{data.editable && <button className="out-primary" aria-expanded={importing} onClick={()=>setImporting(!importing)}><Upload size={16}/>{importing?"Close import":"Import CSV"}</button>}</div>
-    {importing && <ImportPanel active={active?.name} onDone={(id,msg)=>{setReceipt(msg);setImporting(false);router.push(href(id));router.refresh();}}/>}
+    {importing && <ImportPanel active={active?.name} onDone={(id,msg)=>{sessionStorage.setItem(cookie+":import:"+id,msg);window.location.assign(href(id));}}/>}
     {receipt && <p role="status">{receipt}</p>}
     {active ? <><label className="out-picker">Contact list<select value={active.id} onChange={e=>router.push(href(e.target.value))}>{data.lists.map(l=><option key={l.id} value={l.id}>{l.name} ({l.count})</option>)}</select></label>
-      <div className={"out-grid "+(detailOpen?"out-open":"")}><aside aria-label="Contacts"><h2>Contacts <small>{active.count}</small></h2>
-        {data.members.map(m=><Link id={"entry-"+m.id} key={m.id} scroll={false} prefetch={false} aria-current={selected?.id===m.id?"true":undefined} href={href(active.id,page,m.id)}><span><strong>{title(m.details)}</strong><small>{m.details.contactName || m.details.phone || m.details.email || "Contact details"} · {m.outcome || "Uncontacted"}</small></span><ChevronRight size={16}/></Link>)}
-        {data.pages>1 && <nav aria-label="List pages">{page>1 && <Link href={href(active.id,page-1)}>Previous</Link>} {page} / {data.pages} {page<data.pages && <Link href={href(active.id,page+1)}>Next</Link>}</nav>}</aside>
-        <div className="out-right"><Link className="out-back" href={selected ? href(active.id,page,selected.id)+"&view=list#entry-"+selected.id : href(active.id,page)}><ArrowLeft size={16}/> Back to list</Link>{selected ? <Contact key={selected.id} member={selected} editable={data.editable}/> : <p>This list has no contacts yet.</p>}</div>
+      <form className="out-search" action="/dashboard/outreach"><input type="hidden" name="list" value={active.id}/><input key={data.q} type="search" name="q" aria-label="Search contact list" placeholder="Find a business, person or result" defaultValue={data.q} maxLength={120}/><button>Search</button>{data.q && <Link href={href(active.id)}>Clear</Link>}</form>
+      <div className={"out-grid "+(detailOpen?"out-open":"")}><aside aria-label="Contacts"><h2>Contacts <small>{data.total}</small></h2>
+        {data.members.map(m=><Link id={"entry-"+m.id} key={m.id} scroll={false} prefetch={false} aria-current={selected?.id===m.id?"true":undefined} href={href(active.id,page,m.id,data.q)}><span><strong>{title(m.details)}</strong><small>{m.details.contactName || m.details.phone || m.details.email || "Contact details"} · {m.reply ? "New reply" : m.callback ? "Callback "+formatEasternTime(m.callback) : m.outcome || "Uncontacted"}</small></span><ChevronRight size={16}/></Link>)}
+        {data.pages>1 && <nav aria-label="List pages">{page>1 && <Link href={href(active.id,page-1,"",data.q)}>Previous</Link>} {page} / {data.pages} {page<data.pages && <Link href={href(active.id,page+1,"",data.q)}>Next</Link>}</nav>}</aside>
+        <div className="out-right"><Link className="out-back" href={selected ? href(active.id,page,selected.id,data.q)+"&view=list#entry-"+selected.id : href(active.id,page)}><ArrowLeft size={16}/> Back to list</Link>{selected ? <><Contact key={selected.id} member={selected} editable={data.editable}/>{data.channels && <FollowUp key={selected.id+"-follow"} member={selected} channels={data.channels} editable={data.editable} onNext={()=>{
+          setReceipt("Outcome saved.");
+          router.push(href(active.id,1)+"&next=1");
+        }}/>}</> : <p>{data.q && !data.total ? "No matching contacts." : active.count ? "No calls are due. Select a contact to review its history." : "This list has no contacts yet."}</p>}</div>
       </div></> : <section className="out-empty"><Building2/><h2>No outreach lists yet</h2><p>{data.editable?"Import a CSV to start your first contact list.":"Imported contact lists will appear here."}</p></section>}
   </>;
 }

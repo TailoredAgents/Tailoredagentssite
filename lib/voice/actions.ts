@@ -106,6 +106,7 @@ export async function startPhoneCallAction(callId: string): Promise<VoiceActionS
 }
 
 export async function createVoiceIntentAction(input: {
+  outreachId?: string;
   mode?: "browser" | "phone";
   lineId: string;
   to: string;

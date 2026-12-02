@@ -525,6 +525,9 @@ export async function sendSmsMessage(
         );
       return { created: false, intent: existing };
     }
+    if (input.outreachId && !(await db.query(`SELECT 1 FROM outreach_members WHERE id=$1 AND workspace_id=$2
+      AND $3 IN (details->>'phone',details->>'alternatePhone',details->>'ownerPhone') AND NOT ($3=ANY(wrong_phones)) FOR SHARE`,
+      [input.outreachId,context.workspace.id,phone])).rowCount) throw new SmsInputError("Choose a current outreach number.");
     // Internal worker hooks are not parsed from form input. Keep the normal
     // grant, quota, suppression, durable intent and callback pipeline intact.
     if (automation) await automation.beforeReserve(db, phone);

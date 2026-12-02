@@ -1,3 +1,4 @@
+import { saveOutreachOutcome } from "@/lib/outreach/actions";
 import { importOutreachCsv, importOutreachRows } from "@/lib/outreach/import";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -255,6 +256,22 @@ describe.skipIf(!databaseUrl)(
       delete (globalThis as { tailoredAgentsDatabasePool?: Pool })
         .tailoredAgentsDatabasePool;
       vi.unstubAllEnvs();
+    });
+
+    it("preserves a wrap-up on retry, rejects stale updates and scopes suppression to the requested number",async()=>{
+      actionSession.context=member;
+      const list=await importOutreachRows(member,{listName:"Callbacks",rows:[{name:"Maria",phone:"2125550146",alternatePhone:"2125550193"}]});
+      const row=(await pool.query("SELECT id,xmin::text AS revision FROM outreach_members WHERE list_id=$1",[list.listId])).rows[0];
+      const data=form({id:row.id,revision:row.revision,requestId:randomUUID(),outcome:"Wrong number",phone:"+12125550146",note:"Use the direct line."});
+      expect(await saveOutreachOutcome(data)).toEqual({error:""});
+      expect(await saveOutreachOutcome(data)).toEqual({error:""});
+      expect((await pool.query("SELECT id FROM outreach_attempts WHERE member_id=$1",[row.id])).rowCount).toBe(1);
+      expect((await pool.query("SELECT wrong_phones FROM outreach_members WHERE id=$1",[row.id])).rows[0].wrong_phones).toEqual(["+12125550146"]);
+      data.set("requestId",randomUUID());data.set("outcome","Do not contact");data.set("phone","+12125550193");
+      expect((await saveOutreachOutcome(data)).error).toContain("Refresh");
+      data.set("revision",(await pool.query("SELECT xmin::text r FROM outreach_members WHERE id=$1",[row.id])).rows[0].r);
+      expect(await saveOutreachOutcome(data)).toEqual({error:""});
+      expect((await pool.query("SELECT channel FROM crm_channel_preferences WHERE normalized_address='+12125550193' AND status='blocked' ORDER BY channel")).rows).toEqual([{channel:"call"},{channel:"sms"}]);
     });
 
     it("imports outreach across both inputs without duplicating shared numbers or starting a sale", async () => {

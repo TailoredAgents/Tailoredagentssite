@@ -431,6 +431,12 @@ export async function createVoiceIntent(
     const { row: line } = await lineAccess(db, context, i.lineId, "call");
     if (i.mode === "phone" && (!line.callback_phone || line.callback_phone === i.to || line.callback_phone === line.phone))
       throw new VoiceInputError("Your approved personal phone must be set in calling settings and differ from the customer number.");
+    if (i.outreachId) {
+      const member = await db.query(`SELECT id FROM outreach_members WHERE workspace_id=$1 AND id=$2
+        AND $3 IN (details->>'phone',details->>'alternatePhone',details->>'ownerPhone')
+        AND NOT ($3=ANY(wrong_phones)) FOR SHARE`,[context.workspace.id,i.outreachId,i.to]);
+      if (!member.rowCount) throw new VoiceInputError("Refresh the outreach entry and choose a current number.");
+    }
     if (i.recipient) await db.query(`SELECT id FROM ${i.recipient.kind === "lead" ? "leads" : "contacts"} WHERE workspace_id=$1 AND id=$2 FOR SHARE`, [context.workspace.id,i.recipient.id]);
     const recipient = i.recipient ? await getConversationRecipient(context, i.recipient.kind, i.recipient.id) : null;
     if (i.recipient && (!recipient || !recipientMatchesAddress(recipient, i.to)))
@@ -546,6 +552,8 @@ export async function createVoiceIntent(
         i.mode === "phone" ? line.callback_phone : null,
       ],
     );
+    if (i.outreachId) await db.query(`INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,phone,call_id)
+      VALUES($1,$2,$3,$4,$5)`,[i.outreachId,context.user.id,"call:"+callId,i.to,callId]);
     await db.query(
       "INSERT INTO voice_intents(id,workspace_id,actor_user_id,request_id,payload_hash,line_id,call_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
       [

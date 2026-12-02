@@ -95,7 +95,7 @@ type ConversationRow = Omit<SmsConversation, "lastMessageAt"> & {
 function conversation(row: ConversationRow): SmsConversation {
   return { ...row, lastMessageAt: row.lastMessageAt.toISOString() };
 }
-async function privateDraft(
+export async function readPrivateSmsDraft(
   context: DashboardContext,
   numberId: string,
   thread = "",
@@ -244,7 +244,7 @@ export async function listSmsWorkspace(
           `SELECT n.id,COALESCE(u.name,'Former teammate') AS "authorName",n.body,n.created_at AS "createdAt" FROM sms_notes n LEFT JOIN "user" u ON u.id=n.author_user_id WHERE n.workspace_id=$1 AND n.conversation_id=$2 AND n.created_at>now()-interval '24 months' ORDER BY n.created_at DESC,n.id DESC LIMIT 200`,
           [context.workspace.id, row.id],
         ),
-        privateDraft(context, number.id, row.id),
+        readPrivateSmsDraft(context, number.id, row.id),
       ]);
       selected = {
         conversation: conversation(row),
@@ -271,7 +271,7 @@ export async function listSmsWorkspace(
       `SELECT id,name,organization,phone,email FROM leads WHERE workspace_id=$1 AND status<>'archived' ORDER BY created_at DESC LIMIT 500`,
       [context.workspace.id],
     ),
-    privateDraft(context, number.id),
+    readPrivateSmsDraft(context, number.id),
   ]);
   try {
     await requireSmsNumber(context, number.id);

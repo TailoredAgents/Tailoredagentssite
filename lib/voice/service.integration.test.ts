@@ -1,3 +1,4 @@
+import { channelHistory } from "@/lib/outreach/channels";
 import { savePhoneNumber } from "@/lib/conversations/phone-numbers";
 import { deleteLead } from "@/lib/operations/delete-lead";
 import { captureCallMemory, loadClientMemory } from "@/lib/conversations/memory";
@@ -302,6 +303,17 @@ describe.skipIf(!url)(
       await pool.query("UPDATE voice_call_recordings SET transcript=$2,summary=$3,analysis_status='ready' WHERE id=$1",[r.id,quote,JSON.stringify({summary:"Website proposal requested.",highlights:[],followUps:[{text:"Prepare the website proposal.",quote}]})]);
       return {...r,input:{recordingId:r.id,suggestionIndex:0,title:"Review the website proposal",ownerUserId:member.user.id,dueAt:new Date(Date.now()+86400000).toISOString(),notes:"Review the site scope first."}};
     }
+    it("links an outreach call once and exposes the same authorized Inbox call",async()=>{
+      const list=(await pool.query("INSERT INTO outreach_lists(workspace_id,name) VALUES($1,$2) RETURNING id",[ws,randomUUID()])).rows[0].id;
+      const id=(await pool.query("INSERT INTO outreach_members(list_id,workspace_id,identity_key,details) VALUES($1,$2,'test',$3) RETURNING id",[list,ws,{phone:remote}])).rows[0].id;
+      const input={lineId,to:remote,outreachId:id,requestId:randomUUID()};
+      const intent=await createVoiceIntent(owner,input);
+      expect((await createVoiceIntent(owner,input)).callId).toBe(intent.callId);
+      expect((await pool.query("SELECT id FROM outreach_attempts WHERE member_id=$1 AND call_id=$2",[id,intent.callId])).rowCount).toBe(1);
+      await receiveVoiceOutbound({AccountSid:account,CallSid:sid(42),From:`client:${identity()}`,IntentToken:intent.intentToken});
+      expect((await channelHistory(owner,id,[remote])).calls[0]).toMatchObject({id:intent.callId,conversationId:intent.conversationId});
+      await expect(createVoiceIntent(owner,{...input,to:"+14045550199",requestId:randomUUID()})).rejects.toThrow("current number");
+    });
     it("uses each signed-in teammate's personal phone without changing incoming routing",async()=>{
       await saveVoiceGrant(owner,{lineId,userId:member.user.id,canRead:true,canCall:true,canReceive:false,canManageVoicemail:false});
       await saveVoiceForwarding(owner,{lineId,mode:"forward",userId:owner.user.id,phone:"4045550199",always:true});

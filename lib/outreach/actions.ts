@@ -1,6 +1,9 @@
 "use server";
 
 import { requireDashboardContext } from "@/lib/dashboard/data";
+import { z } from "zod";
+import { easternInputCandidates } from "@/lib/time";
+import { outcomes } from "./outcomes";
 import { normalizePhone, normalizeEmail } from "@/lib/sales/import";
 import { salesTransaction } from "@/lib/sales/service";
 import { importOutreachCsv } from "./import";
@@ -39,5 +42,35 @@ export async function saveOutreachDetails(form: FormData) {
         AND coalesce(nullif(details->>'businessName',''), nullif(details->>'websiteUrl',''),nullif($5,''),nullif($6,''),nullif($7,''),nullif($8,''),nullif($9,'')) IS NOT NULL`,
       [context.workspace.id,text("id"),text("revision"),details,details.contactName,details.email,details.phone,details.ownerName,details.ownerPhone]);
     return result.rowCount ? {error:""} : {error:"Refresh to check the latest version. Keep at least one name or contact method."};
+  });
+}
+
+export async function saveOutreachOutcome(form: FormData) {
+  const context = await requireDashboardContext();
+  const field = (key:string) => String(form.get(key) ?? "").trim();
+  const outcome = field("outcome"), rawTime = field("callback"), phone = field("phone"), note = field("note");
+  const times = rawTime ? easternInputCandidates(rawTime) : [];
+  if (!outcomes.some(value=>value===outcome) || note.length>4000 || !z.uuid().safeParse(field("requestId")).success)
+    return {error:"Choose a result and keep the note under 4,000 characters."};
+  if (rawTime && (times.length!==1 || Date.parse(times[0])<=Date.now() || ["Wrong number","Do not contact","Not interested"].includes(outcome)))
+    return {error:"Choose a future, unambiguous Eastern callback time for a contactable outcome."};
+  return salesTransaction(context,async db=>{
+    const ws=context.workspace.id, actor=context.user.id, id=field("id");
+    const member=(await db.query(`SELECT details,xmin::text AS revision FROM outreach_members WHERE workspace_id=$1 AND id::text=$2 FOR UPDATE`,[ws,id])).rows[0];
+    if (!member) return {error:"This contact is unavailable."};
+    const key="wrap:"+actor+":"+field("requestId");
+    if ((await db.query("SELECT 1 FROM outreach_attempts WHERE member_id=$1 AND event_key=$2",[id,key])).rowCount) return {error:""};
+    if(member.revision!==field("revision")) return {error:"A teammate updated this entry. Refresh and review their result before saving."};
+    const numbers=[member.details.phone,member.details.ownerPhone,member.details.alternatePhone].filter(Boolean);
+    if ((phone && !numbers.includes(phone)) || (!phone && ["Wrong number","Do not contact"].includes(outcome)))
+      return {error:"Choose a saved phone number for this result."};
+    if(outcome==="Do not contact") await db.query(`INSERT INTO crm_channel_preferences(workspace_id,channel,normalized_address,status,evidence,actor_user_id)
+      SELECT $1,c,$2,'blocked','Do not contact requested during outreach',$3 FROM unnest(ARRAY['call','sms']) c
+      ON CONFLICT(workspace_id,channel,normalized_address) DO UPDATE SET status='blocked',evidence=EXCLUDED.evidence,actor_user_id=$3,updated_at=now()`,[ws,phone,actor]);
+    await db.query(`UPDATE outreach_members SET assigned_user_id=$2,outcome=$3,callback_at=$4,worked_at=now(),
+      wrong_phones=CASE WHEN $3='Wrong number' AND NOT ($5=ANY(wrong_phones)) THEN array_append(wrong_phones,$5) ELSE wrong_phones END WHERE id=$1`,
+      [id,actor,outcome,times[0] || null,phone]);
+    await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone) VALUES($1,$2,$3,$4,$5,$6)",[id,actor,key,outcome,note || null,phone || null]);
+    return {error:""};
   });
 }

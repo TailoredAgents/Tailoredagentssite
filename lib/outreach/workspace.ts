@@ -4,11 +4,14 @@ import { getDatabasePool } from "@/lib/dashboard/db";
 import { authorizeSales } from "@/lib/sales/data";
 import type { ImportRow } from "@/lib/sales/import";
 
+import { getTwilioConfiguration } from "@/lib/twilio/config";
+import { channelHistory } from "./channels";
+
 export type Details = ImportRow & { ownerName?: string; ownerPhone?: string };
-type Member = {id: string; details: Details; outcome: string | null; callback: string | null; revision: string};
+type Member = {position:number;available:boolean;reply:boolean;wrong:string[];owner:string|null;id: string; details: Details; outcome: string | null; callback: string | null; revision: string};
 export const pageSize = 40;
 
-export async function outreachWorkspace(context: DashboardContext, list: string, requestedPage: number, selected: string) {
+export async function outreachWorkspace(context: DashboardContext, list: string, requestedPage: number, selected: string, next = false, search = "") {
   const role = await authorizeSales(context);
   const db = getDatabasePool();
   const ws = context.workspace.id;
@@ -17,13 +20,36 @@ export async function outreachWorkspace(context: DashboardContext, list: string,
     LEFT JOIN outreach_members m ON m.list_id=l.id WHERE l.workspace_id=$1
     GROUP BY l.id ORDER BY l.created_at DESC,l.id`,[ws])).rows;
   const active = lists.find(l => l.id === list) || lists[0];
-  const pages = Math.max(1, Math.ceil((active?.count || 0) / pageSize));
-  const page = Math.min(pages,Math.max(1, Number.isSafeInteger(requestedPage) ? requestedPage : 1));
+  const q=typeof search==="string" ? search.trim().slice(0,120) : "";
+  const matches = "strpos(lower(concat_ws(' ',m.details->>'businessName',m.details->>'contactName',m.details->>'ownerName',m.details->>'phone',m.details->>'ownerPhone',m.details->>'alternatePhone',m.outcome)),lower($PARAM))>0";
+  const total = active && q ? (await db.query<{n:number}>("SELECT count(*)::int n FROM outreach_members m WHERE workspace_id=$1 AND list_id=$2 AND "+matches.replace("$PARAM","$3"),[ws,active.id,q])).rows[0].n : active?.count || 0;
+  const pages=Math.max(1,Math.ceil(total/pageSize));
+  let page = Math.min(pages,Math.max(1, Number.isSafeInteger(requestedPage) ? requestedPage : 1));
+  const sms=getTwilioConfiguration();
   const members = active ? (await db.query<Member>(`
-    SELECT id,details,outcome,callback_at::text AS callback,xmin::text AS revision
-    FROM outreach_members WHERE workspace_id=$1 AND list_id=$2
-    ORDER BY created_at,(details->>'rowNumber')::int,id LIMIT $3 OFFSET $4`,
-    [ws,active.id,pageSize,(page-1)*pageSize])).rows : [];
-  return {lists,active,page,pages,members,selected:members.find(m=>m.id===selected) || members[0],editable:role!=="viewer"};
+    WITH candidates AS (SELECT m.id,m.details,m.worked_at,m.created_at,m.callback_at,m.outcome,m.callback_at::text AS callback,m.xmin::text AS revision,
+      EXISTS(SELECT 1 FROM unnest(ARRAY[m.details->>'phone',m.details->>'ownerPhone',m.details->>'alternatePhone']) p
+        WHERE p IS NOT NULL AND p<>'' AND NOT(p=ANY(m.wrong_phones)) AND NOT EXISTS(SELECT 1 FROM crm_channel_preferences b
+          WHERE b.workspace_id=m.workspace_id AND b.channel='call' AND b.normalized_address=p AND b.status='blocked')) AS available,
+      m.wrong_phones AS wrong,u.name AS owner,coalesce(last.direction='inbound' AND last.created_at>coalesce(m.worked_at,m.created_at),false) AS reply
+    FROM outreach_members m LEFT JOIN "user" u ON u.id=m.assigned_user_id
+    LEFT JOIN LATERAL (
+      SELECT msg.direction,msg.created_at FROM sms_conversations c JOIN sms_numbers n ON n.id=c.number_id
+      JOIN sms_number_grants g ON g.number_id=n.id AND g.workspace_id=c.workspace_id AND g.user_id=$5
+      JOIN sms_messages msg ON msg.conversation_id=c.id AND msg.workspace_id=c.workspace_id
+      WHERE c.workspace_id=m.workspace_id AND c.deleted_at IS NULL AND $8 AND n.account_sid=$6 AND n.phone=$7
+      AND c.remote_phone IN (m.details->>'phone',m.details->>'alternatePhone',m.details->>'ownerPhone')
+      ORDER BY msg.created_at DESC,msg.id DESC LIMIT 1) last ON true
+    WHERE m.workspace_id=$1 AND m.list_id=$2 AND ($10='' OR ${matches.replace("$PARAM","$10")})
+    ), ranked AS (SELECT candidates.*, (row_number() OVER(ORDER BY available DESC,reply DESC,coalesce(callback_at<=now(),false) DESC,
+      (worked_at IS NULL) DESC,worked_at ASC,created_at,(details->>'rowNumber')::int,id)-1)::int AS position FROM candidates),
+    bounds AS (SELECT coalesce((SELECT (position / $3::int)*$3 FROM ranked WHERE id::text=$9),$4::int) AS start)
+    SELECT id,details,outcome,callback,revision,available,wrong,owner,reply,position FROM ranked,bounds
+    WHERE position>=start AND position<start+$3 ORDER BY position`,
+    [ws,active.id,pageSize,(page-1)*pageSize,context.user.id,sms.accountSid,sms.phoneNumber,sms.ready,selected || "",q])).rows : [];
+  if(members.length) page=1+Math.floor(members[0].position/pageSize);
+  const current=next ? members.find(m=>m.available && (m.reply || !m.outcome || (m.callback && Date.parse(m.callback)<=Date.now()))) : members.find(m=>m.id===selected) || members[0];
+  const channels=current ? await channelHistory(context,current.id,[current.details.phone,current.details.alternatePhone,current.details.ownerPhone].filter((v):v is string=>!!v)) : null;
+  return {q,total,lists,active,page,pages,members,selected:current,channels,editable:role!=="viewer"};
 }
 export type Workspace = Awaited<ReturnType<typeof outreachWorkspace>>;

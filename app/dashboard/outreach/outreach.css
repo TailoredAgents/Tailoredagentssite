@@ -41,3 +41,10 @@
   .out-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 12px; }
   .out-fields { grid-template-columns: 1fr; }
 }
+.out-follow { margin-top: 16px; }
+.out-follow > label { margin-top: 12px; max-width: 360px; }
+.out-follow .out-actions { flex-wrap: wrap; margin-bottom: 16px; }
+.out-follow button[aria-pressed=true] { background: var(--workspace-blue-soft); color: var(--workspace-selected-ink); }
+.out-follow > form,.out-history > div { margin-top: 16px; border-top: 1px solid var(--workspace-line); padding-top: 16px; }
+.out-search { display:flex; gap:8px; align-items:center; margin:0 0 16px; }
+.out-search input { min-width:0; width:min(340px,100%); }

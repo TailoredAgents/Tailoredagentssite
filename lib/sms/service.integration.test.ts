@@ -1,3 +1,4 @@
+import { outreachWorkspace } from "@/lib/outreach/workspace";
 import { saveSmsAlertSettings, runIncomingSmsAlertWorker, receiveIncomingSmsAlertStatus } from "./alerts";
 import { deleteLead } from "@/lib/operations/delete-lead";
 import { randomUUID,randomBytes,createHash } from "node:crypto";
@@ -49,6 +50,7 @@ const gateway = vi.hoisted(() => ({
 vi.mock("@/lib/twilio/config", () => ({
   TWILIO_MESSAGE_SID: /^SM[0-9a-f]{32}$/i,
   getTwilioConfiguration: () => ({
+    missing: [],
     baseUrl: "https://www.tailoredagents.com",
     ready: gateway.ready,
     webhookReady: gateway.webhookReady,
@@ -288,6 +290,24 @@ describe.skipIf(!databaseUrl)(
       delete (globalThis as { tailoredAgentsDatabasePool?: Pool })
         .tailoredAgentsDatabasePool;
       vi.unstubAllEnvs();
+    });
+    it("shows inbound outreach replies on the granted line and prioritizes the matching entry",async()=>{
+      const list=(await pool.query("INSERT INTO outreach_lists(workspace_id,name) VALUES($1,$2) RETURNING id",[workspace,randomUUID()])).rows[0].id;
+      for(const [index,phone] of ["+12125550188",remote].entries())await pool.query("INSERT INTO outreach_members(list_id,workspace_id,identity_key,details) VALUES($1,$2,$3,$4)",[list,workspace,phone,{phone,rowNumber:index+2}]);
+      await receiveSmsWebhook(incoming("Interested in a meeting"));
+      const result=await outreachWorkspace(member,list,1,"");
+      expect(result.selected).toMatchObject({details:{phone:remote},reply:true});
+      expect(result.channels?.messages[0].text).toBe("Interested in a meeting");
+      const denied=await outreachWorkspace(context(unapprovedId,workspace,"member"),list,1,"");
+      expect(denied.channels?.messages).toEqual([]);
+      expect(denied.members.some(m=>m.reply)).toBe(false);
+      const outbound=compose({outreachId:result.selected!.id,conversationId:result.channels!.messages[0].thread});
+      const receipt=await sendSmsMessage(member,outbound);
+      expect(receipt.sendState).toBe("accepted");
+      await sendSmsMessage(member,outbound);
+      expect(gateway.create).toHaveBeenCalledOnce();
+      const inbox=await listSmsWorkspace(member,{thread:receipt.conversationId});
+      expect(inbox.selected?.messages.map(m=>m.direction)).toEqual(["inbound","outbound"]);
     });
     it('requires separately consented sending access, review, and exactly one provider attempt',async()=>{
       const readOnly=await assistantConnection(false),denied=await assistantMessage(readOnly);

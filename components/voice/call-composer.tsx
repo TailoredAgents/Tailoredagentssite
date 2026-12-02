@@ -7,18 +7,18 @@ import { LoaderCircle, Phone } from "lucide-react";
 import type { ConversationRecord, ConversationRecipient } from "@/lib/conversations/types";
 import { useBrowserPhone } from "./phone-provider";
 
-export function VoiceCallComposer({ record, recipient }: { record?: ConversationRecord; recipient?: ConversationRecipient | null }) {
+export function VoiceCallComposer({ record, recipient, outreach }: { outreach?: { id:string; phone:string; name:string }; record?: ConversationRecord; recipient?: ConversationRecipient | null }) {
   const phone = useBrowserPhone();
   const savedPhones = recipientPhones(recipient);
   const targets = [...new Set([...savedPhones.map(item => item.phone), ...(record?.sources || []).flatMap((source) => source.externalAddresses)].filter((value) => /^\+?[\d\s().-]{7,}$/.test(value)))];
-  const [to, setTo] = useState(displayPhone(targets[0] || ""));
+  const [to, setTo] = useState(displayPhone(outreach?.phone || targets[0] || ""));
   const line = phone.workspace.lines.find((item) => item.id === phone.lineId);
   const [selectedMode, setSelectedMode] = useState<"browser" | "phone" | null>(null);
   const mode = line?.callbackPhone ? (selectedMode || "phone") : "browser";
   const ready = (mode === "phone" ? Boolean(line?.callbackPhone) : phone.connection === "ready") && Boolean(line?.canCall) && line?.status === "active" && phone.workspace.state === "ready";
   const busy = phone.phase !== "idle";
   const canConnect = phone.workspace.state === "ready" && Boolean(line && (line.canCall || line.canReceive)) && !phone.readOnly && phone.supported !== false;
-  const name = recipient?.name || record?.conversation.personName || "Customer";
+  const name = outreach?.name || recipient?.name || record?.conversation.personName || "Customer";
   const title = /^\+?[\d\s().-]+$/.test(name) ? "Make a call" : `Call ${name}`;
 
   return <section className="voice-call-composer" aria-labelledby="voice-call-title">
@@ -30,7 +30,7 @@ export function VoiceCallComposer({ record, recipient }: { record?: Conversation
 
       {phone.workspace.state !== "ready" ? <div className="voice-setup-notice"><p>{phone.workspace.message}</p><Link href="/dashboard/settings#calling">Review calling setup</Link></div> : <form aria-label={mode === "phone" ? "Start phone call" : "Start browser call"} onSubmit={(event) => {
         event.preventDefault();
-        if (ready && !busy && to.trim()) void phone.startCall({ mode, lineId: phone.lineId, to: to.trim(), conversationId: record?.conversation.id, recipient: (recipient || record?.recipient) ? { kind: (recipient || record!.recipient)!.kind, id: (recipient || record!.recipient)!.id } : undefined, name });
+        if (ready && !busy && to.trim()) void phone.startCall({ mode, outreachId: outreach?.id, lineId: phone.lineId, to: to.trim(), conversationId: record?.conversation.id, recipient: (recipient || record?.recipient) ? { kind: (recipient || record!.recipient)!.kind, id: (recipient || record!.recipient)!.id } : undefined, name });
       }}>
         {phone.workspace.lines.length > 1 ? <label className="voice-call-origin voice-call-line-picker"><span>Calling line</span><select aria-label="Calling line" value={phone.lineId} disabled={phone.readOnly || busy || phone.connection === "connecting"} onChange={(event) => phone.setLineId(event.target.value)}>{phone.workspace.lines.map((item) => <option key={item.id} value={item.id}>{displayPhone(item.phone)}{item.status === "paused" ? " · Paused" : ""}{!item.canCall ? " · Outbound access required" : ""}</option>)}</select></label> : <p className="voice-call-origin"><span>Calling from</span><strong>{line ? displayPhone(line.phone) : "No calling line"}</strong></p>}
 
@@ -40,7 +40,7 @@ export function VoiceCallComposer({ record, recipient }: { record?: Conversation
         </div> : null}
         {mode === "phone" ? <p className="voice-phone-help">We’ll ring {displayPhone(line?.callbackPhone || "")}. Answer and press 1 to connect. Your customer sees {displayPhone(line?.phone || "")}.</p> : null}
         <fieldset className="voice-call-controls" disabled={phone.readOnly || phone.connection === "connecting"}>
-          <label className="voice-field voice-call-destination"><span>Customer phone</span>{savedPhones.length > 1 ? <select aria-label="Customer phone" value={to} disabled={busy} onChange={event => setTo(event.target.value)}>{savedPhones.map(item => <option key={item.phone} value={displayPhone(item.phone)}>{item.label} · {displayPhone(item.phone)}</option>)}</select> : <input type="tel" aria-label="Customer phone *" required disabled={busy} value={to} onChange={(event) => setTo(event.target.value)} list="voice-customer-phones" maxLength={50} autoComplete="tel-national" placeholder="(678) 555-0123" />}<datalist id="voice-customer-phones">{targets.map((target) => <option key={target} value={displayPhone(target)} />)}</datalist></label>
+          <label className="voice-field voice-call-destination"><span>Customer phone</span>{savedPhones.length > 1 ? <select aria-label="Customer phone" value={to} disabled={busy} onChange={event => setTo(event.target.value)}>{savedPhones.map(item => <option key={item.phone} value={displayPhone(item.phone)}>{item.label} · {displayPhone(item.phone)}</option>)}</select> : <input type="tel" aria-label="Customer phone *" required readOnly={Boolean(outreach)} disabled={busy} value={to} onChange={(event) => setTo(event.target.value)} list="voice-customer-phones" maxLength={50} autoComplete="tel-national" placeholder="(678) 555-0123" />}<datalist id="voice-customer-phones">{targets.map((target) => <option key={target} value={displayPhone(target)} />)}</datalist></label>
           <div className="voice-call-actions">
             {busy ? <button type="button" className="voice-button" onClick={() => phone.setExpanded(true)}><Phone size={16} aria-hidden="true" />Open active call</button> : mode === "browser" && phone.connection !== "ready" && canConnect ? <button type="button" className="voice-button is-primary" disabled={phone.connection === "connecting" || line?.status !== "active"} onClick={() => void phone.connectPhone(undefined, false)}>{phone.connection === "connecting" ? <LoaderCircle size={16} className="signin-spinner" aria-hidden="true" /> : <Phone size={16} aria-hidden="true" />}{phone.connection === "connecting" ? "Connecting…" : "Connect phone"}</button> : ready && !phone.readOnly ? <button type="submit" className="voice-button is-primary" disabled={!to.trim()}><Phone size={16} aria-hidden="true" />{mode === "phone" ? "Call using my phone" : "Call now"}</button> : null}
           </div>
