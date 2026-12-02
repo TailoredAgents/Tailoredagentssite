@@ -54,3 +54,29 @@
 .out-follow fieldset.out-fields {border:0;padding:0}
 .out-follow label[hidden] {display:none}
 @media(max-width:760px){.out-stats{grid-template-columns:1fr 1fr}}
+.outreach { max-width: 1720px; }
+.out-grid {grid-template-columns:minmax(190px,.9fr) minmax(300px,1.8fr) minmax(230px,1fr);gap:12px}
+.out-grid > * {min-width:0}
+.out-grid aside .out-picker,.out-grid aside .out-search {margin:0 12px 12px}
+.out-grid .out-detail {padding:16px}
+.out-grid > aside,.out-thread {min-height:350px}
+.out-thread .out-history {max-height:52vh;overflow:auto;margin:14px 0;padding:12px;background:var(--workspace-soft);border-radius:8px}
+.out-history > div {background:var(--workspace-surface);padding:12px;border:1px solid var(--workspace-line);border-radius:8px;margin:8px 0}
+.out-history small,.out-history strong {display:block}
+.out-thread > h3 {margin-top:12px}
+.out-context {display:grid;gap:10px}
+.out-context .out-fields {grid-template-columns:1fr}
+.out-context .out-follow {margin:0}
+.out-placeholder,.out-note-entry {padding:12px 0}
+aside .out-placeholder {padding:14px}
+.out-grid button[aria-pressed=true] {background:var(--workspace-blue-soft);color:var(--workspace-selected-ink)}
+@media(min-width:761px) and (max-width:1080px) {
+.out-grid {grid-template-columns:minmax(180px,.8fr) minmax(260px,1.2fr)}
+.out-context {grid-column:2}
+}
+@media(max-width:760px){
+.out-grid {display:block}
+.out-grid > aside,.out-thread {min-height:0}
+.out-grid:not(.out-open):not(.out-first) :is(.out-thread,.out-context){display:none}
+.out-context,.out-first .out-thread {margin-top:12px}
+}

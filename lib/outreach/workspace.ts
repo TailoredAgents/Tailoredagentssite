@@ -20,7 +20,7 @@ export async function outreachWorkspace(context: DashboardContext, list: string,
     SELECT l.id,l.name,count(m.id)::int AS count FROM outreach_lists l
     LEFT JOIN outreach_members m ON m.list_id=l.id WHERE l.workspace_id=$1
     GROUP BY l.id ORDER BY l.created_at DESC,l.id`,[ws])).rows;
-  const active = lists.find(l => l.id === list) || lists[0];
+  const active = lists.find(l => l.id === list) || lists.at(0);
   const q=typeof search==="string" ? search.trim().slice(0,120) : "";
   const matches = "strpos(lower(concat_ws(' ',m.details->>'businessName',m.details->>'contactName',m.details->>'ownerName',m.details->>'phone',m.details->>'ownerPhone',m.details->>'alternatePhone',m.outcome)),lower($PARAM))>0";
   const total = active && q ? (await db.query<{n:number}>("SELECT count(*)::int n FROM outreach_members m WHERE workspace_id=$1 AND list_id=$2 AND "+matches.replace("$PARAM","$3"),[ws,active.id,q])).rows[0].n : active?.count || 0;
