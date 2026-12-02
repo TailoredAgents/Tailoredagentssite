@@ -17,6 +17,18 @@ test("import, select, edit and resume the same list entry",async({page},info)=>{
   await expect(page.getByRole("status").filter({hasText:"2 added"})).toBeVisible();
   await expect(page.getByLabel("Contact list").locator("option:checked")).toContainText(listName);
   await page.getByRole("link",{name:/Sample B/}).click();
+  const thread=page.getByRole("region",{name:"Conversation"});
+  await expect(thread).toBeVisible();
+  const context=page.getByRole("region",{name:"Contact notes and details"});
+  await expect(context).toBeVisible();
+  if(info.project.name==="desktop"){
+    const listBox=await page.getByRole("complementary",{name:"Contacts"}).boundingBox();
+    const threadBox=await thread.boundingBox(), contextBox=await context.boundingBox();
+    expect(listBox!.x + listBox!.width).toBeLessThanOrEqual(threadBox!.x + 1);
+    expect(threadBox!.x + threadBox!.width).toBeLessThanOrEqual(contextBox!.x + 1);
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({path:info.outputPath("outreach.png")});
   await page.getByRole("button",{name:"Edit details"}).click();
   await page.getByLabel("Owner name",{exact:true}).fill("Maria");
   await page.getByLabel("Owner direct phone").fill("2125550123");

@@ -1,6 +1,7 @@
 "use client";
 
 import type {ReactNode} from "react";
+import {History, MessageSquare, MessagesSquare, NotebookPen, Phone, RefreshCw} from "lucide-react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {useRef,useState} from "react";
@@ -28,22 +29,22 @@ export function FollowUp({member,channels,editable,onNext,children}:{children:Re
   const blocked=(channel:string)=>wrong || channels.blocks.some(b=>b.phone===phone && b.channel===channel);
   const thread=channels.messages.find(m=>m.phone===phone)?.thread;
   const timeline=[
-    ...channels.messages.map(m=>({key:m.id,at:m.at,content:<><strong>{m.direction==="inbound"?"Incoming text":"Outgoing text"}</strong><p>{displayPhone(m.phone)} · {m.status}</p><p className="out-note">{m.text}</p><Link href={"/dashboard/inbox?channel=sms&number="+channels.number!.id+"&thread="+m.thread}>Open text thread</Link></>})),
-    ...channels.calls.map(call=>({key:call.id,at:call.createdAt,content:<><VoiceCallCard call={call} readOnly={!editable}/><Link href={"/dashboard/inbox?conversation="+call.conversationId}>Open conversation</Link></>})),
-    ...channels.notes.map((n,i)=>({key:"outcome-"+i,at:n.at,content:<><strong>{n.outcome}</strong><p>{n.actor} · {displayPhone(n.phone || "")}</p></>}))
+    ...channels.messages.map(m=>({key:m.id,kind:m.direction,at:m.at,content:<><strong>{m.direction==="inbound"?"Incoming text":"Outgoing text"}</strong><p>{displayPhone(m.phone)} · {m.status}</p><p className="out-note">{m.text}</p><Link href={"/dashboard/inbox?channel=sms&number="+channels.number!.id+"&thread="+m.thread}>Open text thread</Link></>})),
+    ...channels.calls.map(call=>({key:call.id,kind:"call",at:call.createdAt,content:<><VoiceCallCard call={call} readOnly={!editable}/><Link href={"/dashboard/inbox?conversation="+call.conversationId}>Open conversation</Link></>})),
+    ...channels.notes.map((n,i)=>({key:"outcome-"+i,kind:"outcome",at:n.at,content:<><strong>{n.outcome}</strong><p>{n.actor} · {displayPhone(n.phone || "")}</p></>}))
   ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
   return <><section id="outreach-conversation" aria-label="Conversation" className="out-detail out-thread">
     <h2>{d.businessName || d.contactName || d.ownerName || d.email || phone || "Contact"}</h2>
     <h3>Conversation history</h3>
-    <div className="out-history">{timeline.map(item=><div key={item.key}><small>{formatEasternTime(item.at)}</small>{item.content}</div>)}
-    {!timeline.length && <p>No calls or texts yet.</p>}</div>
-    <div className="out-actions">{(["History","Call","Text"] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}<button onClick={()=>router.refresh()}>Refresh</button></div>
+    <div className="out-history">{timeline.map(item=><div key={item.key} data-kind={item.kind}><small>{formatEasternTime(item.at)}</small>{item.content}</div>)}
+    {!timeline.length && <div className="out-empty-thread"><MessagesSquare size={30} aria-hidden="true"/><p>No calls or texts yet.</p></div>}</div>
+    <div className="out-actions">{(["History","Call","Text"] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t==="Call"?<Phone size={15}/>:t==="Text"?<MessageSquare size={15}/>:<History size={15}/>}{t}</button>)}<button className="out-refresh" aria-label="Refresh" title="Refresh history" onClick={()=>router.refresh()}><RefreshCw size={16}/></button></div>
     {tab!=="History" && phones.length>0 && <label>Contact number<select value={phone} onChange={e=>choose(e.target.value)}>{phones.map(n=><option key={n} value={n}>{n===d.ownerPhone?"Owner":n===d.phone?"Main":"Alternate"} · {displayPhone(n)}{member.wrong.includes(n)?" · Wrong number":""}</option>)}</select></label>}
     {tab==="History" ? null : !phone ? <p>Add a phone number in Edit details.</p> : blocked(tab==="Call"?"call":"sms") ? <p>{wrong?"This number was marked wrong for this entry.":"Contact is blocked for this number and channel."}</p> : tab==="Call" ?
       <VoiceCallComposer key={phone} outreach={{id:member.id,phone,name:d.businessName || d.contactName || phone}}/> :
       channels.number ? <SmsComposer key={phone} number={channels.number} userId={channels.user} phone={phone} conversationId={thread} draft={thread ? channels.drafts[thread] : null} readOnly={!editable} conversationHref="/dashboard/outreach" compact lockRecipient outreachId={member.id}/> : <p>SMS is unavailable for your account or business line.</p>}
     </section><section className="out-context" aria-label="Contact notes and details">
-    <div className="out-detail"><h2>Notes</h2>
+    <div className="out-detail"><h2 className="out-panel-title"><NotebookPen size={17} aria-hidden="true"/>Notes</h2>
       {d.notes && <p className="out-note">{d.notes}</p>}
       {channels.notes.filter(n=>n.note).map((n,i)=><div key={i} className="out-note-entry"><small>{n.actor} · {formatEasternTime(n.at)}</small><p className="out-note">{n.note}</p></div>)}
       {!d.notes && !channels.notes.some(n=>n.note) && <p>No notes yet.</p>}
