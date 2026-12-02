@@ -1,0 +1,52 @@
+"use client";
+import Link from "next/link";
+import {useRouter} from "next/navigation";
+import {useState,useRef,useEffect} from "react";
+import {getOutreachTimes,bookOutreachAction} from "@/lib/outreach/booking-actions";
+import {businessDateKey,formatEasternTime} from "@/lib/time";
+import type {PublicSlot} from "@/lib/booking/calendar";
+import type {Workspace} from "@/lib/outreach/workspace";
+
+type Entry=NonNullable<Workspace["selected"]>;
+export function Booking({entry,appointment,editable}:{entry:Entry;appointment:NonNullable<Workspace["report"]>["appointment"];editable:boolean}){
+  const router=useRouter(),d=entry.details;
+  const [open,setOpen]=useState(false),[kind,setKind]=useState("visit"),[profile,setProfile]=useState("austin"),[day,setDay]=useState("");
+  const [slots,setSlots]=useState<PublicSlot[]>([]),[slot,setSlot]=useState(""),[loading,setLoading]=useState(false),[busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState(""),[reload,setReload]=useState(0);
+  const request=useRef("");
+  useEffect(()=>{
+    if(!open)return;
+    let current=true;
+    setLoading(true);setSlot("");setSlots([]);
+    getOutreachTimes(profile,day).then(items=>{
+      if(current){setSlots(items);setSlot(items[0]?.id || "");}
+    }).catch(()=>{if(current)setNotice("Could not load calendar times. Refresh times to try again.");})
+      .finally(()=>{if(current)setLoading(false);});
+    return ()=>{current=false;};
+  },[open,profile,day,reload]);
+  return <section className="out-detail out-follow"><div className="out-head"><h2>Appointment</h2>
+    {editable && !open && !appointment?.upcoming && <button onClick={()=>{request.current=crypto.randomUUID();setOpen(true);setNotice("");}}>Book appointment</button>}</div>
+    {appointment && <p><strong>{appointment.person}</strong> · {formatEasternTime(appointment.starts)} · {appointment.location} · {appointment.status} <Link href={"/dashboard/calendar?view=day&date="+businessDateKey(new Date(appointment.starts))}>View team calendar</Link></p>}
+    {open && <form onSubmit={async e=>{
+      e.preventDefault();if(busy || !slot)return;
+      const f=new FormData(e.currentTarget);setBusy(true);setNotice("");
+      try{
+        const result=await bookOutreachAction({...Object.fromEntries(f),kind,profile,slot,member:entry.id,request:request.current});
+        if(result.error){setNotice(result.error);setReload(n=>n+1);}
+        else {setOpen(false);setNotice("Appointment booked.");router.refresh();}
+      }catch {setNotice("Booking could not be confirmed. Retry with the same details.");}
+      finally{setBusy(false);}
+    }}><fieldset disabled={busy} className="out-fields">
+      <label>Salesperson<select value={profile} onChange={e=>setProfile(e.target.value)}><option value="austin">Austin</option><option value="jeffrey">Jeffrey</option></select></label>
+      <label>Appointment type<select value={kind} onChange={e=>setKind(e.target.value)}><option value="visit">On-site visit</option><option value="call">Phone appointment</option></select></label>
+      <label>Date (Eastern)<input type="date" value={day} min={businessDateKey()} onChange={e=>setDay(e.target.value)}/></label>
+      <label>Available time (Eastern)<select required disabled={loading || !slots.length} value={slot} onChange={e=>setSlot(e.target.value)}>
+        {!slots.length && <option value="">{loading?"Loading times…":"No openings"}</option>}
+        {slots.map(s=><option key={s.id} value={s.id}>{formatEasternTime(s.startsAt)} · {Math.round((Date.parse(s.endsAt)-Date.parse(s.startsAt))/60000)} min</option>)}</select></label>
+      <label>Meeting contact<input name="person" maxLength={300} defaultValue={d.ownerName || d.contactName}/></label>
+      <label>Contact phone<input name="phone" type="tel" maxLength={50} required={kind==="call"} defaultValue={[d.ownerPhone,d.phone,d.alternatePhone].find(n=>n && !entry.wrong.includes(n))}/></label>
+      <label hidden={kind!=="visit"}>Meeting address<input name="address" required={kind==="visit"} maxLength={200} defaultValue={d.address}/></label>
+      <label>Handoff note<textarea name="note" maxLength={2000} placeholder="What should the salesperson know before the meeting?"/></label>
+    </fieldset><div className="out-actions"><button className="out-primary" disabled={busy || loading || !slot}>Confirm appointment</button><button type="button" disabled={busy || loading} onClick={()=>setReload(n=>n+1)}>Refresh times</button><button type="button" disabled={busy} onClick={()=>setOpen(false)}>Cancel</button></div></form>}
+    <p role="status">{notice}</p></section>;
+}

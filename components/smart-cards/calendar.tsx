@@ -910,11 +910,13 @@ export function BookingCalendar({
             {detailSlot?.notes ? (
               <p className="tc-notes">{detailSlot.notes}</p>
             ) : null}
+            {detailSlot?.outreachMember && detailSlot.name && <p>Meeting contact · {detailSlot.name}</p>}
             {detailSlot?.phone ? (
               <a href={`tel:${detailSlot.phone.replace(/[^+\d]/g, "")}`}>
                 {detailSlot.phone}
               </a>
             ) : null}
+            {detailSlot?.outreachMember && detailSlot.outreachList && <Link href={`/dashboard/outreach?list=${detailSlot.outreachList}&member=${detailSlot.outreachMember}&history=1#outreach-conversation`}>Open outreach conversation</Link>}
             {detailSlot?.leadId ? (
               <Link href={`/dashboard/leads/${detailSlot.leadId}`}>
                 Open client lead →

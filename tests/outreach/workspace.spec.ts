@@ -42,3 +42,33 @@ test("import, select, edit and resume the same list entry",async({page},info)=>{
   await page.getByRole("button",{name:"History",exact:true}).click();
   await expect(page.getByText("Call Maria after the staff meeting.")).toBeVisible();
 });
+
+test("book an on-site handoff and open the conversation from the calendar",async({page})=>{
+  const business="Shop "+randomUUID().slice(0,8);
+  await page.goto("/sign-in");
+  await page.getByLabel("Team email").fill("owner@example.test");
+  await page.getByLabel("Password",{exact:true}).fill("Reporting-test-password-2026");
+  await page.getByRole("button",{name:"Sign in",exact:true}).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto("/dashboard/outreach");
+  await page.getByRole("button",{name:"Import CSV"}).click();
+  await page.getByLabel("List name").fill(business);
+  await page.getByLabel("CSV file").setInputFiles({name:"shop.csv",mimeType:"text/csv",buffer:Buffer.from("business,name,phone,address\n"+business+",Maria,2125550155,12 Fixture Street")});
+  await page.getByRole("button",{name:"Import contacts"}).click();
+  await expect(page.getByRole("status").filter({hasText:"1 added"})).toBeVisible();
+  await page.getByRole("link",{name:new RegExp(business)}).click();
+  await page.getByRole("button",{name:"Book appointment"}).click();
+  await page.getByLabel("Salesperson").selectOption("jeffrey");
+  await expect(page.getByLabel("Meeting contact")).toHaveValue("Maria");
+  await expect(page.getByLabel("Meeting address")).toHaveValue("12 Fixture Street");
+  await page.getByLabel("Handoff note").fill("Discuss scheduling with Maria.");
+  await page.getByRole("button",{name:"Confirm appointment"}).click();
+  await expect(page.getByRole("link",{name:"View team calendar"})).toBeVisible();
+  await expect(page.getByLabel("List activity").locator("div").filter({hasText:"Meetings booked"}).locator("dd")).toHaveText("1");
+  await page.getByRole("link",{name:"View team calendar"}).click();
+  await page.locator(".tc-event").filter({hasText:business}).first().click();
+  await expect(page.getByText("Discuss scheduling with Maria.",{exact:true})).toBeVisible();
+  await page.getByRole("link",{name:"Open outreach conversation"}).click();
+  await expect(page.getByRole("button",{name:"History",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("heading",{name:business,exact:true})).toBeVisible();
+});

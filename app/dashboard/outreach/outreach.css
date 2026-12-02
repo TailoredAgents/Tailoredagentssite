@@ -48,3 +48,9 @@
 .out-follow > form,.out-history > div { margin-top: 16px; border-top: 1px solid var(--workspace-line); padding-top: 16px; }
 .out-search { display:flex; gap:8px; align-items:center; margin:0 0 16px; }
 .out-search input { min-width:0; width:min(340px,100%); }
+.out-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.out-stats div {background:var(--workspace-surface);border:1px solid var(--workspace-line);border-radius:9px;padding:14px}
+.out-stats dd {font-size:1.4rem;font-weight:650;margin:5px 0 0}
+.out-follow fieldset.out-fields {border:0;padding:0}
+.out-follow label[hidden] {display:none}
+@media(max-width:760px){.out-stats{grid-template-columns:1fr 1fr}}

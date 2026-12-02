@@ -1,5 +1,6 @@
 "use client";
 
+import { Booking } from "./booking";
 import { FollowUp } from "./follow-up";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -94,11 +95,12 @@ export function Outreach({data,cookie,detailOpen}:{data:Workspace;cookie:string;
     {importing && <ImportPanel active={active?.name} onDone={(id,msg)=>{sessionStorage.setItem(cookie+":import:"+id,msg);window.location.assign(href(id));}}/>}
     {receipt && <p role="status">{receipt}</p>}
     {active ? <><label className="out-picker">Contact list<select value={active.id} onChange={e=>router.push(href(e.target.value))}>{data.lists.map(l=><option key={l.id} value={l.id}>{l.name} ({l.count})</option>)}</select></label>
+      {data.report && <dl className="out-stats" aria-label="List activity">{Object.entries({ "Businesses attempted":data.report.totals.attempted,"Owners reached":data.report.totals.owners,"Callbacks due":data.report.totals.due,"Meetings booked":data.report.totals.booked }).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
       <form className="out-search" action="/dashboard/outreach"><input type="hidden" name="list" value={active.id}/><input key={data.q} type="search" name="q" aria-label="Search contact list" placeholder="Find a business, person or result" defaultValue={data.q} maxLength={120}/><button>Search</button>{data.q && <Link href={href(active.id)}>Clear</Link>}</form>
       <div className={"out-grid "+(detailOpen?"out-open":"")}><aside aria-label="Contacts"><h2>Contacts <small>{data.total}</small></h2>
         {data.members.map(m=><Link id={"entry-"+m.id} key={m.id} scroll={false} prefetch={false} aria-current={selected?.id===m.id?"true":undefined} href={href(active.id,page,m.id,data.q)}><span><strong>{title(m.details)}</strong><small>{m.details.contactName || m.details.phone || m.details.email || "Contact details"} · {m.reply ? "New reply" : m.callback ? "Callback "+formatEasternTime(m.callback) : m.outcome || "Uncontacted"}</small></span><ChevronRight size={16}/></Link>)}
         {data.pages>1 && <nav aria-label="List pages">{page>1 && <Link href={href(active.id,page-1,"",data.q)}>Previous</Link>} {page} / {data.pages} {page<data.pages && <Link href={href(active.id,page+1,"",data.q)}>Next</Link>}</nav>}</aside>
-        <div className="out-right"><Link className="out-back" href={selected ? href(active.id,page,selected.id,data.q)+"&view=list#entry-"+selected.id : href(active.id,page)}><ArrowLeft size={16}/> Back to list</Link>{selected ? <><Contact key={selected.id} member={selected} editable={data.editable}/>{data.channels && <FollowUp key={selected.id+"-follow"} member={selected} channels={data.channels} editable={data.editable} onNext={()=>{
+        <div className="out-right"><Link className="out-back" href={selected ? href(active.id,page,selected.id,data.q)+"&view=list#entry-"+selected.id : href(active.id,page)}><ArrowLeft size={16}/> Back to list</Link>{selected ? <><Contact key={selected.id} member={selected} editable={data.editable}/>{data.report && <Booking key={selected.id+"-booking"} entry={selected} editable={data.editable} appointment={data.report.appointment}/>} {data.channels && <FollowUp key={selected.id+"-follow"} member={selected} channels={data.channels} editable={data.editable} onNext={()=>{
           setReceipt("Outcome saved.");
           router.push(href(active.id,1)+"&next=1");
         }}/>}</> : <p>{data.q && !data.total ? "No matching contacts." : active.count ? "No calls are due. Select a contact to review its history." : "This list has no contacts yet."}</p>}</div>

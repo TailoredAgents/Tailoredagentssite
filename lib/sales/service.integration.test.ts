@@ -1,3 +1,6 @@
+import { bookOutreach,outreachTimes,outreachReport } from "@/lib/outreach/bookings";
+import { changeCalendar,getBookingCalendar } from "@/lib/booking/calendar";
+import { businessDateKey } from "@/lib/time";
 import { saveOutreachOutcome } from "@/lib/outreach/actions";
 import { importOutreachCsv, importOutreachRows } from "@/lib/outreach/import";
 import { randomUUID } from "node:crypto";
@@ -256,6 +259,33 @@ describe.skipIf(!databaseUrl)(
       delete (globalThis as { tailoredAgentsDatabasePool?: Pool })
         .tailoredAgentsDatabasePool;
       vi.unstubAllEnvs();
+    });
+
+    it("books a single outreach handoff under contention and preserves the calendar and list counts",async()=>{
+      const list=await importOutreachRows(member,{listName:"Meeting fixtures",rows:[{business:"Garage",name:"Maria",phone:"2125550101"},{business:"Garage",name:"Pat",phone:"2125550101"}]});
+      const ids=(await pool.query("SELECT id FROM outreach_members WHERE list_id=$1 ORDER BY details->>'contactName'",[list.listId])).rows.map(r=>r.id);
+      // Fixture cleanup also clears generated slots. Regenerate from the real booking schedule.
+      await pool.query("UPDATE booking_schedules SET generated_through=NULL WHERE workspace_id=$1 AND profile_slug='jeffrey'",[workspaceId]);
+      const slots=await outreachTimes(member,"jeffrey","");
+      expect(slots.length).toBeGreaterThan(1);
+      const input={profile:"jeffrey",slot:slots[0].id,member:ids[0],request:randomUUID(),kind:"visit",address:"12 Fixture Street",person:"Maria",phone:"2125550101",note:"Review intake together."};
+      await expect(bookOutreach(viewer,input)).rejects.toThrow();
+      await expect(bookOutreach(otherOwner,input)).rejects.toThrow();
+      const r=await Promise.allSettled([bookOutreach(member,input),bookOutreach(member,{...input,member:ids[1],request:randomUUID()})]);
+      expect(r.filter(i=>i.status==="fulfilled")).toHaveLength(1);
+      const booked=(await pool.query("SELECT outreach_member_id AS id FROM booking_slots WHERE id=$1",[input.slot])).rows[0].id;
+      if(booked===ids[0])expect(await bookOutreach(member,input)).toBe(input.slot);
+      await expect(bookOutreach(member,{...input,member:booked,request:randomUUID(),slot:slots[1].id})).rejects.toThrow("already");
+      const day=businessDateKey(new Date(slots[0].startsAt));
+      const calendar=await getBookingCalendar(member,{start:day,end:businessDateKey(new Date(Date.parse(slots[0].startsAt)+86400000))});
+      expect(calendar.slots.find(s=>s.id===input.slot)).toMatchObject({outreachList:list.listId,outreachMember:booked,profile:"jeffrey",status:"booked",location:input.address,notes:input.note,phone:"+12125550101"});
+      for(const id of ids)await pool.query("INSERT INTO outreach_attempts(member_id,event_key,outcome) VALUES($1,'wrap:test','Reached owner')",[id]);
+      await pool.query("UPDATE outreach_members SET callback_at=now()-interval '1 hour' WHERE id=$1",[ids.find(id=>id!==booked)]);
+      expect((await outreachReport(workspaceId,list.listId,booked)).totals).toEqual({attempted:1,owners:2,due:1,booked:1});
+      await changeCalendar(owner,{operation:"cancel",id:input.slot,contacted:"on"});
+      expect((await outreachReport(workspaceId,list.listId,booked)).totals.booked).toBe(0);
+      const call={...input,member:booked,kind:"call",slot:slots[1].id,request:randomUUID()};
+      expect(await Promise.all([bookOutreach(member,call),bookOutreach(member,call)])).toEqual([call.slot,call.slot]);
     });
 
     it("preserves a wrap-up on retry, rejects stale updates and scopes suppression to the requested number",async()=>{

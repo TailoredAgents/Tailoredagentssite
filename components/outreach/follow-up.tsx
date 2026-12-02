@@ -1,5 +1,6 @@
 "use client";
 
+import {useSearchParams} from "next/navigation";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {useRef,useState} from "react";
@@ -18,7 +19,8 @@ export function FollowUp({member,channels,editable,onNext}:{member:NonNullable<W
   const phones=[...new Set([d.phone,d.ownerPhone,d.alternatePhone].filter((v):v is string=>!!v))];
   const [choice,choose]=useState(phones.find(n=>!member.wrong.includes(n)) || "");
   const phone=phones.includes(choice)?choice:phones[0] || "";
-  const [tab,setTab]=useState<"Call"|"Text"|"History">("Call");
+  const params=useSearchParams();
+  const [tab,setTab]=useState<"Call"|"Text"|"History">(params.get("history")==="1"?"History":"Call");
   const [busy,setBusy]=useState(false),[feedback,setFeedback]=useState("");
   const [result,setResult]=useState("");
   const key=useRef("");
@@ -26,7 +28,7 @@ export function FollowUp({member,channels,editable,onNext}:{member:NonNullable<W
   const wrong=member.wrong.includes(phone);
   const blocked=(channel:string)=>wrong || channels.blocks.some(b=>b.phone===phone && b.channel===channel);
   const thread=channels.messages.find(m=>m.phone===phone)?.thread;
-  return <section className="out-detail out-follow">
+  return <section id="outreach-conversation" className="out-detail out-follow">
     <h2>Conversation</h2>
     {phones.length>0 && <label>Contact number<select value={phone} onChange={e=>choose(e.target.value)}>{phones.map(n=><option key={n} value={n}>{n===d.ownerPhone?"Owner":n===d.phone?"Main":"Alternate"} · {displayPhone(n)}{member.wrong.includes(n)?" · Wrong number":""}</option>)}</select></label>}
     <div className="out-actions">{(["Call","Text","History"] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}<button onClick={()=>router.refresh()}>Refresh</button></div>

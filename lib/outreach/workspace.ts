@@ -5,6 +5,7 @@ import { authorizeSales } from "@/lib/sales/data";
 import type { ImportRow } from "@/lib/sales/import";
 
 import { getTwilioConfiguration } from "@/lib/twilio/config";
+import { outreachReport } from './bookings';
 import { channelHistory } from "./channels";
 
 export type Details = ImportRow & { ownerName?: string; ownerPhone?: string };
@@ -50,6 +51,7 @@ export async function outreachWorkspace(context: DashboardContext, list: string,
   if(members.length) page=1+Math.floor(members[0].position/pageSize);
   const current=next ? members.find(m=>m.available && (m.reply || !m.outcome || (m.callback && Date.parse(m.callback)<=Date.now()))) : members.find(m=>m.id===selected) || members[0];
   const channels=current ? await channelHistory(context,current.id,[current.details.phone,current.details.alternatePhone,current.details.ownerPhone].filter((v):v is string=>!!v)) : null;
-  return {q,total,lists,active,page,pages,members,selected:current,channels,editable:role!=="viewer"};
+  const report=active ? await outreachReport(ws,active.id,current?.id) : null;
+  return {report,q,total,lists,active,page,pages,members,selected:current,channels,editable:role!=="viewer"};
 }
 export type Workspace = Awaited<ReturnType<typeof outreachWorkspace>>;
