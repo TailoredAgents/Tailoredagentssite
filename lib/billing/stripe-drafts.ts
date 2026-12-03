@@ -32,15 +32,19 @@ export class StripeDraftClient{
   z.uuid().parse(operationId);const d=invoiceDetails.parse(raw),c=await this.customer(customer);
   if(c.email.toLowerCase()!==d.recipientEmail.toLowerCase())throw new DraftProviderError('RECIPIENT_CHANGED');
   const due=Math.floor(Date.parse(localInstant(d.dueOn,1439))/1000);if(due<=Date.now()/1000)throw new DraftProviderError('DUE_DATE_EXPIRED');
-  const body=new URLSearchParams({customer,currency:'usd',auto_advance:'false',collection_method:'send_invoice',pending_invoice_items_behavior:'exclude','automatic_tax[enabled]':'false',discounts:'',default_tax_rates:'',due_date:String(due),description:title,footer:d.notes,'metadata[ta_draft_export]':operationId});
+  // Create has no default tax rates to clear and rejects an empty-string unset.
+  // Discounts explicitly suppress customer inheritance; verify tax readback too.
+  const body=new URLSearchParams({customer,currency:'usd',auto_advance:'false',collection_method:'send_invoice',pending_invoice_items_behavior:'exclude','automatic_tax[enabled]':'false',discounts:'',due_date:String(due),description:title,footer:d.notes,'metadata[ta_draft_export]':operationId});
   const first=await this.call('invoices',body,'ta-draft-'+operationId),id=this.invoice(first,customer);await recordId(id);
   for(const [index,line] of d.lines.entries()){
-   const item=new URLSearchParams({customer,invoice:id,currency:'usd',amount:String(line.amountCents),description:line.description,discountable:'false',tax_rates:'','metadata[ta_line_index]':String(index),'metadata[ta_classification]':line.classification});
+   const item=new URLSearchParams({customer,invoice:id,currency:'usd',amount:String(line.amountCents),description:line.description,discountable:'false','metadata[ta_line_index]':String(index),'metadata[ta_classification]':line.classification});
    if(line.startsOn&&line.endsOn){item.set('period[start]',String(Date.parse(localInstant(line.startsOn,0))/1000));item.set('period[end]',String(Date.parse(localInstant(addDays(line.endsOn,1),0))/1000-1));}
    const r=await this.call('invoiceitems',item,`ta-draft-${operationId}-line-${index}`);
    if(r.invoice!==id||r.customer!==customer||r.amount!==line.amountCents||r.livemode!==(this.config.mode==='live'))throw new DraftProviderError('LINE_IDENTITY_MISMATCH');
   }
   const final=await this.call('invoices/'+id);this.invoice(final,customer,id);
+  const empty=(v:unknown)=>v==null||Array.isArray(v)&&v.length===0;
+  if((final.automatic_tax as Record<string,unknown>|undefined)?.enabled!==false||!empty(final.default_tax_rates)||!empty(final.discounts)||!empty(final.total_discount_amounts)||!empty(final.total_taxes)||!empty(final.total_tax_amounts))throw new DraftProviderError('DRAFT_ADJUSTMENTS_REQUIRE_REVIEW');
   const lines=await this.call('invoices/'+id+'/lines?limit=100') as {data?:Record<string,unknown>[];has_more?:boolean};
   if(final.total!==d.lines.reduce((n,l)=>n+l.amountCents,0)||final.customer_email!==c.email||!lines||lines.has_more!==false||lines.data?.length!==d.lines.length)throw new DraftProviderError('DRAFT_TOTAL_OR_RECIPIENT_MISMATCH');
   if(lines.data!.some((line,index)=>{const metadata=line.metadata as Record<string,string>|undefined;const position=Number(metadata?.ta_line_index);const expected=d.lines[position];return !expected||metadata?.ta_line_index===undefined||line.amount!==expected.amountCents||line.description!==expected.description||lines.data!.findIndex(l=>(l.metadata as Record<string,string>)?.ta_line_index===metadata.ta_line_index)!==index;}))throw new DraftProviderError('DRAFT_LINES_CHANGED');

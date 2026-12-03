@@ -51,7 +51,12 @@ export class StripeInvoiceClient extends StripeDraftClient {
   // Finalization can change balances even with auto_advance off. Never describe
   // that as a clean issue/send if the resulting invoice differs from the review.
   const after=await this.inspect(source,'send');
-  if(after.fingerprint!==expected)fail('INVOICE_ACTION_TERMS_CHANGED');
+  // Finalization resolves Stripe's automatic PDF page size. Preserve the exact
+  // pre-write review, and permit only that documented presentation resolution.
+  const rendering=object(after.terms.rendering),pdf=object(rendering.pdf);
+  const automaticPageSize=operation==='issue'&&object(object(before.terms.rendering).pdf).page_size==='auto'&&['letter','a4'].includes(String(pdf.page_size));
+  const verifiedTerms=automaticPageSize?{...after.terms,rendering:{...rendering,pdf:{...pdf,page_size:'auto'}}}:after.terms;
+  if(billingFingerprint(verifiedTerms)!==expected)fail('INVOICE_ACTION_TERMS_CHANGED');
   return {invoiceId:source.invoiceId,status:'open',operation,mode:this.config.mode,providerAccepted:true,emailDeliveryConfirmed:false,notice:operation==='issue'?'Invoice finalized. No send request or charge request made.':this.config.mode==='test'?'Stripe accepted the test send request. Stripe does not deliver invoice emails in test mode.':'Stripe accepted the invoice email request. This is not proof of email delivery or payment.'};
  }
 }
