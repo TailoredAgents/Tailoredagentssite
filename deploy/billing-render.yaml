@@ -1,0 +1,41 @@
+# Reference for the separately provisioned billing cron. Do not apply this as a
+# new Blueprint over an existing service; reconcile with the service first.
+# Secrets and account/workspace identities are configured privately in Render.
+services:
+  - type: cron
+    name: tailored-agents-billing-sync
+    runtime: node
+    branch: main
+    region: ohio
+    plan: 0.5c-512mb
+    schedule: "*/5 * * * *"
+    buildCommand: npm ci
+    startCommand: npm run billing:worker
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: 22.18.0
+      - key: DATABASE_URL
+        sync: false
+      - key: BILLING_STRIPE_IMPORT_ENABLED
+        value: "false"
+      - key: BILLING_STRIPE_MODE
+        value: test
+      - key: BILLING_STRIPE_ACCOUNT_ID
+        sync: false
+      - key: BILLING_STRIPE_WORKSPACE_ID
+        sync: false
+      - key: BILLING_STRIPE_READ_KEY
+        sync: false
+      - key: BILLING_STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: COMMISSION_LEDGER_POSTING_ENABLED
+        value: "false"
+      - key: BILLING_STRIPE_DRAFT_WRITES_ENABLED
+        value: "false"
+      - key: BILLING_STRIPE_INVOICE_ISSUE_ENABLED
+        value: "false"
+      - key: BILLING_STRIPE_INVOICE_SEND_ENABLED
+        value: "false"
+      - key: BILLING_STRIPE_RECURRING_ENABLED
+        value: "false"
