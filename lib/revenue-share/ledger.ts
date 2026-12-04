@@ -8,7 +8,7 @@ import {monthEnd} from '@/lib/commissions/calculation';
 import type {Component} from '@/lib/commissions/contract';
 import {businessDateKey,easternInputValue} from '@/lib/time';
 import {programSettingsSchema,type Mode} from './contract';
-import {agentRoles,signedInvoiceLines,calculateAgentShares} from './calculation';
+import {agentRoles,signedInvoiceLines,calculateAgentShares,AGENT_CALCULATION_REVISION} from './calculation';
 import {canonical,digest,day,completedMonth,transaction,lock,enabled,event,enqueueMail,origin} from './core';
 import {ensurePayee} from './onboarding';
 
@@ -61,7 +61,7 @@ export async function reconcileEnrollment(enrollmentId:string,now=new Date()){
   // Never partially post a customer when another source in the same customer is held.
   const staged:{invoiceId:string;runId:string;calc:ReturnType<typeof calculateAgentShares>}[]=[];
   if(!holds.length&&roles.length){for(const item of prepared){
-   const {invoice,collection}=item,inputs={enrollmentId:e.id,programId:e.program_id,sourceSnapshot:invoice.snapshot_id,reviewId:item.reviewId,exceptionApprovalId:collection.exceptionApprovalId,firstPaidOn:day(e.first_paid_on),roles,collection,asOf};
+   const {invoice,collection}=item,inputs={calculationRevision:AGENT_CALCULATION_REVISION,enrollmentId:e.id,programId:e.program_id,sourceSnapshot:invoice.snapshot_id,reviewId:item.reviewId,exceptionApprovalId:collection.exceptionApprovalId,firstPaidOn:day(e.first_paid_on),roles,collection,asOf};
    const calc=calculateAgentShares({asOf,netCents:collection.netCents,lines:collection.effectiveLines,roles}),last=collection.effectiveLines.map(l=>l.endsOn??asOf).sort().at(-1)!,future=calculateAgentShares({asOf:monthEnd(last.slice(0,7)+'-01'),netCents:collection.netCents+collection.pendingCents,lines:collection.effectiveLines,roles});
    if(calc.holds.length||future.holds.length){holds.push(...calc.holds,...future.holds);break;}
    for(const part of calc.entries)earned[part.recipientKey]=(earned[part.recipientKey]??0)+part.amountCents;

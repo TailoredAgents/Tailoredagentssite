@@ -13,6 +13,21 @@ describe('Signed agent revenue rules',()=>{
  it('keeps processing fees outside the revenue base and excludes setup and tax',()=>{const r=calculateAgentShares({asOf:'2025-05-31',netCents:113000,lines:[line('2025-05-01','2025-05-31'),{sourceId:'tax',description:'Tax',classification:'tax',amountCents:3000,startsOn:null,endsOn:null},{sourceId:'setup',description:'Setup',classification:'upfront',amountCents:10000,startsOn:null,endsOn:null}],roles:agentRoles(base)});expect(r.entries.map(e=>e.amountCents)).toEqual([13000,3170]);expect(r.excludedCents).toBe(13000);});
  it('recognizes prepayment over covered service months and caps the partner window',()=>{const r=calculateAgentShares({asOf:'2025-05-31',netCents:120000,lines:[line('2025-05-01','2026-04-30',120000)],roles:agentRoles(base)});expect(r.eligibleCents).toBe(10000);expect(r.deferredCents).toBe(110000);expect(r.entries.map(e=>e.amountCents)).toEqual([1300,317]);});
  it('prorates the final month and does not reset for late collections',()=>{const r=calculateAgentShares({asOf:'2026-01-31',netCents:30000,lines:[line('2025-11-01','2025-11-30',30000)],roles:agentRoles(base)});expect(r.entries.find(e=>e.role==='external')?.amountCents).toBe(1170);expect(r.entries.find(e=>e.role==='originator')?.amountCents).toBe(951);});
+ it('rounds an invoice share once across partial calendar months and keeps recognition stable',()=>{
+  const input={netCents:10015,lines:[line('2025-12-04','2026-01-03',10015)],roles:agentRoles({...base,firstPaidOn:'2025-12-04'})};
+  const full=calculateAgentShares({...input,asOf:'2026-01-31'}),partial=calculateAgentShares({...input,asOf:'2025-12-31'});
+  expect(full.holds).toEqual([]);expect(full.entries.filter(e=>e.role==='originator').reduce((n,e)=>n+e.amountCents,0)).toBe(317);
+  expect(partial.entries).toEqual(full.entries.filter(e=>e.month==='2025-12-01'));
+  expect(calculateAgentShares({...input,roles:[...input.roles].reverse(),asOf:'2026-01-31'})).toEqual(full);
+ });
+ it('preserves exact annual recipient totals and prorated refunds without monthly rounding drift',()=>{
+  const roles=agentRoles(base).filter(r=>r.role==='originator'),lines=[line('2025-05-01','2026-04-30',100000)];
+  for(const netCents of [100000,75000,33333,0]){
+   const full=calculateAgentShares({netCents,lines,roles,asOf:'2026-04-30'});
+   expect(full.holds).toEqual([]);expect(full.commissionCents).toBe(Math.round(netCents*317/10000));
+   expect(calculateAgentShares({netCents,lines,roles,asOf:'2025-05-31'}).entries).toEqual(full.entries.filter(e=>e.month==='2025-05-01'));
+  }
+ });
  it('limits departure continuation to customers both approved and paying beforehand',()=>{const departing={...base,departedOn:'2025-06-15'};expect(agentRoles(departing)[1].endsBefore).toBe('2025-10-15');expect(agentRoles({...departing,firstPaidOn:'2025-06-15'})).toHaveLength(1);expect(agentRoles({...departing,approvedOn:'2025-06-15'})).toHaveLength(1);});
  it('clamps calendar anniversaries at leap and short-month boundaries',()=>{expect(calendarAfter('2024-02-29',12)).toBe('2025-02-28');expect(calendarAfter('2025-10-31',4)).toBe('2026-02-28');});
  it('reserves each recipient independently and keeps processing money reserved until posted',()=>{expect(fundingAmounts({partner:18000,recruiter:5000},{partner:20000,recruiter:1000},{recruiter:500},100000,200)).toEqual({reservedCents:4200,withdrawableCents:95800});expect(fundingAmounts({partner:100000},{},{},500,200).withdrawableCents).toBe(0);});

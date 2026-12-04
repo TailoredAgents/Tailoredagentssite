@@ -1,4 +1,4 @@
-import {calculateCommissions,type CommissionRole} from '@/lib/commissions/calculation';
+import {calculateCommissions,monthEnd,type CommissionRole} from '@/lib/commissions/calculation';
 import {businessDateKey} from '@/lib/time';
 import type {InvoiceFacts,BillingReview} from '@/lib/billing/contract';
 import type {ProgramSettings} from './contract';
@@ -20,4 +20,30 @@ export function signedInvoiceLines(f:InvoiceFacts,v:{recurringPrice:string;setup
  }
  if(lines.length>50||lines.reduce((n,l)=>n+l.amountCents,0)!==f.totalCents)throw new Error('Signed invoice allocations do not reconcile.');return lines;
 }
-export function calculateAgentShares(input:Parameters<typeof calculateCommissions>[0]){return {...calculateCommissions(input),algorithm:'agent-service-v3' as const};}
+export const AGENT_CALCULATION_REVISION='agent-service-v3-r2' as const;
+/** Round each entitlement's invoice share once, then apportion cents across its
+ * service months. The allocation is independent of the recognition cutoff. */
+export function calculateAgentShares(input:Parameters<typeof calculateCommissions>[0]){
+ const current=calculateCommissions(input),last=input.lines.filter(l=>l.classification==='recurring'&&l.endsOn).map(l=>monthEnd(l.endsOn!)).sort().at(-1);
+ const full=last&&last>input.asOf?calculateCommissions({...input,asOf:last}):current;
+ const holds=[...new Set([...current.holds,...full.holds])];
+ if(holds.length)return {...current,algorithm:AGENT_CALCULATION_REVISION,holds,entries:[],commissionCents:0,unallocatedCents:current.eligibleCents};
+ const entries=full.entries.map(e=>({...e}));
+ const gcd=(a:bigint,b:bigint):bigint=>b===0n?a:gcd(b,a%b);
+ for(const id of new Set(entries.map(e=>e.entitlementId))){
+  const parts=entries.filter(e=>e.entitlementId===id).map(e=>({e,n:BigInt(e.basisCents)*BigInt(e.rateBps)*BigInt(e.eligibleDays),d:10000n*BigInt(e.serviceDays)}));
+  const denominator=parts.reduce((d,p)=>d/gcd(d,p.d)*p.d,1n);
+  const total=parts.reduce((n,p)=>n+p.n*(denominator/p.d),0n);
+  const rounded=Number((total+denominator/2n)/denominator);
+  for(const p of parts)p.e.amountCents=Number(p.n/p.d);
+  let residual=rounded-parts.reduce((n,p)=>n+p.e.amountCents,0);
+  const ranked=parts.map(p=>({...p,remainder:(p.n%p.d)*(denominator/p.d)})).sort((a,b)=>a.remainder===b.remainder?a.e.key.localeCompare(b.e.key):a.remainder>b.remainder?-1:1);
+  for(const p of ranked){if(residual--<=0)break;p.e.amountCents++;}
+ }
+ // Independent entitlement rounding must still respect each month's revenue.
+ const totals=new Map<string,{amount:number;basis:number}>();
+ for(const e of entries){const key=JSON.stringify([e.lineId,e.month]),old=totals.get(key);totals.set(key,{amount:(old?.amount??0)+e.amountCents,basis:e.basisCents});}
+ if([...totals.values()].some(v=>v.amount>v.basis))holds.push('Combined recipient components exceed this service-month revenue.');
+ const recognized=holds.length?[]:entries.filter(e=>monthEnd(e.month)<=input.asOf),commissionCents=recognized.reduce((n,e)=>n+e.amountCents,0);
+ return {...current,algorithm:AGENT_CALCULATION_REVISION,holds,entries:recognized,commissionCents,unallocatedCents:current.eligibleCents-commissionCents};
+}
