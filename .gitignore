@@ -4,6 +4,7 @@
 # Next.js
 /.next/
 /.next-assistant-test/
+/.next-agreement-test/
 /out/
 
 # production

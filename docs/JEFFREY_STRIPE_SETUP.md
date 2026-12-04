@@ -1,5 +1,11 @@
 # Jeffrey — Stripe setup and connection handoff
 
+## December 4, 2026 agreement automation
+
+The [agreement automation runbook](AGREEMENT_AUTOMATION.md) now owns the new native signing, customer attribution, recipient onboarding, recurring billing and payout workflow. Company jurisdiction and contract contact were confirmed privately; actual terms and legal profile remain outside this repository. The private program must be reviewed and approved before real agreements are generated.
+
+The existing live reader and webhook are preserved. Agreement encryption and transactional email are configured on the web service and existing five-minute cron. New billing, posting, onboarding, payout and company-withdrawal switches remain off; no real billing or payouts were authorized. The sandbox has separately verified customer Checkout, exact signed-price reconciliation, recipient bank readiness and a posted test ACH payout. These provider checks do not replace the remaining refund/dispute acceptance, restricted live write credentials, storage-account settlement routing, recipient tax reviews and bounded live pilot. The prior refund approval requirement below remains unresolved and was not bypassed.
+
 ## December 3, 2026 live read-only connection
 
 Jeffrey confirmed **connection only; no live billing yet**. The company live account's API reported `charges_enabled`, `payouts_enabled` and `details_submitted` true. A new application reader has only the verified read grants below; all ten required endpoint probes returned HTTP 200. Lists contained no live customers, invoices, charges, payments, refunds, disputes or credits. The authenticated CRM also contained no commercial agreements or invoice drafts.

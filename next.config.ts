@@ -23,10 +23,10 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   // Keep assistant browser verification independent of another active dev server.
-  distDir: process.env.ASSISTANT_BROWSER_TEST === 'true' ? '.next-assistant-test' : '.next',
+  distDir: process.env.AGREEMENT_BROWSER_TEST === 'true' ? '.next-agreement-test' : process.env.ASSISTANT_BROWSER_TEST === 'true' ? '.next-assistant-test' : '.next',
   // Keep server-only native dependencies out of the JavaScript bundle.
   serverExternalPackages: ["twilio", "@napi-rs/canvas"],
-  outputFileTracingIncludes: {"/api/assistant/**/*": ["./scripts/assistant/document-*.mjs", "./assets/assistant/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/{yauzl,saxes,xmlchars,fflate,pdf-lib,pako,tslib,sharp}/**/*", "./node_modules/@pdf-lib/**/*", "./node_modules/@img/**/*"], "/api/cron/search-console": ["./scripts/assistant/document-*.mjs", "./assets/assistant/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/{yauzl,saxes,xmlchars,fflate,pdf-lib,pako,tslib,sharp}/**/*", "./node_modules/@pdf-lib/**/*", "./node_modules/@img/**/*"]},
+  outputFileTracingIncludes: {"/api/agreements": ["./assets/assistant/NotoSans-Regular.ttf"], "/api/revenue-share/admin": ["./assets/assistant/NotoSans-Regular.ttf"], "/api/assistant/**/*": ["./scripts/assistant/document-*.mjs", "./assets/assistant/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/{yauzl,saxes,xmlchars,fflate,pdf-lib,pako,tslib,sharp}/**/*", "./node_modules/@pdf-lib/**/*", "./node_modules/@img/**/*"], "/api/cron/search-console": ["./scripts/assistant/document-*.mjs", "./assets/assistant/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/{yauzl,saxes,xmlchars,fflate,pdf-lib,pako,tslib,sharp}/**/*", "./node_modules/@pdf-lib/**/*", "./node_modules/@img/**/*"]},
   ...(voiceFixture ? { webpack: fixtureWebpack, turbopack: { resolveAlias: { "@twilio/voice-sdk": { browser: "./scripts/voice-browser-sdk-fixture.ts" } } } } : {}),
   poweredByHeader: false,
   compress: true,
@@ -36,6 +36,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/(.*)", headers: securityHeaders },
+      ...["/sign/:path*", "/partner-portal/:path*", "/api/agreements/:path*", "/api/revenue-share/:path*"].map(source => ({source,headers:[{key:"Cache-Control",value:"private, no-store"},{key:"Referrer-Policy",value:"no-referrer"},{key:"X-Robots-Tag",value:"noindex, nofollow"}]})),
       { source: "/oauth/:path*", headers: [
         { key: "Cache-Control", value: "private, no-store" },
         // Keep the Origin on same-site form posts; reveal no referrer to the OAuth callback.

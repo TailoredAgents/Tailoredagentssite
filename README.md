@@ -12,7 +12,7 @@ Documentation reconciled with source through `dd09c09` on November 10, 2026. [Cu
 
 ## Agency operating-system expansion
 
-The [referral commissions and client-success handoff](docs/REFERRAL_CLIENT_SUCCESS_PLAN.md) describes the next proposed extension to existing partner finance and client-management workflows. It is a planning brief, not implemented behavior or activation approval; actual commercial terms remain private.
+The [native agreements and revenue-sharing workspace](docs/AGREEMENT_AUTOMATION.md) implements private agreement generation, embedded signing, referral attribution, Stripe customer/recipient setup, commission accounting and gated payouts. The [earlier referral/client-success handoff](docs/REFERRAL_CLIENT_SUCCESS_PLAN.md) remains planning history. Actual commercial terms stay in private program records. Source, local checks, Stripe sandbox evidence and remaining live activation gates are recorded separately in the runbook.
 
 The internal operating system supports relationship-led prospects, discovery, introductions, opportunities, client account management, delivery and ongoing service. Prospects retains the existing `/dashboard/leads` route and data. Team calendar supports staff scheduling; Meeting Inbox adds independent meeting review. Calling Lists is no longer a navigation destination; legacy records/imports are not implicitly deleted. Website Builder starts only when a teammate requests a mockup, then retains planning chat and exact-version approval before a build.
 

@@ -24,6 +24,7 @@
     "test:assistant:browser": "playwright test --config playwright.assistant.config.ts",
     "test:assistant-chat:browser": "playwright test --config playwright.assistant-chat.config.ts",
     "test:browser": "playwright test",
+    "test:agreements:browser": "playwright test --config playwright.agreements.config.ts",
     "test:public:browser": "playwright test --config playwright.public.config.ts",
     "test:inbox:browser": "playwright test --config playwright.inbox.config.ts",
     "test:sms:browser": "playwright test --config playwright.sms.config.ts",

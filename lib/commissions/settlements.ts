@@ -19,7 +19,9 @@ const fail=(s:string):never=>{throw new SalesAccessError(s);};
 async function statement(db:PoolClient,c:DashboardContext,id:string){const s=(await db.query("SELECT * FROM crm_referral_statements WHERE workspace_id=$1 AND id=$2 AND program='recurring' FOR UPDATE",[c.workspace.id,id])).rows[0];if(!s)fail('That recurring statement is unavailable.');return s;}
 function current(s:Record<string,any>,v:z.infer<typeof base>){if(s.revision!==v.revision||Number(s.total_cents)!==v.expectedTotalCents)fail('Review the current statement revision and exact total.');}
 function date(value:string){if(value>businessDateKey())fail('Record an actual past or present event date.');}
+async function nativeSettlement(db:PoolClient,id:string){if((await db.query("SELECT 1 FROM crm_referral_statement_items si JOIN crm_referral_earnings e ON e.id=si.earning_id JOIN crm_commission_runs r ON r.id=e.run_id JOIN crm_commission_policies p ON p.id=r.policy_id WHERE si.statement_id=$1 AND p.convention='agent-service-v3' LIMIT 1",[id])).rowCount)fail('Reconcile this automated payout in Agreements & revenue sharing.');}
 async function eligible(db:PoolClient,c:DashboardContext,s:Record<string,any>){
+ await nativeSettlement(db,s.id);
  if(!['approved','paid'].includes(s.status))fail('Only approved statements can be settled.');
  const d=await statementSettlementData(db,s.id,Number(s.total_cents));if(d.openDisputes.length)fail('Resolve the recorded statement dispute before settlement.');
  await validateCommissionStatementSources(db,c,s.id);return d;
@@ -46,6 +48,7 @@ export async function offsetCommissionStatements(c:DashboardContext,input:unknow
  const result=await event(db,c,s,v.evidence,v.reference);await event(db,c,credit,v.evidence,v.reference);return result;
 });});}
 export async function reverseStatementSettlement(c:DashboardContext,input:unknown){const v=reversalInput.parse(input);date(v.settledOn);return workTransaction(c,true,async(db,role)=>{await commercialAccess(db,c,role,true);return once(db,c,'statement_settlement_reversal',v.requestId,v,async()=>{
+ await nativeSettlement(db,v.id);
  const first=(await db.query('SELECT * FROM crm_commission_settlements WHERE workspace_id=$1 AND statement_id=$2 AND id=$3',[c.workspace.id,v.id,v.settlementId])).rows[0];if(!first||first.kind==='reversal')fail('Choose an original settlement to correct.');
  const entries=(await db.query("SELECT * FROM crm_commission_settlements WHERE workspace_id=$1 AND group_id=$2 AND kind<>'reversal' ORDER BY statement_id",[c.workspace.id,first.group_id])).rows;
  const rows=[];for(const e of entries)rows.push(await statement(db,c,e.statement_id));const s=rows.find(s=>s.id===v.id)!;current(s,v);

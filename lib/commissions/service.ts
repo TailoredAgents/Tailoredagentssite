@@ -22,7 +22,7 @@ export const commissionPostingEnabled=()=>process.env.COMMISSION_LEDGER_POSTING_
 async function audit(db:PoolClient,c:DashboardContext,action:string,id:string){await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'commission.'+action,targetType:'commission_record',targetId:id});}
 async function policy(db:PoolClient,c:DashboardContext,id:string){
  const p=(await db.query('SELECT * FROM crm_commission_policies WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[c.workspace.id,id])).rows[0];
- if(!p)fail('That commission policy is unavailable.');return p;
+ if(!p)fail('That commission policy is unavailable.');if(p.convention!=='calendar-month-v2')fail('Manage this customer in Agreements & revenue sharing.');return p;
 }
 export async function createCommissionPolicy(c:DashboardContext,input:unknown){
  const v=policyInput.parse(input);
@@ -233,7 +233,7 @@ export async function createCommissionStatement(c:DashboardContext,input:unknown
  return workTransaction(c,true,async(db,role)=>{await commercialAccess(db,c,role,true);return once(db,c,'commission_statement',v.requestId,v,async()=>{
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`commission-statement:${c.workspace.id}:${v.recipientId}:${v.mode}`]);
   if(!(await db.query('SELECT 1 FROM crm_commission_recipients WHERE workspace_id=$1 AND id=$2',[c.workspace.id,v.recipientId])).rowCount)fail('That recipient is unavailable.');
-  const rows=(await db.query(`SELECT e.id,e.amount_cents FROM crm_referral_earnings e JOIN crm_commission_runs r ON r.id=e.run_id JOIN crm_commission_policies p ON p.id=r.policy_id WHERE e.workspace_id=$1 AND e.program='recurring' AND e.recipient_id=$2 AND p.mode=$3 AND e.earned_on BETWEEN $4 AND $5 AND e.statement_id IS NULL ORDER BY e.earned_on,e.id LIMIT 1001 FOR UPDATE OF e`,[c.workspace.id,v.recipientId,v.mode,v.month,end])).rows;
+  const rows=(await db.query(`SELECT e.id,e.amount_cents FROM crm_referral_earnings e JOIN crm_commission_runs r ON r.id=e.run_id JOIN crm_commission_policies p ON p.id=r.policy_id WHERE e.workspace_id=$1 AND e.program='recurring' AND e.recipient_id=$2 AND p.mode=$3 AND p.convention='calendar-month-v2' AND e.earned_on BETWEEN $4 AND $5 AND e.statement_id IS NULL ORDER BY e.earned_on,e.id LIMIT 1001 FOR UPDATE OF e`,[c.workspace.id,v.recipientId,v.mode,v.month,end])).rows;
   if(!rows.length||rows.length>1000)fail('Choose a completed month with 1–1,000 unassigned entries.');
   const total=rows.reduce((n,e)=>n+Number(e.amount_cents),0);if(!Number.isSafeInteger(total)||Math.abs(total)>1000000000000)fail('The statement total exceeds the supported limit.');
   const id=randomUUID();await db.query("INSERT INTO crm_referral_statements(id,workspace_id,starts_on,ends_on,total_cents,created_by,program,recipient_id,mode,due_on) VALUES($1,$2,$3,$4,$5,$6,'recurring',$7,$8,$9)",[id,c.workspace.id,v.month,end,total,c.user.id,v.recipientId,v.mode,v.dueOn]);

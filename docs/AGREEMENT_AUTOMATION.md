@@ -1,0 +1,73 @@
+# Native agreements and agent revenue sharing
+
+December 4, 2026. This runbook describes the source implementation. Release checks and observed provider results are recorded separately below. Actual company policy, rates, durations and legal profile belong in private program records, never in this public repository.
+
+## Staff workflow
+
+Open **Finance → Generate & sign agreements** (`/dashboard/finance/agreements`). An owner saves a versioned program and reviews all three reusable templates: partner referral, internal recruitment and customer agent service. Approval locks that exact program. Changes require a new version. Starter wording is a business draft for owner review; the software does not establish legal approval.
+
+Add the counterparty’s signing contact against an existing CRM partner, teammate or customer. Generate an agreement with their legal name, address, authorized signer, scope, cancellation terms and effective date. Select the company representative’s account and enter their full legal name and title. That representative must personally sign from an account with finance management access. Signing queues the invitation; no agreement is sent merely by generating a draft.
+
+The counterparty reviews the exact document after verifying an emailed code, consents to electronic signing, and types or draws a signature. Both signatures reference the same document hash. Completion preserves an encrypted PDF and audit record. Finance can instead verify and upload a paper-signed copy; both the paper copy and its verification record remain downloadable. A replacement invitation invalidates the previous link and its signing sessions. Completed documents cannot be rewritten.
+
+Link a signed partner agreement to the signed agreement of the teammate who recruited that partner. After the customer service agreement is signed, approve the customer’s attribution once. Conflicting existing attribution is held for review. A partner referral link records introductions in a review queue; it never grants automatic attribution or charges the prospect.
+
+The private portal at `/partner-portal` gives each verified identity its own agreements, payment setup, customers, earnings and statements. It creates no employee membership. After completing an agreement, a signer with recent email verification can continue directly into their own portal; otherwise they verify a new code. Signing-link sessions alone cannot manage billing or banking. Internal recruiter terms are excluded from external documents and portal queries. Tax PDFs are encrypted and finance scoped; Stripe hosts banking and identity collection. Owner review determines tax readiness and contractor/owner classification.
+
+## Billing and calculations
+
+An enrolled customer authorizes recurring card billing through Stripe Checkout after full signature and staff attribution approval. Monthly and annual prices come from the immutable agreement; setup fees are separate. Customer and price creation have durable operation records. Checkout reuses open sessions, reconciles completed sessions and only replaces expired sessions. Existing subscriptions are never silently duplicated. An explicitly configured Stripe customer portal provides invoices and payment-method management.
+
+Exact Stripe customer, subscription and price identifiers drive the recurring classification. Description matching is not used. Unknown prices, unsupported prorations, currency conflicts, stale/incomplete imports and reviewed allocation conflicts hold the customer for finance review. Refunds, credits, partial payments and disputes use the existing billing evidence and exception-review pipeline.
+
+The first successful positive recurring payment fixes each customer’s original clock, independently of clearing. Processing fees remain the company’s expense. Eligible recurring collections exclude taxes, setup and unrelated charges. Annual prepayments are allocated over service months; forecasts reserve future shares and pending collections. Late collections retain their original service-period eligibility. Pauses, upgrades and reactivation do not reset a window.
+
+Recruiter eligibility follows the private program. An official departure preserves accrued obligations and allows only the configured continuation for customers approved and paying before departure. The departure record and original payment anchor are immutable. New customers after departure do not qualify for that recruiter.
+
+The worker appends commission differences to the existing ledger. It stages all calculations before posting any part of a customer. Monthly statements are created once per recipient/mode/cycle after the configured day at 9 AM America/New_York. Negative adjustments offset future statements. Remaining debt is held for review; the application does not debit recipients’ bank accounts.
+
+## Stripe payout and reserve controls
+
+Global Payouts uses recipient Accounts v2, hosted Account Links and USD ACH payout methods. Each recipient needs an active US ACH capability, eligible US USD bank method and reviewed tax documentation. Payout intents and their individual outbound attempts are reconciled through account-pinned API reads. A posted attempt creates one settlement; a returned attempt creates one reversal and reopens the obligation. Reviewed retries retain the payout intent and use a distinct attempt reference. Stripe approval or regulatory requirements are never bypassed.
+
+An exception affecting a customer holds statements containing that customer. A pending account-wide billing scan pauses release until evidence is current. An unknown provider outcome is retried only with its original idempotency key inside the provider retention window; old unknown outcomes require reconciliation rather than a fresh request. Failed/returned payout retries require an owner’s recorded resolution.
+
+Before releasing company revenue, the worker reserves each recipient’s full remaining forecast plus a company-funded fee buffer. It does not treat an accepted payout intent as proof that funds are already reserved by Stripe. Company withdrawals are at most once per Eastern date. Pending/unknown money operations and incomplete source evidence stop company withdrawals. Funding snapshots and operation receipts remain auditable.
+
+Use a verified US storage FinancialAccount and company withdrawal method. Configure Stripe settlement routing so settled customer funds enter that account before any company withdrawal. The previous automatic bank payout configuration must be reconciled with this routing before enabling company sweeps; Stripe’s refund/dispute minimum balance is not a commission reserve. No external-bank funding debit is initiated by this code.
+
+## Deployment and activation
+
+Migration **0085** adds private programs, signing identities, signatures, encrypted artifacts, referral tracking, operation receipts, controls, payout attempts and audit records. Existing commercial preparation and v2 calculation workflows remain separate. The existing five-minute `npm run billing:worker` also runs agreement automation when enabled.
+
+Configure the same artifact encryption key and key ID on web and cron. Back it up in the credential vault with database backups. Losing it makes signed PDFs, tax documents and queued email unreadable. Rotate only with an explicit migration of encrypted records; changing the active key alone is not rotation.
+
+| Configuration | Purpose |
+| --- | --- |
+| `REVENUE_SHARE_ORIGIN`, `REVENUE_SHARE_WORKSPACE_ID` | Canonical secure origin and authorized workspace |
+| `REVENUE_SHARE_ARTIFACT_KEY`, `_KEY_ID` | Base64 32-byte AES-GCM key and retained key identifier |
+| `REVENUE_SHARE_WORKER_ENABLED` | Scheduled reconciliation and outbox processing |
+| `REVENUE_SHARE_EMAIL_ENABLED`, `REVENUE_SHARE_FROM_EMAIL`, existing `RESEND_API_KEY` | Verified transactional sender; OTP is delivered immediately with bounded retries |
+| `REVENUE_SHARE_ONBOARDING_ENABLED` | Recipient account creation and hosted bank setup |
+| `REVENUE_SHARE_TEST_ACCOUNT_ID`, `_READ_KEY`, `_BILLING_KEY`, `_PAYOUT_KEY` | Separate sandbox account and credentials; equivalent `LIVE` variables are separate |
+| `REVENUE_SHARE_TEST_IMPORT_ENABLED` | Additional sandbox reader without replacing the established live reader |
+| `REVENUE_SHARE_MONEY_API_VERSION` | Pinned v2 API version; default `2026-11-18.endive` |
+| `REVENUE_SHARE_TEST_WEBHOOK_SECRET` | Signed event wake-up endpoint `/api/revenue-share/webhook/test`; independent live counterpart |
+| `REVENUE_SHARE_TEST_CUSTOMER_PORTAL_CONFIGURATION` | Reviewed Stripe portal configuration; independent live counterpart |
+| `REVENUE_SHARE_TEST_BILLING_ENABLED`, `_POSTING_ENABLED`, `_PAYOUTS_ENABLED`, `_FUNDING_ENABLED` | Deployment gates, each also requiring its corresponding private database control; independent live counterparts |
+
+Billing v1 remains pinned to `2026-10-28.endive`. Keep the existing live billing reader and webhook intact. Live write credentials must be restricted keys. Restrict recipient configuration, financial-account reads, payout-method access, payout-intent/outbound-payment access and company outbound transfers to the functions actually activated. Billing write access is a separate credential. No credential belongs in a browser bundle or tracked file.
+
+For webhooks, configure sandbox and live destinations separately. The agreement endpoint verifies the signature/mode/context and deduplicates delivery, then queues reads. Event payloads never establish an amount owed or proof of payment. Existing billing webhooks continue importing financial evidence. Monitor the outbox, source holds and provider-operation queue; a successful HTTP creation response is not proof of bank arrival.
+
+Before live activation, complete the sandbox flow through signing, Checkout, recurring invoices, clearing, refunds, annual recognition, recipient onboarding, payout posting/returns and company reserves. Review the exact private templates and customer attribution, verify settlement routing and fee reserve, then authorize a bounded real customer pilot. Do not enable live money movement merely because source tests pass.
+
+Finance can download mode-specific CSV accounting exports; recipients can download only their own statements. Signed PDFs and tax documents require authenticated, scoped download requests and are never publicly indexed. CSV text cells are protected against formula interpretation.
+
+## Verification record
+
+Local checks on December 4: 25 new unit/database tests passed, including exact-version signing, OTP limits, portal isolation, immutable evidence, original windows, prepayments, pending-funds reserves, refund adjustments, eligible/archived bank methods and posted/returned/retried settlement idempotency. The broader targeted run passed 108 tests; 42 legacy integration tests were skipped without their separate database variable. A separate isolated database run passed all 69 billing, commissions and commercial integration tests. Desktop and phone browser tests passed through staff generation/signing, counterparty email verification, typed/drawn signature, PDF download, private portal continuation and access isolation. TypeScript, lint and the production build passed. Deployment evidence is recorded separately below.
+
+Actual Stripe sandbox checks used synthetic contacts, signed local fixtures and test funds. The current API created exact recurring/setup prices, completed a hosted card Checkout subscription, and imported its invoice with the signed price mapping. The pending receipt fixed the original payment clock, reserved the expected future shares and produced no prematurely payable earnings. Both recipient accounts acquired active US ACH capability and eligible bank methods. A funded storage account sent a test payout; Stripe subsequently reported its intent and individual outbound payment as posted. A second test payout returned with a closed-bank-method reason and Stripe reported that it requires action. Local settlement tests separately cover reopening the obligation and a reviewed retry. Creation of a company withdrawal method received a provider access/approval rejection and was not retried through another credential. Company sweeps therefore remain unverified and disabled. Provider checks found and corrected current Checkout payment-method naming, indexed GET include parameters, hosted Account Link URLs and the payout method's top-level archived field. No live customer, payment, agreement email or payout was created by these checks. Provider refund/dispute recovery, annual-cycle/time advancement, full monthly payout scheduling and company settlement routing remain live-activation acceptance gates; local simulation coverage is not represented as observed provider acceptance.
+
+Primary integration references: [Global Payouts recipient creation](https://docs.stripe.com/global-payouts/recipient-creation), [sending and retrying payouts](https://docs.stripe.com/global-payouts/send-money), [sandbox testing](https://docs.stripe.com/global-payouts/testing), [Treasury](https://docs.stripe.com/treasury), [FinancialAccount API](https://docs.stripe.com/api/v2/money-management/financial-accounts), [IRS Form W-9](https://www.irs.gov/forms-pubs/about-form-w-9), and [federal E-SIGN statute](https://www.govinfo.gov/content/pkg/USCODE-2024-title15/pdf/USCODE-2024-title15-chap96-subchapI-sec7001.pdf). These describe the integration and recordkeeping context; they do not approve an individual agreement.
