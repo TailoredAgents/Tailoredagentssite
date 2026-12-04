@@ -65,7 +65,14 @@ export async function agentWorkspace(c:DashboardContext){return finance(c,false,
  const identities=(await db.query('SELECT i.*,d.departed_on FROM crm_agent_identities i LEFT JOIN crm_agent_departures d ON d.identity_id=i.id WHERE i.workspace_id=$1 ORDER BY i.name LIMIT 500',[c.workspace.id])).rows;
  const agreements=(await db.query('SELECT a.id,a.kind,a.status,a.created_at,a.representative_id,i.name,p.mode FROM crm_agent_agreements a JOIN crm_agent_identities i ON i.id=a.identity_id JOIN crm_agent_programs p ON p.id=a.program_id WHERE a.workspace_id=$1 ORDER BY a.created_at DESC LIMIT 100',[c.workspace.id])).rows;
  const recruitments=(await db.query('SELECT r.*,p.name partner,u.name recruiter FROM crm_agent_recruitments r JOIN crm_agent_identities p ON p.id=r.partner_identity_id JOIN crm_agent_identities u ON u.id=r.recruiter_identity_id WHERE r.workspace_id=$1 ORDER BY p.name LIMIT 500',[c.workspace.id])).rows;
- const enrollments=(await db.query('SELECT e.*,c.name FROM crm_agent_enrollments e JOIN clients c ON c.id=e.client_id WHERE e.workspace_id=$1 ORDER BY e.approved_at DESC LIMIT 200',[c.workspace.id])).rows;
+ const enrollments=(await db.query(`SELECT e.*,c.name,b.as_of calculated_through,b.calculated_at,
+ CASE WHEN b.enrollment_id IS NOT NULL THEN COALESCE(b.forecast->>('partner:'||pi.partner_id::text),'0') END projected_partner_cents,
+ CASE WHEN b.enrollment_id IS NOT NULL THEN COALESCE(b.forecast->>('user:'||ri.user_id),'0') END projected_recruiter_cents,
+ CASE WHEN b.enrollment_id IS NOT NULL THEN COALESCE(b.earned->>('partner:'||pi.partner_id::text),'0') END earned_partner_cents,
+ CASE WHEN b.enrollment_id IS NOT NULL THEN COALESCE(b.earned->>('user:'||ri.user_id),'0') END earned_recruiter_cents
+ FROM crm_agent_enrollments e JOIN clients c ON c.id=e.client_id JOIN crm_agent_recruitments r ON r.id=e.recruitment_id
+ JOIN crm_agent_identities pi ON pi.id=r.partner_identity_id JOIN crm_agent_identities ri ON ri.id=r.recruiter_identity_id
+ LEFT JOIN crm_agent_balances b ON b.enrollment_id=e.id WHERE e.workspace_id=$1 ORDER BY e.approved_at DESC LIMIT 200`,[c.workspace.id])).rows;
  const controls=(await db.query('SELECT * FROM crm_agent_controls WHERE workspace_id=$1',[c.workspace.id])).rows;
  const payees=(await db.query('SELECT p.*,i.name FROM crm_agent_payees p JOIN crm_agent_identities i ON i.id=p.identity_id WHERE p.workspace_id=$1 ORDER BY i.name LIMIT 500',[c.workspace.id])).rows;
  const payouts=(await db.query('SELECT p.*,i.name FROM crm_agent_payouts p JOIN crm_agent_payees r ON r.id=p.payee_id JOIN crm_agent_identities i ON i.id=r.identity_id WHERE p.workspace_id=$1 ORDER BY p.created_at DESC LIMIT 100',[c.workspace.id])).rows;
