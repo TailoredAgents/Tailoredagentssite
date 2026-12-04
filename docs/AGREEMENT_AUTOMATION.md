@@ -47,7 +47,7 @@ Configure the same artifact encryption key and key ID on web and cron. Back it u
 | `REVENUE_SHARE_ORIGIN`, `REVENUE_SHARE_WORKSPACE_ID` | Canonical secure origin and authorized workspace |
 | `REVENUE_SHARE_ARTIFACT_KEY`, `_KEY_ID` | Base64 32-byte AES-GCM key and retained key identifier |
 | `REVENUE_SHARE_WORKER_ENABLED` | Scheduled reconciliation and outbox processing |
-| `REVENUE_SHARE_EMAIL_ENABLED`, `REVENUE_SHARE_FROM_EMAIL`, existing `RESEND_API_KEY` | Verified transactional sender; OTP is delivered immediately with bounded retries |
+| `REVENUE_SHARE_EMAIL_ENABLED`, `REVENUE_SHARE_FROM_EMAIL`, existing `RESEND_API_KEY` | Verified transactional sender; Invitations and OTP are attempted immediately with bounded retries |
 | `REVENUE_SHARE_ONBOARDING_ENABLED` | Recipient account creation and hosted bank setup |
 | `REVENUE_SHARE_TEST_ACCOUNT_ID`, `_READ_KEY`, `_BILLING_KEY`, `_PAYOUT_KEY` | Separate sandbox account and credentials; equivalent `LIVE` variables are separate |
 | `REVENUE_SHARE_TEST_IMPORT_ENABLED` | Additional sandbox reader without replacing the established live reader |
@@ -87,3 +87,9 @@ Sandbox credentials, customer billing portal, import, Checkout, onboarding and t
 The general test run passed 1,052 cases initially, with three export tests blocked by a missing `python` command and 844 environment-dependent cases skipped. The three blocked cases passed with an isolated Python 3 launcher. A separate isolated database run passed 94 agreement, billing, commercial and commission checks; desktop and phone signing checks also passed. No application code change was required for the test environment issue.
 
 At this checkpoint the three demo agreements await the named representative's personal company signature. No invitation, recipient signature, demo attribution or demo customer payment has yet been claimed as complete. Signing and sending queues the requested email; continue through email verification, both-party PDF/audit, the three portal identities, referral approval, sandbox customer Checkout, recipient bank/tax setup and ledger verification. Preserve the real-money blocks throughout the walkthrough.
+
+### Invitation-delivery follow-up — December 4
+
+The guided demo recorded the representative's signature, but the queued invitation had not appeared in the recipient mailbox. The review page previously described an issued agreement as “Sent” without showing the outbox outcome. Migration **0086** adds the email-provider receipt, response status and acceptance timestamp. Issue and replacement-link actions now attempt their own queued invitation immediately; the existing lease and idempotency key prevent duplicate worker attempts. Finance sees queued, sending, accepted, failed or uncertain status and a safe configuration error. Provider acceptance is explicitly distinct from inbox delivery; raw provider messages, invitation tokens and OTP content are not exposed by the status view.
+
+Local follow-up checks: all 27 agreement unit/database tests, TypeScript, lint and production build passed. Desktop and phone signing checks also passed, including the queued/disabled email state. Deployment and recipient delivery remain to be observed. This follow-up does not activate billing or money movement.

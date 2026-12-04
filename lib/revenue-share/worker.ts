@@ -6,19 +6,30 @@ import {prepareEnrollmentPayees,reconcileEnrollment,prepareMonthlyStatements} fr
 import {reconcileCheckout,refreshPayee} from './onboarding';
 import {sendPayout,reconcilePayout,releaseCompanyFunds} from './payouts';
 import {queueBillingJob,runBillingWorkerStep} from '@/lib/billing/reconciliation';
-import {StripeReadClient} from '@/lib/billing/stripe';
+import {StripeReadClient,boundedBody} from '@/lib/billing/stripe';
 
 export async function deliverAgreementMail(transport:typeof fetch=fetch,dedupeKey?:string){
  if(process.env.REVENUE_SHARE_EMAIL_ENABLED!=='true')return false;
- const apiKey=process.env.RESEND_API_KEY,from=process.env.REVENUE_SHARE_FROM_EMAIL??process.env.CONTACT_FROM_EMAIL;if(!apiKey||!from)return false;
+ const apiKey=process.env.RESEND_API_KEY,from=process.env.REVENUE_SHARE_FROM_EMAIL??process.env.CONTACT_FROM_EMAIL;
  const item=await transaction(async db=>{const r=(await db.query("SELECT * FROM crm_agent_outbox WHERE (status='pending' AND available_at<=now() OR status='sending' AND lease_until<now()) AND ($1::text IS NULL OR dedupe_key=$1) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",[dedupeKey??null])).rows[0];if(!r)return null;
   if(r.attempts>0&&Date.now()-r.created_at.getTime()>23*3600000){await db.query("UPDATE crm_agent_outbox SET status='uncertain',last_error='Check provider delivery before resending an old request.' WHERE id=$1",[r.id]);return null;}
   if(r.dedupe_key.startsWith('verification:')&&Date.now()-r.created_at.getTime()>9*60000){await db.query("UPDATE crm_agent_outbox SET status='failed',last_error='Verification code expired before delivery. Request a new code.' WHERE id=$1",[r.id]);return null;}
   await db.query("UPDATE crm_agent_outbox SET status='sending',attempts=attempts+1,lease_until=now()+interval '60 seconds' WHERE id=$1",[r.id]);return r;});if(!item)return false;
+ if(!apiKey||!from){await getDatabasePool().query("UPDATE crm_agent_outbox SET status='failed',lease_until=NULL,last_error='Agreement email sender or API key is not configured.' WHERE id=$1",[item.id]);return true;}
  try{if(item.key_id!==keyId())throw new Error('Private email key is unavailable.');const mail=JSON.parse(unseal(item.ciphertext).toString());
   const response=await transport('https://api.resend.com/emails',{method:'POST',redirect:'error',headers:{Authorization:`Bearer ${apiKey}`,'Content-Type':'application/json','Idempotency-Key':`agent-mail:${item.id}`},body:JSON.stringify({from,...mail}),signal:AbortSignal.timeout(20000)});
-  const status=response.ok?'sent':response.status===429||response.status>=500?(item.attempts<4?'pending':'uncertain'):'failed';await response.body?.cancel();await getDatabasePool().query("UPDATE crm_agent_outbox SET status=$2,lease_until=NULL,available_at=now()+interval '1 minute'*LEAST(60,power(2,attempts)),last_error=$3 WHERE id=$1",[item.id,status,status==='sent'?null:'Email delivery needs retry or configuration review.']);
+  const receipt=JSON.parse(await boundedBody(response,16000));
+  const providerId=typeof receipt.id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(receipt.id)?receipt.id:null;
+  if(response.ok&&!providerId)throw new Error('Email acceptance receipt is missing.');
+  const status=response.ok?'sent':response.status===429||response.status>=500?(item.attempts<4?'pending':'uncertain'):'failed';
+  const errorName=typeof receipt.name==='string'&&/^[a-zA-Z0-9_]{1,80}$/.test(receipt.name)?receipt.name:'provider_error';
+  await getDatabasePool().query("UPDATE crm_agent_outbox SET status=$2,lease_until=NULL,available_at=now()+interval '1 minute'*LEAST(60,power(2,attempts)),last_error=$3,provider_id=$4,provider_status_code=$5,accepted_at=CASE WHEN $2='sent' THEN now() ELSE NULL END WHERE id=$1",[item.id,status,status==='sent'?null:`Email provider returned ${response.status} (${errorName}). Review delivery configuration.`,response.ok?providerId:null,response.status]);
  }catch{await getDatabasePool().query("UPDATE crm_agent_outbox SET status=CASE WHEN attempts<5 THEN 'pending' ELSE 'uncertain' END,lease_until=NULL,available_at=now()+interval '1 minute'*LEAST(60,power(2,attempts)),last_error='Email delivery outcome needs verification.' WHERE id=$1",[item.id]);}return true;
+}
+/** Called only after a finance-authorized issue/resend has committed. The lease also protects against the cron worker. */
+export async function deliverAgreementInvitation(workspaceId:string,id:string,transport:typeof fetch=fetch){
+ const item=(await getDatabasePool().query("SELECT o.dedupe_key FROM crm_agent_agreements a JOIN crm_agent_outbox o ON o.workspace_id=a.workspace_id AND o.dedupe_key='agreement-invite:'||a.id::text||':'||a.invite_hash WHERE a.workspace_id=$1 AND a.id=$2 AND a.status='sent'",[workspaceId,id])).rows[0];
+ return item?deliverAgreementMail(transport,item.dedupe_key):false;
 }
 export async function runAgentWorkerStep(deadline=Date.now()+60000){
  if(process.env.REVENUE_SHARE_WORKER_ENABLED!=='true')return {disabled:true};const db=getDatabasePool();
