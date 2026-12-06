@@ -5,6 +5,13 @@ import { ArrowUpRight, Search, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 type Destination = { label: string; href: string; group: string };
+const searchAliases: Record<string, string> = {
+  "/dashboard/sales/factory": "mockups website plans previews studio",
+  "/dashboard/leads": "leads referrals connections outreach",
+  "/dashboard/intelligence": "lead intelligence public groups",
+  "/dashboard/meetings": "meetings & notes meetings and notes meeting inbox capture conversation quick capture recordings audio transcripts",
+};
+
 export function PageFinder({ destinations }: { destinations: Destination[] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -23,7 +30,10 @@ export function PageFinder({ destinations }: { destinations: Destination[] }) {
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   }, []);
-  const results = destinations.filter(item => `${item.label} ${item.group} ${item.href === "/dashboard/sales/factory" ? "mockups website plans previews studio" : item.href === "/dashboard/leads" ? "leads referrals connections outreach" : item.href === "/dashboard/meetings" ? "meeting inbox capture conversation quick capture recordings audio transcripts omi" : ""}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const searchTerm = query.trim().toLowerCase();
+  const results = destinations.filter(({ label, group, href }) =>
+    `${label} ${group} ${searchAliases[href] ?? ""}`.toLowerCase().includes(searchTerm),
+  );
   return <>
     <button ref={trigger} className="workspace-page-finder-trigger" type="button" onClick={open}><Search size={16} aria-hidden="true" /><span>Find a page</span><kbd>Ctrl K</kbd></button>
     <dialog className="workspace-page-finder" ref={dialog} aria-labelledby={titleId} onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onClose={() => { const previous = previousFocus.current; if (previous?.isConnected && previous.getClientRects().length) previous.focus(); else trigger.current?.focus(); }} onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
