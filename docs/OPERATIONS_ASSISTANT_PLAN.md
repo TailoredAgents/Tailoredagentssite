@@ -1,5 +1,7 @@
 # Employee assistant: one delivery goal
 
+**Next iteration · December 15, 2026.** See [From Assistant to Agent](EMPLOYEE_AGENT_PLAN.md) for the proposed managed runtime and follow-through work. This November plan preserves the existing Assistant's original scope. The later [Mail release](SMART_INBOX.md) covers migrations through 0040.
+
 Prepared November 10, 2026 for Austin, Devon, Jeffrey and the rest of Tailored Agents.
 
 **Status: code implementation and local verification complete; production activation remains partial.** See the [release record and partner handoff](OPERATIONS_ASSISTANT_RELEASE.md). Austin's live SMS delivery/link check passed November 10; Mail deployment, independent background activation, wider employee rollout and signed iPhone push remain open. Code/test completion does not close those gates. This replaces the earlier overlapping phase lists; [the previous plan is archived](OPERATIONS_ASSISTANT_PLAN_ARCHIVE.md). Implemented behavior and verification remain in [setup and release notes](OPERATIONS_ASSISTANT_SETUP.md). The reviewed committed baseline is main `63dac95`, including assistant release `fab93f3`. That was the planning checkpoint. Relationship and Meeting Inbox work is now implemented; see [current project status](PROJECT_STATUS.md) for the reconciled source and activation state.

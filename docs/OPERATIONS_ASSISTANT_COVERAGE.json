@@ -4,6 +4,41 @@
   "meaning": "Implemented is source coverage, not a live client acceptance claim. Pending and partial rows must not be reported as complete.",
   "entries": [
     {
+      "file": "app/api/agreements/artifacts/[id]/route.ts",
+      "export": "GET",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/agreements/route.ts",
+      "export": "GET",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/agreements/route.ts",
+      "export": "POST",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/agreements/statements/[id]/route.ts",
+      "export": "GET",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/agreements/tax-document/route.ts",
+      "export": "POST",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
       "file": "app/api/analytics/events/route.ts",
       "export": "POST",
       "status": "transport_review",
@@ -228,15 +263,15 @@
       "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
     },
     {
-      "file": "app/api/dashboard/factory/projects/[id]/uploads/route.ts",
-      "export": "POST",
+      "file": "app/api/dashboard/inbox/attachments/route.ts",
+      "export": "GET",
       "status": "transport_review",
       "tools": [],
       "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
     },
     {
-      "file": "app/api/dashboard/inbox/attachments/route.ts",
-      "export": "GET",
+      "file": "app/api/dashboard/outreach/import/route.ts",
+      "export": "POST",
       "status": "transport_review",
       "tools": [],
       "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
@@ -341,6 +376,13 @@
     },
     {
       "file": "app/api/integrations/search-console/sync/route.ts",
+      "export": "POST",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/integrations/stripe/events/route.ts",
       "export": "POST",
       "status": "transport_review",
       "tools": [],
@@ -452,6 +494,20 @@
       "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
     },
     {
+      "file": "app/api/intelligence/route.ts",
+      "export": "GET",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/intelligence/route.ts",
+      "export": "POST",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
       "file": "app/api/mcp/operations/route.ts",
       "export": "POST",
       "status": "transport_review",
@@ -495,6 +551,41 @@
     },
     {
       "file": "app/api/meetings/route.ts",
+      "export": "POST",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/revenue-share/admin/route.ts",
+      "export": "GET",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/revenue-share/admin/route.ts",
+      "export": "POST",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/revenue-share/export/route.ts",
+      "export": "GET",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/revenue-share/referrals/route.ts",
+      "export": "POST",
+      "status": "transport_review",
+      "tools": [],
+      "reason": "HTTP transport inventory; classify staff capability versus public webhook/worker before adding a tool. This endpoint is not exposed generically."
+    },
+    {
+      "file": "app/api/revenue-share/webhook/[mode]/route.ts",
       "export": "POST",
       "status": "transport_review",
       "tools": [],
@@ -550,6 +641,13 @@
       "reason": "Authenticated owner control or MCP transport; deliberately not callable as an approval tool."
     },
     {
+      "file": "lib/billing/actions.ts",
+      "export": "billingAction",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
       "file": "lib/booking/actions.ts",
       "export": "saveCalendar",
       "status": "implemented",
@@ -573,6 +671,41 @@
         "prepare_record_service_measurement"
       ],
       "reason": "Shared domain service behind delegated access; reviewed/direct behavior follows the saved connection and action policy."
+    },
+    {
+      "file": "lib/client-success/actions.ts",
+      "export": "clientSuccessAction",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/commercial/actions.ts",
+      "export": "commercialAction",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/commercial/eligibility-actions.ts",
+      "export": "eligibilityAction",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/commercial/simulation-action.ts",
+      "export": "simulateInvoiceAction",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/commissions/actions.ts",
+      "export": "commissionAction",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
     },
     {
       "file": "lib/conversations/actions.ts",
@@ -651,85 +784,8 @@
       "reason": "Service extraction, permission/revision checks and acceptance tests remain."
     },
     {
-      "file": "lib/factory/actions.ts",
-      "export": "startFactoryAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/actions.ts",
-      "export": "sendFactoryMessageAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/actions.ts",
-      "export": "approveFactoryPlanAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/actions.ts",
-      "export": "retryFactoryJobAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/actions.ts",
-      "export": "saveFactorySettingsAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
       "file": "lib/factory/build-actions.ts",
-      "export": "saveFactoryBuildSettingsAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/build-actions.ts",
-      "export": "retryFactoryBuildAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/build-actions.ts",
-      "export": "revokeFactoryPreviewAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/build-actions.ts",
-      "export": "restoreFactoryPreviewAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/build-actions.ts",
-      "export": "deleteFactoryUploadAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/draft-actions.ts",
-      "export": "reviseFactoryDraftAction",
-      "status": "pending",
-      "tools": [],
-      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
-    },
-    {
-      "file": "lib/factory/work-notice-actions.ts",
-      "export": "markFactoryWorkNoticeSeenAction",
+      "export": "updatePreviewSharing",
       "status": "pending",
       "tools": [],
       "reason": "Service extraction, permission/revision checks and acceptance tests remain."
@@ -925,6 +981,48 @@
       "reason": "Shared domain service behind delegated access; reviewed/direct behavior follows the saved connection and action policy."
     },
     {
+      "file": "lib/outreach/actions.ts",
+      "export": "importOutreachFile",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/outreach/actions.ts",
+      "export": "saveOutreachDetails",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/outreach/actions.ts",
+      "export": "saveOutreachOutcome",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/outreach/actions.ts",
+      "export": "addOutreachNote",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/outreach/booking-actions.ts",
+      "export": "getOutreachTimes",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
+      "file": "lib/outreach/booking-actions.ts",
+      "export": "bookOutreachAction",
+      "status": "pending",
+      "tools": [],
+      "reason": "Service extraction, permission/revision checks and acceptance tests remain."
+    },
+    {
       "file": "lib/partners/actions.ts",
       "export": "referralAction",
       "status": "partial",
@@ -961,7 +1059,7 @@
       "tools": [
         "prepare_save_solution_brief, prepare_capture_encounter"
       ],
-      "reason": "Shared briefs and encounter capture are delegated; private work-focus preference stays in My day."
+      "reason": "Shared briefs and encounter capture are delegated; private work-focus preference stays on Home."
     },
     {
       "file": "lib/sales/actions.ts",

@@ -1,0 +1,95 @@
+# From Assistant to Agent
+
+**Proposed December 15, 2026 · Tailored Agents internal product**
+
+Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). This is a delivery plan. The existing Assistant continues to run. No provider, spending, employee access or rollout setting has changed.
+
+[Engineering decisions](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance and rollout](EMPLOYEE_AGENT_ACCEPTANCE.md) · [Current release evidence](OPERATIONS_ASSISTANT_RELEASE.md)
+
+## The product promise
+
+Give each employee one private Agent. Tell it what you want accomplished, leave, and come back to finished work, a specific decision it needs from you, or an honest explanation of what remains. Correct it in the same conversation. Give it responsibility for something over time and expect it to follow through.
+
+The employee owns the objective. The Agent chooses how to investigate, plan, use tools, check and revise its work. Tailored Agents owns access, business rules, durable records and evidence. A person should never have to choose between Codex, a model, a computer, a routine or a specialist to ask for help.
+
+**Start with one sourced answer that survives a restart.** For the first employee release, prove that one person can walk away from an entire assignment. Expand only as the Agent demonstrates dependable follow-through across different jobs and devices.
+
+## What a good day looks like
+
+| Employee | What they might actually ask | A finished result |
+| --- | --- | --- |
+| Devon | “Go through yesterday’s callbacks. Who needs me first? Get me ready for the calls.” | A ranked list with reasons, last contact and useful opening notes. Already handled replies disappear. Ambiguous identities remain separate. |
+| Jeffrey | “Get the freight pilot ready from yesterday’s call. Keep track of anything we owe them.” | A sourced brief, an unsent reply, the agreed next steps and the outstanding dependency. Changing the scope updates the affected work. |
+| Austin | “Compare the intake options, build a small proof of concept with sample data and show me what breaks.” | A reproducible prototype in an isolated workspace, test results, limitations and a change set ready for review. Production stays untouched. |
+| Conner | “Explain this month’s change in client revenue and flag anything I should look into.” | A reconciled workbook with source references, missing data and exceptions. Financial records and private agreements stay within the employee's existing authority. |
+
+These are examples for evaluation, never hard-coded employee profiles or automatic permissions. Anyone with the appropriate access can ask for any of this work.
+
+## The first complete assignment
+
+> “Use my call with Lena and her last email to prepare a one-page pilot brief and draft my reply. She promised sample invoices. Remind me Friday morning if they haven't arrived.”
+
+Use fictional Northline Freight records. Start with a meeting, two similarly named contacts, a stale CRM note, an email narrowing the scope and an unrelated attachment. Keep the employee's wording free-form.
+
+1. Resolve the relationship using the selected record, participants and recent correspondence. Ask one short question only if the evidence still points to different people.
+2. Compare the call with the later email. Link each material commitment to its source. Mark unknown pricing or timing explicitly.
+3. Save an editable private brief and a reply draft attached to the right conversation. Reopen both, check the contents and give the employee direct links. No message goes out.
+4. Record the conditional reminder with its sources, condition, timezone and end date. Show the actual check time. Count it as scheduled only after the worker can find it.
+5. Close the tab, restart a worker, and ask about the calendar while the assignment continues. Later say “Only Dayton for now. Update both.” Revise the same deliverables, preserve the previous versions and leave one reminder.
+6. If the promised documents arrive, check their contents and relevance, end the reminder and flag the old draft as stale. If only half arrive, report what's missing. With no samples by Friday, alert the employee once. If the mailbox is unavailable, say the check was inconclusive.
+
+This is the first end-to-end release target. It exercises judgment, private context, real outputs, interruption, corrections, time and verification. It is one example among many. The solution must also work when the request arrives in a different order or concerns a different business.
+
+## What changes for the employee
+
+- **One place to ask.** Rename Assistant to **Agent** when the first useful pilot is available. Preserve existing URLs, conversations, voice notes, attachments and the old search term. Open directly to chat with one composer. Hide technical setup during ordinary work.
+- **Ask from anywhere.** Add **Ask Agent** to a meeting, conversation and task first. Show a removable reference to the selected record. Extend to prospects, opportunities, projects, services, files and financial views after the relevant access tests pass.
+- **Keep working while it works.** Show a plain-language update when something meaningful changes. Let the employee correct, pause or stop work, ask another question, or come back from a different device. Keep technical activity and costs available on demand.
+- **Show results where people work.** Open a draft in Inbox, a task in Home, a deal in the pipeline and a workbook in Files. Keep one review queue. Home surfaces decisions and overdue commitments without duplicating everything in Agent.
+- **Simplify My work.** Prioritize “Needs you”, “Working”, “Watching” and “Finished”. Show the owner, what changed, what happens next and the next check time. Let people change a standing instruction conversationally and inspect, pause or revoke it.
+- **Make memory understandable.** “Remember my proposal style”, “just this once”, “what are you watching?” and “forget that” must work. Keep personal preferences separate from approved company guidance. Share a specific result or hand off a responsibility without sharing a private conversation.
+- **Teach by example.** “Do my future handoffs like this one” should let a person save an editable preference with an example. Offer to promote a useful practice to a reviewed team skill. Future work should adapt to exceptions, and a personal correction should never silently rewrite everyone’s procedure.
+- **Understand when the job changes.** “I already texted her” can satisfy the task to send a text. It leaves the separate obligation to get her answer open. “Only tell me when she picks a date” should narrow the watch and quiet unrelated activity.
+
+## Delivery order
+
+Each row is a milestone with a working demonstration. Ship small changes on `main` behind disabled-by-default controls. Use the [test cases](EMPLOYEE_AGENT_ACCEPTANCE.md) as the exit criteria. The Agent may choose a different sequence of actions for every assignment.
+
+| Milestone | Build and prove | Ready to advance when |
+| --- | --- | --- |
+| **0 · Establish the baseline** | Inventory the current tools, permissions, provider access, existing jobs, spending rules and production gaps. Run the same fictional assignments against today's Assistant. | We can show what works, where it stalls and what a successful result costs. See A1–A2. |
+| **1 · Managed Codex in ordinary chat** | Add a TypeScript Agents API adapter alongside Responses. Persist managed sessions, events and costs. Start with a read-only meeting question and no computer. | Close the browser, restart the worker and recover a sourced answer once. A second employee cannot see the first employee’s work. A2–A4. |
+| **2 · Delegate useful work** | Bring over business reads, private drafts and files. Verify outcomes independently. Add record context, inline results and corrections. | Lena’s brief and reply survive reload, a conflicting source and an edit. The same flow works for an unrelated request. A5–A7. |
+| **3 · Remember and follow through** | Add scoped project continuity, personal instructions, open commitments, conditional checks, quiet hours, reminders and service recovery. Support independent questions during long work. | Both Friday branches and the partial or unavailable branches pass through real worker restarts. The employee can inspect and revoke the responsibility. A8–A11. **First complete handoff.** |
+| **4 · Act across the business** | Reuse authorized record updates, reversible actions, calendars, handoffs, communication reviews and receipts. Extend the tool catalog by employee need. | The right record changes once. A stale approval, revoked grant or unknown delivery never becomes a silent retry. A12–A14. |
+| **5 · Give it a computer when useful** | Add isolated Render execution, scoped research, file production and inspection, reproducible analysis and revision history. | The Agent produces usable, checked files from unfamiliar inputs and recovers after losing its computer. A15–A16. |
+| **6 · Own larger projects** | Support related assignments over weeks, employee handoffs, concurrent independent work, bounded delegation and isolated development tasks. | A second employee can continue shared work with the correct context. A delegated analyst and a coding task provide verifiable results without broader authority. A17–A18. |
+| **7 · Make it the everyday default** | Complete mobile, dictation and notification journeys, evaluate real employee work, expand by capability and retire superseded paths. | Each enabled capability passes the release scorecard, fallback drill and employee acceptance. A19–A20. |
+
+**Critical path.** Start with 0 → 1 → 2 → 3. Build the verification and permissions pieces into the first use case. Begin the Mail capability check, worker deployment design and sandbox feasibility review during 0. After 2, computer experiments on synthetic files can proceed independently of communication approvals. A blocked provider should delay only the affected capability. Usability and mobile checks belong in every milestone.
+
+## What to connect, in order
+
+| Priority | Workspace | Practical capability and remaining work |
+| --- | --- | --- |
+| First | Meetings & notes, Inbox, calendar, Home | Resolve participants, read the latest conversation and transcript, see meetings and outstanding tasks, prepare private drafts, verify a reminder. Handle partial transcripts, no mailbox access and changed records. |
+| First | Leads & prospects, Deal pipeline, Files and company knowledge | Tie evidence to the correct relationship. Reuse discovery and solution briefs, distinguish a prospect from an opportunity, compare revisions and create a checked private deliverable. |
+| Next | Social Opportunities and Outreach | Review relevant posts, trace sources, deduplicate against existing contacts, prioritize callbacks and prepare call notes. Preserve the distinction between cold lists and deals. Use existing outcome and booking services for authorized actions. No automatic posting or bulk sending. |
+| Next | Clients, Projects and Services | Follow milestones, detect missing decisions, prepare handoffs, track incidents and surface delayed commitments. Respect the actual owner and existing client follow-up rules. |
+| Next | Partners, billing and agreements | Give permitted employees sourced analysis and draft preparation. Reuse the existing financial review paths. Keep payments, signing, refunds, disbursements and public sharing outside ordinary delegated work. |
+| Extended | Research, reports, slides, analysis and development | Supply a computer, workbook and document tools, permitted web research, code execution, tests and reviewable diffs. Add external integrations only for demonstrated needs. Keep deployment and live client access separate. |
+| Extended | Shared responsibilities and devices | Pass on a scoped brief, sources, deadlines and explicit ownership. Verify iPhone resume, attachments and deep links. Evaluate browser or paired-device control only for gaps that reliable service connections cannot cover. |
+
+## Default decisions
+
+1. Keep Next.js, React, TypeScript, PostgreSQL and the current employee accounts. Use the **OpenAI Agents API with managed Codex** as the target runtime. Keep Responses available during migration. Start without a sandbox. Add Render Sandboxes when a task benefits from computation or file editing.
+2. Give each employee a consistent private identity across many scoped sessions. Give each assignment its own durable record. The database holds commitments, trusted receipts and artifact versions. A model session can be replaced.
+3. Let the Agent choose methods. Make the few hard rules apply at the point of data access, spending or action. Preserve existing read, review and direct modes. An approved internal update should stay easy. Anything requiring exact human review still receives it.
+4. Test GPT-6.2 Sol against the current configuration before changing defaults. Preserve existing cost commitments and gated escalation. Remove arbitrary workflow restrictions incrementally once the new path proves it can manage time, costs and repetition.
+5. Use internal employee work as the first proving ground. A customer-facing agent would need separate tenancy, onboarding, contracts, support, isolation testing and economics. Keep customer rollout outside this migration.
+
+## First implementation assignment
+
+Build **“Ask about this meeting”** from the existing chat using synthetic records. Include the current Responses baseline, managed runtime switch, a real read-only function, a persisted worker checkpoint, source links, denial after revocation and an independent result check. Demonstrate the employee leaving and returning. Keep existing conversations on their original runtime. No computer, outgoing messages or business writes are needed for this first demonstration.
+
+Use the [implementation notes](EMPLOYEE_AGENT_ENGINEERING.md#first-build-sequence) and [acceptance record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run) to start. The first release decision is whether this path produces a more useful, recoverable answer at an acceptable cost. Expanding the tool catalog comes after that evidence.

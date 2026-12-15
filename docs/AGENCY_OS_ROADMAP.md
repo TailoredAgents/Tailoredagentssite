@@ -1,5 +1,7 @@
 # Tailored Agents internal operating system
 
+**December 15 employee Agent proposal.** Follow the [delivery sequence](EMPLOYEE_AGENT_PLAN.md#delivery-order) for the next assistant iteration. Start with a read-only managed session on fictional meeting data, then prove an entire delegated assignment before expanding access. The [acceptance matrix](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) tracks the required demonstrations. Earlier assistant milestones below describe the existing foundation.
+
 **November 29 qualification follow-up:** Broadened [Lead Intelligence](LEAD_INTELLIGENCE.md#broader-business-needs-qualification--november-29-follow-up) to indirect operational and hiring-task needs, with independent fit/buying-intent assessments and confidence-limited alert priority. Next: review a real pilot sample for useful opportunities and false positives before increasing sources. Existing allowance and manual outreach remain unchanged.
 
 **November 29 prospecting pilot:** [Lead Intelligence](LEAD_INTELLIGENCE.md) implements public Facebook group collection through memo23/Apify, AI qualification, reviewed comment drafts, Austin-only configurable SMS alerts and explicit create/link prospect actions. The owner approved a separate $50 monthly allowance and will choose groups later. Collection remains disabled until account/key/group setup; source and synthetic acceptance are separate from paid live acceptance. Automatic posting/DMs and reliable reply monitoring are not included.

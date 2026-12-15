@@ -64,7 +64,9 @@ The Blueprint provisions the persistent database. Production dashboard access us
 
 The assistant has Chat, My work, Files, Activity and Settings, with durable assignments, private documents, published company knowledge, opt-in routines, reviewed communications and employee notifications. Sol uses adaptive reasoning with bounded Astra escalation. Austin explicitly selected uncapped company AI spending; permissions, explicit routine/legacy assignment limits and provider charges remain in force. See [model policy](docs/ASSISTANT_MODEL_POLICY.md).
 
-The website release and Austin's employee SMS receipt/link are verified. Enhanced Mail and independent background access require the separate Mail release; native push and broader device/team acceptance remain open. Connect Operations separately from Mail. [Release evidence and remaining activation](docs/OPERATIONS_ASSISTANT_RELEASE.md) is the current checklist.
+The [Assistant release record](docs/OPERATIONS_ASSISTANT_RELEASE.md) covers the website and Austin's employee SMS check. The [separate Mail release](docs/SMART_INBOX.md) included migrations through 0040. Confirm employee compose and background access separately. Native push and broader device and team acceptance remain open.
+
+The [Employee Agent plan](docs/EMPLOYEE_AGENT_PLAN.md) proposes a phased move to managed Codex, with a first assignment, engineering decisions and acceptance tests. The current Assistant remains in use.
 
 ### Tailored Mail
 
