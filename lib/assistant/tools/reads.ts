@@ -34,8 +34,6 @@ import {getCalendarEntry} from '@/lib/booking/staff';
 import {getCardsDashboard,cardAccess} from '@/lib/smart-cards/data';
 import {getManagedProfile,getManagedCard,getCardAiSettings} from '@/lib/smart-cards/settings';
 import {slugSchema,codeSchema} from '@/lib/smart-cards/validation';
-import {getFactoryWorkspace,getFactoryProject} from '@/lib/factory/data';
-import {getFactoryProjectBuilds} from '@/lib/factory/build-data';
 import {getSeoDashboard,getSeoChange} from '@/lib/seo/service';
 import {getReportingOverview,getReportTable,reportTables} from '@/lib/reporting/data';
 import {parseReportSelection} from '@/lib/reporting/dates';
@@ -134,9 +132,6 @@ read('list_cards','Read profiles, permanent card links, engagement and recent in
 read('get_card_profile','Read one published or unpublished Smart Card profile and its current revision.',{slug:slugSchema},(p,v)=>getManagedProfile(p.context,v.slug));
 read('get_card','Read one permanent NFC/QR link and its current destination and active state.',{code:codeSchema},(p,v)=>getManagedCard(p.context,v.code));
 read('get_card_assistant_settings','Read the public card assistant enabled state and existing monthly allowance.',{},p=>getCardAiSettings(p.context),'Does not expose provider credentials or change the allowance.');
-read('list_factory_projects','Read Website Builder planning and job status.',{},p=>getFactoryWorkspace(p.context),'Bounded dashboard project list, not an exhaustive export.');
-read('get_factory_project','Read a Website Builder plan, messages and jobs.',byId,(p,v)=>getFactoryProject(p.context,v.id),'Most recent 30 jobs. This does not approve or start a build.');
-read('get_build_status','Read generated versions, QA findings, uploads and available preview links.',byId,(p,v)=>getFactoryProjectBuilds(p.context,v.id),'Most recent 100 versions. Failed QA is not a completed website.');
 read('get_seo_status','Read sanitized SEO health and recent runs and proposed changes.',{},async p=>{const r=await getSeoDashboard(p.context);return {health:r.health,spentMicros:r.spent,canManage:r.canManage,runs:r.runs.map(x=>({id:x.id,kind:x.kind,status:x.status,createdAt:x.created_at,finishedAt:x.finished_at})),changes:r.changes.map(x=>({id:x.id,status:x.status})),metrics:r.metrics};},'12 recent runs and 30 changes; provider credentials and raw worker state excluded.');
 read('get_seo_change','Read a proposed SEO metadata change.',byId,async(p,v)=>{const r=await getSeoChange(p.context,v.id);return {id:r.id,status:r.status,path:r.path,baseline:r.baseline,title:r.title,description:r.description,rationale:r.rationale,evidence:r.evidence,version:r.version};});
 const report={range:z.enum(['7d','30d','90d','custom']).default('30d'),start:z.iso.date().optional(),end:z.iso.date().optional()};

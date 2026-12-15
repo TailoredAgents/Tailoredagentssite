@@ -1,5 +1,4 @@
-# Opt-in deployment: not included in the main Blueprint, so normal web deploys
-# cannot silently create a new paid service. One scheduled builder serves all sites.
+# Legacy storage cleanup only. Keep the existing service name for deployed jobs.
 services:
   - type: cron
     name: tailored-agents-website-builder
@@ -9,20 +8,14 @@ services:
     region: ohio
     dockerfilePath: ./deploy/factory-builder.Dockerfile
     dockerContext: .
-    # Chromium QA benefits from memory headroom; billed only while this job runs.
+    # Retained for privacy cleanup on the existing schedule.
     plan: 1c-2g
     schedule: "*/5 * * * *"
     envVars:
       - key: DATABASE_URL
         sync: false
-      - key: FACTORY_OPENAI_API_KEY
-        sync: false
-      # Reuse the existing builder; point at the separate Render preview/storage service.
+      # Use the existing private storage service.
       - key: FACTORY_STORAGE_URL
         sync: false
       - key: FACTORY_STORAGE_SECRET
-        sync: false
-      - key: FACTORY_PREVIEW_ORIGIN
-        sync: false
-      - key: FACTORY_PREVIEW_SECRET
         sync: false

@@ -12,7 +12,7 @@ Deliver recommendations **1–5** under this goal. Employee **SMS alerts ship fi
 
 The assistant supports selling and servicing AI agents, document automation and websites. Austin remains responsible for designing, programming and deploying custom client AI systems and workflows. The assistant may organize requirements, prepare documents and coordinate the work; it does not build those client systems.
 
-The current company spending mode is uncapped by Austin's explicit selection in Settings → Models & usage; API usage is still billed. Migration 0062 preserves existing limits by default and does not opt companies in. Explicit legacy assignment and routine limits still apply. See [model and spending policy](ASSISTANT_MODEL_POLICY.md). Website Builder, SEO, meetings and carrier charges remain separate.
+The current company spending mode is uncapped by Austin's explicit selection in Settings → Models & usage; API usage is still billed. Migration 0062 preserves existing limits by default and does not opt companies in. Explicit legacy assignment and routine limits still apply. See [model and spending policy](ASSISTANT_MODEL_POLICY.md). SEO, meetings and carrier charges remain separate. Website Builder is retired. The Assistant can still prepare manual mockup requests for review.
 
 ## What employees should experience
 

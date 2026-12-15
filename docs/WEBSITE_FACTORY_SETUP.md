@@ -1,4 +1,15 @@
-# Website Factory: research, planning and website builds
+# Saved website previews
+
+## Retirement — December 15, 2026
+
+Website Builder has been retired from the dashboard and Assistant. Its creation, planning, upload, approval, editing and generation controls are removed. Old project bookmarks redirect to their prospect when available. The other builder bookmarks return to Sales. A requested website can still be tracked under **Optional website request** on a sales opportunity.
+
+- Open a prospect and expand **Saved website previews** to view completed versions or download available source ZIPs. Editors can turn off sharing or renew it for 90 days. Existing link expiry, revocation and access checks still apply.
+- Keep the existing preview host, resolver, private storage and credentials. Meeting recordings use the same storage infrastructure. No migration, record deletion or preview reissue is needed.
+- The shared scheduler ignores the former planning URL. The authenticated planning endpoint returns an idle retirement receipt for older callers. The separate scheduled worker keeps its existing command for compatibility and only handles expired leases, abandoned uploads and privacy cleanup. It does not claim new builds, call AI services or publish sites. Queued work stays stored.
+- Verify the separate worker deployment independently of the web deployment. The cleanup job requires database and storage access only. Do not delete its storage or turn off cleanup when removing old planning configuration.
+
+The dated instructions below describe previous releases. Their setup, generation and activation steps are historical.
 
 ## On-demand planning release — November 10
 

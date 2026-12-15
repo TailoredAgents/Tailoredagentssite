@@ -6,7 +6,7 @@ The [employee-assistant plan](OPERATIONS_ASSISTANT_PLAN.md) covers reliable assi
 
 ## Current operating policy — November 10, later model release
 
-The current company spending mode is uncapped by Austin's explicit selection in Settings → Models & usage; API usage is still billed. Migration 0062 preserves existing limits by default and does not opt companies in. Explicit legacy assignment and routine limits still apply. See [model and spending policy](ASSISTANT_MODEL_POLICY.md). Website Builder, SEO, meetings and carrier charges remain separate.
+The current company spending mode is uncapped by Austin's explicit selection in Settings → Models & usage; API usage is still billed. Migration 0062 preserves existing limits by default and does not opt companies in. Explicit legacy assignment and routine limits still apply. See [model and spending policy](ASSISTANT_MODEL_POLICY.md). SEO, meetings and carrier charges remain separate. Website Builder is retired. The Assistant can still prepare manual mockup requests for review.
 
 Chat uses Sol with adaptive reasoning and bounded Astra escalation. New messages do not ask for a per-task dollar ceiling. Settings holds Models & usage, legacy assignment limits and employee preferences. Assignments remain bounded to 36 tool steps; older 12-step/$1 composer descriptions below describe earlier increments. Austin's real SMS receipt/link passed, and alerts were restored off afterward. Mail/background, native push and wider team acceptance remain open in the [release record](OPERATIONS_ASSISTANT_RELEASE.md).
 

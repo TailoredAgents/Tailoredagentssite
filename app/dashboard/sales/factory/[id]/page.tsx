@@ -1,18 +1,18 @@
-import type { Metadata } from "next";
-import Link from "next/link";
-import { notFound } from "next/navigation";
-import { ArrowLeft, ArrowUpRight } from "lucide-react";
-import { FactoryProject } from "@/components/factory/project";
+import { redirect } from "next/navigation";
 import { requireDashboardContext } from "@/lib/dashboard/data";
-import { getFactoryProjectBuilds } from "@/lib/factory/build-data";
-import { getFactoryProject } from "@/lib/factory/data";
+import { getDatabasePool } from "@/lib/dashboard/db";
+import { z } from "zod";
 
-export const metadata: Metadata = { title: "Website project" };
-
-export default async function FactoryProjectPage({ params }: { params: Promise<{ id: string }> }) {
+// Old project bookmarks point to the prospect. New and settings bookmarks return to Sales.
+export default async function LegacyProject({ params }: { params: Promise<{ id: string }> }) {
   const context = await requireDashboardContext();
   const { id } = await params;
-  const [data, builds] = await Promise.all([getFactoryProject(context, id), getFactoryProjectBuilds(context, id)]);
-  if (!data || !builds) notFound();
-  return <><header className="dashboard-topbar"><div><span>Tailored Agents / Website Builder</span><strong>Website project</strong></div><Link className="factory-back" style={{ marginBottom: 0 }} href={`/dashboard/leads/${data.project.leadId}`}>Open prospect<ArrowUpRight size={14} /></Link></header><div className="factory-body"><Link className="factory-back" href="/dashboard/sales/factory"><ArrowLeft size={14} />Website Builder</Link><FactoryProject data={data} actorId={context.user.id} builds={builds} /></div></>;
+  if (!z.uuid().safeParse(id).success) redirect("/dashboard/sales");
+  const result = await getDatabasePool().query<{ lead_id: string }>(
+    `SELECT p.lead_id FROM factory_projects p JOIN leads l ON l.id=p.lead_id AND l.workspace_id=p.workspace_id
+     WHERE p.workspace_id=$1 AND p.id=$2 AND l.anonymized_at IS NULL`,
+    [context.workspace.id, id],
+  );
+  const lead = result.rows[0]?.lead_id;
+  redirect(lead ? `/dashboard/leads/${lead}` : "/dashboard/sales");
 }

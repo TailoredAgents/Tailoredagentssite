@@ -38,7 +38,6 @@
     "test:seo:browser": "playwright test --config playwright.seo.config.ts",
     "test:meta:browser": "playwright test --config playwright.meta.config.ts",
     "test:factory:browser": "playwright test --config playwright.factory.config.ts",
-    "factory:worker": "node --conditions=react-server --import tsx scripts/run-factory-worker.ts",
     "seo:pilot": "node --conditions=react-server --import tsx scripts/run-seo-pilot.ts",
     "factory:build-worker": "node --conditions=react-server --import tsx scripts/run-factory-build-worker.ts"
   },

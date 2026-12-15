@@ -24,7 +24,6 @@ import {
   Settings,
   Sparkles,
   UsersRound,
-  PanelsTopLeft,
   ContactRound,
 } from "lucide-react";
 import { dashboardAuthClient } from "@/lib/dashboard/auth-client";
@@ -56,7 +55,6 @@ const navigationGroups = [
       { label: "Opportunity Scraper", href: "/dashboard/intelligence", icon: Sparkles },
       { label: "Omi", href: "/dashboard/meetings", icon: NotebookPen },
       { label: "Sales", href: "/dashboard/sales", icon: Columns3 },
-      { label: "Website Builder", href: "/dashboard/sales/factory", icon: PanelsTopLeft },
       { label: "Partners", href: "/dashboard/partners", icon: UsersRound },
     ],
   },
@@ -141,10 +139,9 @@ export function DashboardNavigation({ context }: { context: DashboardContext }) 
   function isCurrent(href: string) {
     if (href === "/dashboard/meetings" && pathname === "/dashboard/capture") return true;
     if (href === "/dashboard/sales/today" && pathname.startsWith("/dashboard/tasks/")) return true;
-    if (href === "/dashboard/sales/factory" && pathname.startsWith("/dashboard/sales/mockups")) return true;
     if (href === "/dashboard/sales") {
       return pathname === href || (
-        pathname.startsWith(`${href}/`) && !["today", "mockups", "imports", "factory"].includes(pathname.split("/")[3] ?? "")
+        pathname.startsWith(`${href}/`) && !["today", "imports"].includes(pathname.split("/")[3] ?? "")
       );
     }
     return href === "/dashboard" ? pathname === href : pathname.startsWith(href);

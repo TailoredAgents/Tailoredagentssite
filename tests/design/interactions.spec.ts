@@ -11,6 +11,19 @@ async function accessible(page: Page, selector: string) {
   const result = await new AxeBuilder({ page }).include(selector).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(result.violations.map(v=>({id:v.id,nodes:v.nodes.map(n=>n.failureSummary)}))).toEqual([]);
 }
+test("sales keeps requested mockups without promoting website creation", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/dashboard/sales/00000000-0000-4000-8000-000000000531");
+  await expect(page.locator("#sales-preview")).not.toHaveAttribute("open", "");
+  await expect(page.locator('a[href="#sales-preview"]')).toHaveCount(0);
+  await expect(page.locator('a[href*="/sales/factory"]')).toHaveCount(0);
+  await page.getByText("Optional website request", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Request manual mockup" })).toBeVisible();
+  await page.goto("/dashboard/sales/00000000-0000-4000-8000-000000000530");
+  await page.locator("#sales-preview summary").click();
+  await expect(page.getByRole("link", { name: "Open website preview" })).toBeVisible();
+});
+
 test("page finder opens from the keyboard, navigates and closes with Escape", async ({ page }, info) => {
   await signIn(page); await page.keyboard.press("Control+k");
   const finder = page.getByRole("dialog", { name: "Find a page", exact: true }); await expect(finder).toBeVisible();

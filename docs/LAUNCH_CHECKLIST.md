@@ -10,7 +10,7 @@ Use this checklist for the public website and private dashboard. The mail applic
 - Meetings: implemented with the approved separate $10/month allowance; physical Omi/device and actual transcription acceptance remain in [the meeting runbook](MEETING_INTELLIGENCE.md).
 - SEO: the November 1 handoff records pilot/weekly Sol activation and a reviewed metadata publication. Verify subsequent scheduled work and the 28-day outcome; do not repeat initial key/model setup.
 - Meta and shared Sales: use [Jeffrey's latest handoff](../new%20jeffrey.md) for recorded connection/delivery and remaining app-review/team checks. Do not infer fresh external status from an old checklist.
-- Website Builder is on demand; neither incoming prospects nor documentation updates authorize research/build charges.
+- Website Builder is retired. Keep legacy preview hosting, private storage and cleanup available. [Operating details](WEBSITE_FACTORY_SETUP.md).
 
 ## Product and documentation
 

@@ -205,7 +205,9 @@ describe.skipIf(!url)('Operations OAuth and execution integration',()=>{
   const discovery=await metadata();expect((await discovery.json()).resource).toBe(resource);
   expect((await POST(new Request(resource,{method:'POST',headers:{'content-type':'application/json'},body:'{}'}))).status).toBe(401);
   const init=await rpc(c.tokens.access_token,'initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'test',version:'1'}});expect(init.status).toBe(200);
-  const list=await rpc(c.tokens.access_token,'tools/list');const listed=await list.json();expect(listed.result.tools.length).toBeGreaterThan(30);expect(listed.result.tools.find((t:{name:string})=>t.name==='prepare_save_goal').inputSchema.properties.change).toBeDefined();
+  const list=await rpc(c.tokens.access_token,'tools/list');const listed=await list.json();expect(listed.result.tools.length).toBeGreaterThan(30);
+  for(const removed of ['list_factory_projects','get_factory_project','get_build_status']) expect(listed.result.tools).not.toContainEqual(expect.objectContaining({name:removed}));
+  expect(listed.result.tools.find((t:{name:string})=>t.name==='prepare_save_goal').inputSchema.properties.change).toBeDefined();
   const sms=listed.result.tools.find((t:{name:string})=>t.name==='prepare_send_sms');expect(sms.inputSchema.properties.change.properties.to).toBeDefined();expect(sms.annotations.openWorldHint).toBe(true);
   const who=await rpc(c.tokens.access_token,'tools/call',{name:'whoami',arguments:{}});const result=await who.json();expect(result.result.structuredContent.data.user.id).toBe(owner.user.id);expect(result.result.isError).not.toBe(true);
   const rejected=await POST(new Request(resource,{method:'POST',headers:{origin:'https://evil.example',authorization:'Bearer '+c.tokens.access_token,'content-type':'application/json'},body:'{}'}));expect(rejected.status).toBe(403);

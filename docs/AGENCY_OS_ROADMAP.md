@@ -35,7 +35,7 @@ Read [current project status](PROJECT_STATUS.md) first. Current priority is comp
 
 **Public positioning, November 10:** Homepage, navigation, automation, pricing, work, about, contact and social previews now lead with custom AI and business operations. Existing website/SEO offers remain. `/partners` invites referral, delivery and revenue-share conversations; terms stay private. [Implementation, content boundaries and verification](PUBLIC_SITE_POSITIONING.md). This public-site change does not implement the AI discovery workflow below.
 
-**Website intake change:** Website Builder now starts only when a teammate requests **Create website mockup**. Facebook, website and manual lead intake are independent of the builder. Migration **0048** disables and retires the automatic-research flag. Manual research, preapproval chat, exact-version approval, budget limits and existing previews remain. Previously queued/running work is preserved and may finish. [Deployment and operating details](WEBSITE_FACTORY_SETUP.md#on-demand-planning-release--november-10).
+**December 15, 2026** — Website Builder is retired. Keep discovery focused on AI agents, automation and connected software. Use a manual brief in Sales only when a prospect asks for a website. [Saved previews and cleanup](WEBSITE_FACTORY_SETUP.md).
 
 **Next phase — AI discovery and solution planning (agent workflow planned):**
 
@@ -109,9 +109,9 @@ The project owner handles Twilio accounts, business-number decisions, registrati
 
 ## Business workflow and boundaries
 
-The current workflow is prospect/referral -> discovery -> reviewed solution proposal -> explicit client/project conversion -> implementation -> acceptance -> agreed managed support. Websites and SEO are optional paths. Website Builder starts on staff request, not automatically for every incoming lead.
+The current workflow is prospect/referral -> discovery -> reviewed solution proposal -> explicit client/project conversion -> implementation -> acceptance -> agreed managed support. Websites and SEO are optional paths. Sales tracks website mockups manually when requested.
 
-The existing Next.js/Render application and PostgreSQL remain the internal system of record. Tailored Mail remains a separately deployed mailbox and password authority. Website Builder provides integrated on-demand planning/builds with separate Render build/preview infrastructure and portable exports. Calling Lists was removed from navigation; legacy imports do not define the current sales workflow. Wholesale supplies architecture and interaction references; none of its real-estate workflows, databases, credentials or client records are imported.
+The existing Next.js/Render application and PostgreSQL remain the internal system of record. Tailored Mail remains a separately deployed mailbox and password authority. Existing website previews and exports remain available on prospect records. Calling Lists was removed from navigation; legacy imports do not define the current sales workflow. Wholesale supplies architecture and interaction references; none of its real-estate workflows, databases, credentials or client records are imported.
 
 Public prices remain in `lib/services.ts` and `lib/packages.ts`. The introductory $800 website acquisition offer belongs to an individual opportunity's `promotion` offer type and entered value. It changes neither published packages nor future renewal prices. A won opportunity is a sales amount, not proof of payment or recurring revenue.
 
