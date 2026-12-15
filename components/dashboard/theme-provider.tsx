@@ -25,12 +25,12 @@ function useDashboardTheme() {
 export function DashboardThemeSelect() {
   const { theme, setTheme } = useDashboardTheme();
   const id = useId();
-  return <div className="workspace-theme-select"><label htmlFor={id}><Sun size={15} aria-hidden="true" />Appearance</label><select id={id} value={theme} onChange={event => setTheme(dashboardTheme(event.target.value))}><option value="light">Light · Slate & blue</option><option value="dark">Dark · Midnight blue</option><option value="system">System</option></select></div>;
+  return <div className="workspace-theme-select"><label htmlFor={id}><Sun size={15} aria-hidden="true" />Appearance</label><select id={id} value={theme} onChange={event => setTheme(dashboardTheme(event.target.value))}><option value="light">Light · Slate & blue</option><option value="dark">Dark · Charcoal</option><option value="system">System</option></select></div>;
 }
 
 const options = [
   { value: "light", title: "Light", description: "A soft slate canvas, white panels, and blue accents.", Icon: Sun },
-  { value: "dark", title: "Dark", description: "Midnight navy with lighter surfaces and blue accents.", Icon: Moon },
+  { value: "dark", title: "Dark", description: "Charcoal panels, a near-black sidebar, and blue accents.", Icon: Moon },
   { value: "system", title: "System", description: "Follow this device’s light or dark appearance.", Icon: Monitor },
 ] as const;
 

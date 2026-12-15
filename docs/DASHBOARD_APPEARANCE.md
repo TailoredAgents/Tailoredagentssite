@@ -1,6 +1,6 @@
 # Dashboard appearance
 
-October 22, 2026. This release applies the owner's selected **Slate & blue** direction to the private CRM and adds **Midnight blue** with a saved **Light / Dark / System** preference. It follows the earlier [22-page layout and organization pass](DASHBOARD_DESIGN_AUDIT.md).
+December 15, 2026. **Charcoal** replaces Midnight blue in the private dashboard. Saved Dark preferences and System on dark devices pick it up automatically. Light retains the Slate & blue palette. The [original layout review](DASHBOARD_DESIGN_AUDIT.md) and October appearance checks below document earlier releases.
 
 ## Using it
 
@@ -10,23 +10,31 @@ The preference is saved in this browser for one year and applied during server r
 
 ## Palette and scope
 
-| Role | Light · Slate & blue | Dark · Midnight blue |
+| Role | Light · Slate & blue | Dark · Charcoal |
 | --- | --- | --- |
-| Main canvas | `#E2E8F0` | `#111827` |
-| Panels, cards, dialogs | `#EDF2F7` | `#1B2638` |
-| Secondary surfaces | `#DCE5EF` | `#243247` |
-| Form fields | `#F5F7FA` | `#243247` |
-| Main text | `#172334` | `#E4EBF5` |
-| Supporting text | `#4E6078` | `#A8B6CB` |
-| Primary action/link | `#2D5BD1` | `#7FA6FF` |
-| Selected surface | `#D6E3FA` | `#243957` |
-| Sidebar | `#142031` | `#0E1624` |
+| Main canvas | `#E9EEF5` | `#141414` |
+| Panels, cards, dialogs | `#FFFFFF` | `#1D1D1D` |
+| Secondary surfaces | `#F0F4FA` | `#272727` |
+| Form fields | `#F8FAFD` | `#242424` |
+| Main text | `#13213A` | `#EDEDED` |
+| Supporting text | `#53657E` | `#BDBDBD` |
+| Primary action/link | `#315FD7` | `#A9BEFF` |
+| Selected surface | `#E6EDFC` | `#303030` |
+| Sidebar | `#101D31` | `#101010` |
 
 The custom palette follows the neutral/brand-role approach described by [Radix](https://www.radix-ui.com/colors/docs/palette-composition/composing-a-palette) and [Atlassian](https://atlassian.design/foundations/color/). The specific shades are Tailored Agents design choices. Success, warning, error and mockup states each have paired foreground/surface colors in both themes; status meaning still has a text label. Chart lines and legends share the same theme-aware series colors.
 
 Shared semantic tokens in `app/dashboard/theme.css` now supply the operations, sales, analytics, Inbox, email, SMS and phone styles. Existing layouts and business actions are retained. Creation drawers, the page finder, expanded Settings controls, composers, notes and protected voicemail playback use the same palette. The public marketing presentation and separately deployed Mail application retain their own appearance.
 
-## Review
+## Charcoal review — December 15, 2026
+
+The calendar uses theme-aware appointment colors in month view. Dates from adjacent months now use the supporting text color in both themes to stay legible. Day and week retain their solid event colors.
+
+Local browser checks used synthetic records. They covered saved preferences, live System changes and 24 dashboard views at desktop and phone sizes in each palette, including Outreach and the calendar. The Assistant was checked separately in dark mode on a local development server. These checks do not establish signed-in production acceptance.
+
+## Original gallery and October 22, 2026 review
+
+The archived screenshots show the former Midnight blue theme.
 
 Open the [desktop/phone appearance gallery](previews/themes/index.html). Every one of the 22 page/view templates has a capture in each theme on desktop and phone. The gallery also links populated synthetic provider states. The previous white-background audit images remain preserved under `previews/design/`.
 

@@ -1,5 +1,15 @@
 /* The calendar is a workspace, not a centered report. */
 .dashboard-content.team-calendar-content {
+  --tc-blue: light-dark(#2459bd, var(--workspace-blue));
+  --tc-blue-bg: light-dark(#e5edff, var(--workspace-blue-soft));
+  --tc-purple: light-dark(#6941a5, var(--workspace-purple));
+  --tc-purple-bg: light-dark(#f0e8fc, var(--workspace-purple-soft));
+  --tc-green: light-dark(#146653, var(--workspace-success));
+  --tc-green-bg: light-dark(#def3ea, var(--workspace-success-soft));
+  --tc-amber: light-dark(#895215, var(--workspace-warning));
+  --tc-amber-bg: light-dark(#fff0d8, var(--workspace-warning-soft));
+  --tc-gray: light-dark(#52637d, var(--workspace-ink));
+  --tc-gray-bg: light-dark(#e8edf5, var(--workspace-blue-soft));
   width: 100%;
   max-width: none;
   padding: 24px 28px !important;
@@ -441,8 +451,8 @@
   --fc-classic-border: var(--workspace-line);
   --fc-classic-neutral: var(--workspace-soft);
   --fc-classic-neutral-foreground: var(--workspace-ink);
-  --fc-classic-today: #2e63d50b;
-  --fc-classic-highlight: #2e63d520;
+  --fc-classic-today: light-dark(#2e63d50b, var(--workspace-soft));
+  --fc-classic-highlight: light-dark(#2e63d520, var(--workspace-blue-soft));
   --fc-classic-now: #d73549;
 }
 .tc-calendar-surface .fc {
@@ -519,7 +529,7 @@
   font-weight: 650;
 }
 .tc-other-month .tc-month-date {
-  opacity: 0.55;
+  color: var(--workspace-muted);
 }
 .tc-month-row {
   flex: none !important;
@@ -633,7 +643,7 @@
   background: var(--workspace-soft);
 }
 .tc-error {
-  color: #a52a40;
+  color: light-dark(#a52a40, var(--workspace-danger));
 }
 .tc-dialog {
   margin: auto;
@@ -645,11 +655,11 @@
   color: var(--workspace-ink, #172b47);
   width: min(600px, calc(100vw - 32px));
   max-height: 90dvh;
-  box-shadow: 0 25px 100px #10223c55;
+  box-shadow: 0 25px 100px light-dark(#10223c55, #0006);
   overflow: auto;
 }
 .tc-dialog::backdrop {
-  background: #10223c66;
+  background: light-dark(#10223c66, var(--workspace-backdrop));
   backdrop-filter: blur(2px);
 }
 .tc-dialog > header {
@@ -749,7 +759,7 @@
 .tc-remove > button {
   border: 0;
   background: none;
-  color: #a82b42;
+  color: light-dark(#a82b42, var(--workspace-danger));
   font-size: 12px;
   padding: 8px 0;
 }

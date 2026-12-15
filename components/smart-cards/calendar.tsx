@@ -47,14 +47,19 @@ const plugins = [
   listPlugin,
   interactionPlugin,
 ];
-const colors: Record<string, { ink: string; bg: string }> = {
-  austin: { ink: "#2459bd", bg: "#e5edff" },
-  jeffrey: { ink: "#6941a5", bg: "#f0e8fc" },
-  devon: { ink: "#146653", bg: "#def3ea" },
-  conner: { ink: "#895215", bg: "#fff0d8" },
-};
+// Day and week use solid blocks with white labels. Month and agenda use themed pairs.
+const colors = new Map([
+  ["austin", { tone: "blue", solid: "#2459bd" }],
+  ["jeffrey", { tone: "purple", solid: "#6941a5" }],
+  ["devon", { tone: "green", solid: "#146653" }],
+  ["conner", { tone: "amber", solid: "#895215" }],
+]);
+function eventPalette(profile: string | null) {
+  const { tone, solid } = colors.get(profile ?? "") ?? { tone: "gray", solid: "#52637d" };
+  return { ink: `var(--tc-${tone})`, bg: `var(--tc-${tone}-bg)`, solid };
+}
 function color(profile: string | null) {
-  const c = colors[profile ?? ""] ?? { ink: "#52637d", bg: "#e8edf5" };
+  const c = eventPalette(profile);
   return { "--event-color": c.ink, "--event-bg": c.bg } as CSSProperties;
 }
 function dateLabel(day: string, options: Intl.DateTimeFormatOptions) {
@@ -679,14 +684,8 @@ export function BookingCalendar({
                   : e.start,
                 end: e.allDay ? easternInputValue(e.end).slice(0, 10) : e.end,
                 allDay: e.allDay,
-                color:
-                  view === "month"
-                    ? (colors[e.profile ?? ""]?.bg ?? "#e8edf5")
-                    : (colors[e.profile ?? ""]?.ink ?? "#52637d"),
-                contrastColor:
-                  view === "month"
-                    ? (colors[e.profile ?? ""]?.ink ?? "#52637d")
-                    : "#fff",
+                color: view === "month" ? eventPalette(e.profile).bg : eventPalette(e.profile).solid,
+                contrastColor: view === "month" ? eventPalette(e.profile).ink : "#fff",
                 extendedProps: { entry: e },
               }))}
               eventClass={(info) =>

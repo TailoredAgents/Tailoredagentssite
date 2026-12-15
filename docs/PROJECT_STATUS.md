@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+December 15, 2026 — [Dashboard appearance](DASHBOARD_APPEARANCE.md) uses Charcoal for Dark and for System on dark devices. Existing preferences still apply. The public site and standalone Mail app have separate styles.
+
 December 15, 2026 — [Inbox](UNIFIED_INBOX.md) and [Outreach](OUTREACH_WORKSPACE_PLAN.md) now share conversation controls and compact call and text history. Outreach adds contact filters, internal notes and post-call wrap-up with appointment booking. Local browser checks used test data and simulated calls. Signed-in production acceptance and real provider checks remain separate.
 
 Under **Sales & prospects**, **Opportunity Scraper** opens the public-group opportunity queue and **Omi** opens recording intake and Quick capture.
