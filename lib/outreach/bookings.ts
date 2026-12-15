@@ -8,6 +8,7 @@ import {authorizeSales} from "@/lib/sales/data";
 import {salesTransaction} from "@/lib/sales/service";
 import {CARD_WORKSPACE} from "@/lib/smart-cards/types";
 import {CardError} from "@/lib/smart-cards/http";
+import {outcomes} from "./outcomes";
 import {normalizePhone} from "@/lib/sales/import";
 
 const profileSchema=z.enum(["austin","jeffrey"]);
@@ -15,6 +16,7 @@ const inputSchema=z.object({
   member:z.uuid(),request:z.uuid(),slot:z.uuid(),profile:profileSchema,kind:z.enum(["visit","call"]),
   person:z.string().trim().max(300),phone:z.string().trim().max(50),address:z.string().trim().max(200),
   note:z.string().trim().max(2000),
+  wrap:z.object({outcome:z.enum(outcomes),note:z.string().trim().max(4000),phone:z.string().max(50),revision:z.string()}).optional(),
 });
 
 export async function outreachTimes(c:DashboardContext,profile:string,day:string){
@@ -38,8 +40,17 @@ export async function bookOutreach(c:DashboardContext,raw:unknown){
       if(previous.outreach_request_hash!==hash || previous.status!=="booked")throw new CardError("The previous booking changed. Refresh before booking again.",409);
       return previous.id as string;
     }
-    const row=(await db.query("SELECT details FROM outreach_members WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[ws,v.member])).rows[0];
+    const row=(await db.query("SELECT details,xmin::text AS revision FROM outreach_members WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[ws,v.member])).rows[0];
     if(!row)throw new CardError("This outreach entry is unavailable.",404);
+    if(v.wrap){
+      const {outcome,note,phone:called,revision}=v.wrap;
+      if(revision!==row.revision)throw new CardError("This contact changed. Refresh and review before booking.",409);
+      if(!["Reached staff","Reached owner"].includes(outcome) ||
+         (called && ![row.details.phone,row.details.ownerPhone,row.details.alternatePhone].includes(called)))
+        throw new CardError("Check the call outcome and selected number.");
+      await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone) VALUES($1,$2,$3,$4,$5,$6)",
+        [v.member,c.user.id,"wrap:booking:"+v.request,outcome,note || null,called || null]);
+    }
     const existing=await db.query("SELECT id FROM booking_slots WHERE workspace_id=$1 AND outreach_member_id=$2 AND status='booked' AND ends_at>now()",[ws,v.member]);
     if(existing.rowCount)throw new CardError("This contact already has an upcoming appointment. Refresh to see it.",409);
     const slot=await requireOpenSlot(db,v.slot,v.profile);

@@ -301,6 +301,8 @@ describe.skipIf(!databaseUrl)(
       const denied=await outreachWorkspace(context(unapprovedId,workspace,"member"),list,1,"");
       expect(denied.channels?.messages).toEqual([]);
       expect(denied.members.some(m=>m.reply)).toBe(false);
+      expect((await outreachWorkspace(member,list,1,"",false,"","replies")).total).toBe(1);
+      expect((await outreachWorkspace(context(unapprovedId,workspace,"member"),list,1,"",false,"","replies")).total).toBe(0);
       const outbound=compose({outreachId:result.selected!.id,conversationId:result.channels!.messages[0].thread});
       const receipt=await sendSmsMessage(member,outbound);
       expect(receipt.sendState).toBe("accepted");

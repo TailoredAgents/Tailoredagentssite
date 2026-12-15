@@ -1,70 +1,517 @@
 "use client";
 
-import type {ReactNode} from "react";
-import {History, MessageSquare, MessagesSquare, NotebookPen, Phone, RefreshCw} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
-import {useRouter} from "next/navigation";
-import {useRef,useState} from "react";
-import {SmsComposer} from "@/components/sms/composer";
-import {VoiceCallComposer} from "@/components/voice/call-composer";
-import {VoiceCallCard} from "@/components/voice/call-card";
-import {displayPhone} from "@/lib/conversations/phone-options";
-import {formatEasternTime} from "@/lib/time";
-import {saveOutreachOutcome} from "@/lib/outreach/actions";
-import {outcomes} from "@/lib/outreach/outcomes";
-import type {Workspace} from "@/lib/outreach/workspace";
+import { useRouter } from "next/navigation";
+import { CalendarClock, PanelRightOpen, PanelRightClose } from "lucide-react";
+import { ConversationDock } from "@/components/conversations/conversation-dock";
+import { CallEvent, TextEvent, usePinnedTimeline } from "@/components/conversations/thread-events";
+import { SmsComposer } from "@/components/sms/composer";
+import { VoiceCallComposer } from "@/components/voice/call-composer";
+import { useBrowserPhone } from "@/components/voice/phone-provider";
+import { displayPhone } from "@/lib/conversations/phone-options";
+import { formatEasternTime, businessDateKey } from "@/lib/time";
+import { saveOutreachOutcome, addOutreachNote } from "@/lib/outreach/actions";
+import { outcomes } from "@/lib/outreach/outcomes";
+import type { Workspace } from "@/lib/outreach/workspace";
+import { Booking, type WrapUp } from "./booking";
 
-export function FollowUp({member,channels,editable,onNext,children}:{children:ReactNode;member:NonNullable<Workspace["selected"]>;channels:NonNullable<Workspace["channels"]>;editable:boolean;onNext:()=>void}) {
-  const router=useRouter();
-  const d=member.details;
-  const phones=[...new Set([d.phone,d.ownerPhone,d.alternatePhone].filter((v):v is string=>!!v))];
-  const [choice,choose]=useState(phones.find(n=>!member.wrong.includes(n)) || "");
-  const phone=phones.includes(choice)?choice:phones[0] || "";
-  const [tab,setTab]=useState<"Call"|"Text"|"History">("History");
-  const [busy,setBusy]=useState(false),[feedback,setFeedback]=useState("");
-  const [result,setResult]=useState("");
-  const key=useRef("");
-  const revision=useRef(member.revision);
-  const wrong=member.wrong.includes(phone);
-  const blocked=(channel:string)=>wrong || channels.blocks.some(b=>b.phone===phone && b.channel===channel);
-  const thread=channels.messages.find(m=>m.phone===phone)?.thread;
-  const timeline=[
-    ...channels.messages.map(m=>({key:m.id,kind:m.direction,at:m.at,content:<><strong>{m.direction==="inbound"?"Incoming text":"Outgoing text"}</strong><p>{displayPhone(m.phone)} · {m.status}</p><p className="out-note">{m.text}</p><Link href={"/dashboard/inbox?channel=sms&number="+channels.number!.id+"&thread="+m.thread}>Open text thread</Link></>})),
-    ...channels.calls.map(call=>({key:call.id,kind:"call",at:call.createdAt,content:<><VoiceCallCard call={call} readOnly={!editable}/><Link href={"/dashboard/inbox?conversation="+call.conversationId}>Open conversation</Link></>})),
-    ...channels.notes.map((n,i)=>({key:"outcome-"+i,kind:"outcome",at:n.at,content:<><strong>{n.outcome}</strong><p>{n.actor} · {displayPhone(n.phone || "")}</p></>}))
-  ].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
-  return <><section id="outreach-conversation" aria-label="Conversation" className="out-detail out-thread">
-    <h2>{d.businessName || d.contactName || d.ownerName || d.email || phone || "Contact"}</h2>
-    <h3>Conversation history</h3>
-    <div className="out-history">{timeline.map(item=><div key={item.key} data-kind={item.kind}><small>{formatEasternTime(item.at)}</small>{item.content}</div>)}
-    {!timeline.length && <div className="out-empty-thread"><MessagesSquare size={30} aria-hidden="true"/><p>No calls or texts yet.</p></div>}</div>
-    <div className="out-actions">{(["History","Call","Text"] as const).map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t==="Call"?<Phone size={15}/>:t==="Text"?<MessageSquare size={15}/>:<History size={15}/>}{t}</button>)}<button className="out-refresh" aria-label="Refresh" title="Refresh history" onClick={()=>router.refresh()}><RefreshCw size={16}/></button></div>
-    {tab!=="History" && phones.length>0 && <label>Contact number<select value={phone} onChange={e=>choose(e.target.value)}>{phones.map(n=><option key={n} value={n}>{n===d.ownerPhone?"Owner":n===d.phone?"Main":"Alternate"} · {displayPhone(n)}{member.wrong.includes(n)?" · Wrong number":""}</option>)}</select></label>}
-    {tab==="History" ? null : !phone ? <p>Add a phone number in Edit details.</p> : blocked(tab==="Call"?"call":"sms") ? <p>{wrong?"This number was marked wrong for this entry.":"Contact is blocked for this number and channel."}</p> : tab==="Call" ?
-      <VoiceCallComposer key={phone} outreach={{id:member.id,phone,name:d.businessName || d.contactName || phone}}/> :
-      channels.number ? <SmsComposer key={phone} number={channels.number} userId={channels.user} phone={phone} conversationId={thread} draft={thread ? channels.drafts[thread] : null} readOnly={!editable} conversationHref="/dashboard/outreach" compact lockRecipient outreachId={member.id}/> : <p>SMS is unavailable for your account or business line.</p>}
-    </section><section className="out-context" aria-label="Contact notes and details">
-    <div className="out-detail"><h2 className="out-panel-title"><NotebookPen size={17} aria-hidden="true"/>Notes</h2>
-      {d.notes && <p className="out-note">{d.notes}</p>}
-      {channels.notes.filter(n=>n.note).map((n,i)=><div key={i} className="out-note-entry"><small>{n.actor} · {formatEasternTime(n.at)}</small><p className="out-note">{n.note}</p></div>)}
-      {!d.notes && !channels.notes.some(n=>n.note) && <p>No notes yet.</p>}
-    </div>{children}
-    {editable && <form className="out-detail" onSubmit={async e=>{
-      e.preventDefault();if(busy)return;
-      const form=new FormData(e.currentTarget);if(!key.current)key.current=crypto.randomUUID();
-      form.set("requestId",key.current);form.set("id",member.id);form.set("revision",revision.current);form.set("phone",phone);
-      setBusy(true);
-      try {const receipt=await saveOutreachOutcome(form);if(receipt.error)setFeedback(receipt.error);else {key.current="";setFeedback("Outcome saved.");onNext();}}
-      catch {setFeedback("Could not confirm the save. Retry to check the same result.");}
-      finally {setBusy(false);}
-    }}><h3>Log outcome</h3>
-      {phones.length>0 && <label>Outcome number<select value={phone} onChange={e=>choose(e.target.value)}>{phones.map(n=><option key={n} value={n}>{displayPhone(n)}</option>)}</select></label>}
-      {member.owner && <p>Last handled by {member.owner}</p>}
-      <div className="out-fields"><label>Call outcome<select name="outcome" required value={result} onChange={e=>{if(!result)revision.current=member.revision;setResult(e.target.value);}}><option value="">Choose outcome</option>{outcomes.map(o=><option key={o}>{o}</option>)}</select></label>
-      {!["Wrong number","Do not contact","Not interested"].includes(result) && <label>Callback (Eastern)<input name="callback" type="datetime-local"/></label>}
-      <label>Call note<textarea name="note" maxLength={4000} rows={2}/></label></div>
-      {result==="Do not contact" && <p>This blocks calls and texts to {displayPhone(phone)} across the workspace.</p>}
-      <button className="out-primary" disabled={busy}>Save &amp; next</button><p role="status">{feedback}</p>
-    </form>}
-  </section></>;
+type Member = NonNullable<Workspace["selected"]>;
+type Channels = NonNullable<Workspace["channels"]>;
+type Tab = "call" | "sms" | "note" | "log";
+
+function History({ channels, member, editable }: { channels: Channels; member: Member; editable: boolean }) {
+  const ref = useRef<HTMLDivElement>(null),
+    pinned = useRef(true);
+  usePinnedTimeline(ref, pinned);
+  const events = [
+    ...channels.messages.map((m) => ({
+      key: m.id,
+      at: m.at,
+      content: (
+        <TextEvent
+          author={
+            m.direction === "inbound"
+              ? m.phone === member.details.ownerPhone
+                ? "Owner"
+                : m.phone === member.details.phone
+                  ? "Main line"
+                  : "Alternate"
+              : "Your team"
+          }
+          outgoing={m.direction === "outbound"}
+          at={m.at}
+          status={m.status}
+          source={
+            <Link
+              href={"/dashboard/inbox?channel=sms&number=" + channels.number!.id + "&thread=" + m.thread}
+              aria-label={"Open text thread for " + displayPhone(m.phone)}
+            >
+              SMS · {displayPhone(m.phone)}
+            </Link>
+          }
+        >
+          <div className="conversation-message-text">{m.text}</div>
+        </TextEvent>
+      ),
+    })),
+    ...channels.calls.map((call) => ({
+      key: call.id,
+      at: call.createdAt,
+      content: (
+        <CallEvent
+          call={call}
+          readOnly={!editable}
+          source={<Link href={"/dashboard/inbox?conversation=" + call.conversationId}>Open call in Inbox</Link>}
+        />
+      ),
+    })),
+    ...channels.notes.map((n) => ({
+      key: n.id,
+      at: n.at,
+      content: (
+        <article className="conversation-event is-note" data-channel="note">
+          <header>
+            <strong>{n.outcome}</strong>
+            <time>{formatEasternTime(n.at, { year: false })}</time>
+          </header>
+          {n.note && <div className="conversation-message-text">{n.note}</div>}
+          <footer>
+            {n.actor || "Teammate"} · Team only{n.phone && " · " + displayPhone(n.phone)}
+          </footer>
+        </article>
+      ),
+    })),
+  ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const last = events.at(-1)?.key;
+  useLayoutEffect(() => {
+    if (pinned.current && ref.current) ref.current.scrollTop = ref.current.scrollHeight;
+  }, [last]);
+  return (
+    <div className="conversation-history-region">
+      <div
+        className="conversation-timeline"
+        role="region"
+        aria-label="Conversation timeline"
+        tabIndex={0}
+        ref={ref}
+        onScroll={(e) => {
+          const node = e.currentTarget;
+          if (node.clientHeight) pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100;
+        }}
+      >
+        {events.length ? (
+          events.map((e) => (
+            <div key={e.key} className="out-event">
+              {e.content}
+            </div>
+          ))
+        ) : (
+          <div className="conversation-empty">
+            <h3>No calls or texts yet</h3>
+            <p>
+              {member.details.phone || member.details.ownerPhone || member.details.alternatePhone
+                ? "Choose Call or SMS to start."
+                : "Add a number in Details to call or text."}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TeamNote({ id }: { id: string }) {
+  const router = useRouter(),
+    request = useRef("");
+  const [text, setText] = useState(""),
+    [message, setMessage] = useState(""),
+    [busy, setBusy] = useState(false);
+  return (
+    <form
+      className="out-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        request.current ||= crypto.randomUUID();
+        setBusy(true);
+        try {
+          const result = await addOutreachNote(id, request.current, text);
+          if (result.error) setMessage(result.error);
+          else {
+            request.current = "";
+            setText("");
+            setMessage("Note saved.");
+            router.refresh();
+          }
+        } catch {
+          setMessage("Could not confirm the save. Retry to check the same note.");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label>
+        Internal note · Team only
+        <textarea
+          value={text}
+          disabled={busy}
+          maxLength={4000}
+          rows={2}
+          required
+          onChange={(e) => {
+            setText(e.target.value);
+            request.current = "";
+            setMessage("");
+          }}
+        />
+      </label>
+      <div className="out-actions">
+        <span role="status">{message}</span>
+        <button className="conversation-button is-primary" disabled={busy || !text.trim()}>
+          Save note
+        </button>
+      </div>
+    </form>
+  );
+}
+
+export function FollowUp({
+  member,
+  channels,
+  editable,
+  onNext,
+  shortViewport,
+  details,
+  detailsToggle,
+  toggleDetails,
+  appointment,
+}: {
+  member: Member;
+  channels: Channels;
+  editable: boolean;
+  onNext: (message: string) => void;
+  shortViewport: boolean;
+  details: boolean;
+  detailsToggle: RefObject<HTMLButtonElement | null>;
+  toggleDetails: () => void;
+  appointment?: NonNullable<Workspace["report"]>["appointment"];
+}) {
+  const router = useRouter(),
+    voice = useBrowserPhone();
+  const d = member.details;
+  const phones = [...new Set([d.phone, d.ownerPhone, d.alternatePhone].filter((v): v is string => !!v))];
+  const latest = channels.messages[0];
+  const [choice, choose] = useState(() =>
+    member.reply && latest?.direction === "inbound"
+      ? latest.phone
+      : phones.find(
+          (n) => !member.wrong.includes(n) && !channels.blocks.some((b) => b.phone === n && b.channel === "call"),
+        ) ||
+        phones[0] ||
+        "",
+  );
+  const phone = phones.includes(choice) ? choice : phones[0] || "";
+  const [tab, setTab] = useState<Tab>(member.reply ? "sms" : "call");
+  const [busy, setBusy] = useState(false),
+    [feedback, setFeedback] = useState(""),
+    [result, setResult] = useState("");
+  const [note, setNote] = useState(""),
+    [booking, setBooking] = useState<WrapUp | "direct" | null>(null);
+  const [reveal, setReveal] = useState(0);
+  const key = useRef(""),
+    revision = useRef(member.revision);
+  const pendingCall = useRef<string | null>(null);
+  const [visited, setVisited] = useState<string[]>([]);
+  const wrong = member.wrong.includes(phone);
+  const blocked = (channel: string, num = phone) =>
+    member.wrong.includes(num) || channels.blocks.some((b) => b.phone === num && b.channel === channel);
+  const canBookWithOutcome = result === "Reached owner" || result === "Reached staff";
+  const title =
+    d.businessName || d.contactName || d.ownerName || d.email || displayPhone(phone) || d.websiteUrl || "Contact";
+  function showLog() {
+    setTab("log");
+    setReveal((v) => v + 1);
+  }
+  useEffect(() => {
+    if (voice.outreachCall?.memberId === member.id) pendingCall.current = voice.outreachCall.phone;
+    if (voice.phase !== "idle" || !pendingCall.current || !editable) return;
+    const called = pendingCall.current;
+    pendingCall.current = null;
+    if (voice.error || ![d.phone, d.ownerPhone, d.alternatePhone].includes(called)) return;
+    if (!booking && !result && !note) choose(called);
+    voice.setExpanded(false);
+    setTab("log");
+    setReveal((v) => v + 1);
+  }, [voice.phase, voice.outreachCall, voice.error, voice.setExpanded, member.id, editable, d, booking, result, note]);
+  const picker = (label: string) => (
+    <label className="out-number">
+      {label}
+      <select
+        value={phone}
+        disabled={busy || !!voice.outreachCall}
+        onChange={(e) => {
+          setVisited((prev) => [...new Set([...prev, phone])]);
+          choose(e.target.value);
+        }}
+      >
+        {phones.map((n) => (
+          <option key={n} value={n}>
+            {n === d.ownerPhone ? "Owner" : n === d.phone ? "Main" : "Alternate"} · {displayPhone(n)}
+            {member.wrong.includes(n) ? " · Wrong number" : ""}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const unavailable = (
+    <p className="out-hint">
+      {!phone
+        ? "Add a phone number in Details."
+        : wrong
+          ? "Wrong number for this contact."
+          : "Contact is blocked for this number and channel."}
+    </p>
+  );
+  return (
+    <section className="conversation-thread-pane" aria-label="Conversation">
+      <header className="conversation-thread-heading">
+        <div className="conversation-thread-identity">
+          <span className="conversation-avatar" aria-hidden="true">
+            {title[0]}
+          </span>
+          <div>
+            <h2>{title}</h2>
+            <p>{[d.businessName && (d.ownerName || d.contactName), displayPhone(phone)].filter(Boolean).join(" · ")}</p>
+          </div>
+        </div>
+        <button
+          ref={detailsToggle}
+          className="conversation-icon-button conversation-details-toggle"
+          aria-label={details ? "Hide contact details" : "Show contact details"}
+          aria-expanded={details}
+          onClick={toggleDetails}
+        >
+          {details ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
+        </button>
+      </header>
+      <div className="conversation-work-bar">
+        <div>
+          <span className={"conversation-state " + (member.reply ? "is-needs_reply" : "")}>
+            {member.reply ? "New reply" : member.outcome || "New"}
+          </span>
+          {member.callback && (
+            <span className="conversation-work-reminder">
+              Callback {formatEasternTime(member.callback, { year: false })}
+            </span>
+          )}
+          {member.owner && <span className="conversation-work-owner">{member.owner}</span>}
+        </div>
+        {appointment?.upcoming ? (
+          <Link
+            className="conversation-button"
+            href={"/dashboard/calendar?view=day&date=" + businessDateKey(new Date(appointment.starts))}
+          >
+            View team calendar
+          </Link>
+        ) : (
+          editable && (
+            <button
+              className="conversation-button"
+              onClick={() => {
+                if (!booking && canBookWithOutcome)
+                  setBooking({ outcome: result, note, phone, revision: revision.current });
+                else if (!booking && !result && !note) setBooking("direct");
+                else if (!booking) setFeedback("Choose Reached owner or Reached staff to book with this note.");
+                showLog();
+              }}
+            >
+              <CalendarClock size={15} />
+              Book appointment
+            </button>
+          )
+        )}
+      </div>
+      <History channels={channels} member={member} editable={editable} />
+      {editable && (
+        <ConversationDock<Tab>
+          channel={tab}
+          tabs={["sms", "call", "note", "log"]}
+          onSelect={setTab}
+          shortViewport={shortViewport}
+          reveal={reveal}
+          collapsed
+        >
+          <div
+            className="conversation-composer-slot"
+            id="conversation-compose-sms"
+            role="tabpanel"
+            aria-labelledby="conversation-tab-sms"
+            hidden={tab !== "sms"}
+          >
+            {phones.length > 0 && picker("Contact number")}
+            {!phone || blocked("sms") ? (
+              unavailable
+            ) : !channels.number ? (
+              <p className="out-hint">SMS is unavailable for your account or business line.</p>
+            ) : null}
+            {channels.number &&
+              phones
+                .filter((n) => (n === phone || visited.includes(n)) && !blocked("sms", n))
+                .map((n) => {
+                  const thread = channels.messages.find((m) => m.phone === n)?.thread;
+                  return (
+                    <div key={n} hidden={n !== phone}>
+                      <SmsComposer
+                        number={channels.number!}
+                        userId={channels.user}
+                        phone={n}
+                        conversationId={thread}
+                        draft={thread ? channels.drafts[thread] : null}
+                        readOnly={!editable}
+                        conversationHref="/dashboard/outreach"
+                        compact
+                        lockRecipient
+                        outreachId={member.id}
+                      />
+                    </div>
+                  );
+                })}
+          </div>
+          <div
+            className="conversation-composer-slot"
+            id="conversation-compose-call"
+            role="tabpanel"
+            aria-labelledby="conversation-tab-call"
+            hidden={tab !== "call"}
+          >
+            {phones.length > 0 && picker("Contact number")}
+            {!phone || blocked("call") ? (
+              unavailable
+            ) : (
+              <VoiceCallComposer key={phone} outreach={{ id: member.id, phone, name: title }} />
+            )}
+          </div>
+          <div
+            id="conversation-compose-note"
+            role="tabpanel"
+            aria-labelledby="conversation-tab-note"
+            hidden={tab !== "note"}
+          >
+            <TeamNote id={member.id} />
+          </div>
+          <div
+            id="conversation-compose-log"
+            role="tabpanel"
+            aria-labelledby="conversation-tab-log"
+            hidden={tab !== "log"}
+          >
+            {booking && (
+              <Booking
+                entry={member}
+                wrap={booking === "direct" ? undefined : booking}
+                onClose={() => setBooking(null)}
+                onBooked={() => {
+                  if (booking !== "direct") onNext("Appointment booked.");
+                  else {
+                    setBooking(null);
+                    setResult("");
+                    setNote("");
+                    setFeedback("Appointment booked.");
+                    router.refresh();
+                  }
+                }}
+              />
+            )}
+            <form
+              hidden={!!booking}
+              className="out-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (busy) return;
+                const form = new FormData(e.currentTarget);
+                key.current ||= crypto.randomUUID();
+                form.set("requestId", key.current);
+                form.set("id", member.id);
+                form.set("revision", revision.current);
+                form.set("phone", phone);
+                setBusy(true);
+                try {
+                  const receipt = await saveOutreachOutcome(form);
+                  if (receipt.error) {
+                    key.current = "";
+                    setFeedback(receipt.error);
+                  } else onNext("Outcome saved.");
+                } catch {
+                  setFeedback("Could not confirm the save. Retry to check the same result.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <div className="out-fields">
+                {phones.length > 0 && picker("Outcome number")}
+                <label>
+                  Call outcome
+                  <select
+                    name="outcome"
+                    required
+                    value={result}
+                    onChange={(e) => {
+                      if (!result) revision.current = member.revision;
+                      setResult(e.target.value);
+                      setFeedback("");
+                    }}
+                  >
+                    <option value="">Choose outcome</option>
+                    {outcomes.map((o) => (
+                      <option key={o}>{o}</option>
+                    ))}
+                  </select>
+                </label>
+                {!["Wrong number", "Do not contact", "Not interested"].includes(result) && (
+                  <label>
+                    Callback (Eastern)
+                    <input name="callback" type="datetime-local" />
+                  </label>
+                )}
+              </div>
+              <label>
+                Call note
+                <textarea
+                  name="note"
+                  maxLength={4000}
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
+              {result === "Do not contact" && (
+                <p>This blocks calls and texts to {displayPhone(phone)} across the workspace.</p>
+              )}
+              <p role="status">{feedback}</p>
+              <div className="out-actions">
+                {!appointment?.upcoming && canBookWithOutcome && (
+                  <button
+                    type="button"
+                    className="conversation-button"
+                    disabled={busy}
+                    onClick={() => {
+                      setBooking({ outcome: result, note, phone, revision: revision.current });
+                      showLog();
+                    }}
+                  >
+                    Book meeting
+                  </button>
+                )}
+                <button className="conversation-button is-primary" disabled={busy}>
+                  Save &amp; next
+                </button>
+              </div>
+            </form>
+          </div>
+        </ConversationDock>
+      )}
+    </section>
+  );
 }

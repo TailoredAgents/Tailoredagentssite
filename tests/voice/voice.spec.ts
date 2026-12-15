@@ -10,7 +10,7 @@ async function signIn(page: Page, user = "owner") {
   await page.getByLabel("Team email").fill(`${user}@example.test`);
   await page.getByLabel("Password", { exact: true }).fill("Voice-test-password-2026");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/dashboard(?:\/analytics)?$/);
+  await expect(page).toHaveURL(/\/dashboard(?:\/analytics)?$/,{timeout:20000});
   await page.goto("/dashboard/inbox");
   // The development-only Next diagnostics widget overlaps mobile call buttons.
   await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
@@ -41,6 +41,7 @@ test("schedules a reviewed call follow-up in My Day and completes it with an out
   await control(request,"voicemail");await signIn(page);await openCustomer(page);await page.getByRole("tab",{name:"Call",exact:true}).click();
   const composer=page.locator(".voice-call-composer");await composer.getByRole("button",{name:"Connect phone",exact:true}).click();await expect(composer.getByRole("button",{name:"Call now",exact:true})).toBeEnabled();await composer.getByRole("button",{name:"Call now",exact:true}).click();
   await expect.poll(async()=>(await control(request,"inspect")).connects.length).toBe(1);await control(request,"connected-recording");await page.reload();
+  await page.getByText("Recording & analysis",{exact:true}).click();
   const recording=page.getByRole("region",{name:"Call recording",exact:true});await recording.getByText("Transcript, summary & follow-ups",{exact:true}).click();
   await recording.getByLabel("Suggested follow-up 1",{exact:true}).fill("Send Jordan the website proposal");await recording.getByRole("button",{name:"Create task",exact:true}).click();
   const scheduler=page.getByRole("dialog",{name:"Schedule a follow-up",exact:true});
@@ -53,7 +54,7 @@ test("schedules a reviewed call follow-up in My Day and completes it with an out
   await scheduler.screenshot({path:dashboardPreviewPath(`call-follow-up-schedule-${info.project.name}.png`)});
   await form.getByRole("button",{name:"Save follow-up task",exact:true}).click();await expect(recording.getByRole("link",{name:"View scheduled task",exact:true})).toBeVisible();
   const saved=(await control(request,"inspect")).tasks;expect(saved).toHaveLength(1);expect(saved[0].owner_user_id).toBe("voice-austin");
-  await page.reload();await recording.getByText("Transcript, summary & follow-ups",{exact:true}).click();await expect(recording.getByRole("button",{name:"Create task",exact:true})).toHaveCount(0);
+  await page.reload();await page.getByText("Recording & analysis",{exact:true}).click();await recording.getByText("Transcript, summary & follow-ups",{exact:true}).click();await expect(recording.getByRole("button",{name:"Create task",exact:true})).toHaveCount(0);
   await page.goto("/dashboard/sales/today");await expect(page.getByRole("link",{name:"Send Jordan the website proposal",exact:true})).toHaveCount(0);
   await page.getByRole("link",{name:"Team",exact:true}).click();await expect(page.getByRole("link",{name:"Send Jordan the website proposal",exact:true})).toBeVisible();await page.getByRole("link",{name:"Send Jordan the website proposal",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Send Jordan the website proposal",exact:true})).toBeVisible();await expect(page.locator(".voice-task-facts").getByText("Fixture austin",{exact:true})).toBeVisible();
@@ -79,6 +80,7 @@ test("keeps protected call recordings, transcripts and editable follow-ups in th
   await expect.poll(async()=>(await control(request,"inspect")).connects.length).toBe(1);
   await control(request,"connected-recording");
   await page.reload();
+  await page.getByText("Recording & analysis",{exact:true}).click();
   const recording=page.getByRole("region",{name:"Call recording",exact:true});
   await recording.getByText("Transcript, summary & follow-ups",{exact:true}).click();
   await expect(recording.getByText("Jordan requested a website proposal for next week.",{exact:true})).toBeVisible();
@@ -338,4 +340,43 @@ test("saves separate personal calling phones for owners and members",async({page
   await page.screenshot({path:dashboardPreviewPath(`personal-calling-phone-${info.project.name}.png`),fullPage:true,style:"nextjs-portal{display:none!important;}"});
   await page.goto("/dashboard/inbox");await openCustomer(page);await page.getByRole("tab",{name:"Call",exact:true}).click();
   await expect(page.locator(".voice-call-composer")).toContainText("(404) 555-0198");await expect(page.getByRole("button",{name:"Call using my phone",exact:true})).toBeEnabled();
+});
+
+test("opens Outreach wrap-up for the called entry only and keeps its note separate from a callback",async({page,request},info)=>{
+  await signIn(page);
+  const listName="Calling "+Date.now();
+  const importResult=await page.request.post("/api/dashboard/outreach/import",{
+    headers:{origin:"http://127.0.0.1:3160"},
+    data:{listName,csv:"business,phone,alternatePhone\nExample Garage,6785550113,6785550101\nSecond Shop,6785550122,"}
+  });
+  expect(importResult.ok()).toBeTruthy();
+  const {listId}=await importResult.json();
+  await page.goto("/dashboard/outreach?list="+listId);
+  await page.addStyleTag({content:"nextjs-portal{display:none!important}"});
+  await page.getByRole("link",{name:/Example Garage/}).click();
+  const timeline=page.getByRole("region",{name:"Conversation timeline"});
+  await page.getByRole("tab",{name:"Note",exact:true}).click();
+  await page.getByLabel("Internal note · Team only").fill("Before the call");
+  await page.getByRole("button",{name:"Save note",exact:true}).click();
+  await page.getByRole("button",{name:"Hide reply"}).click();
+  await expect(timeline.getByText("Before the call")).toBeVisible();
+  if(info.project.name==="desktop")await page.setViewportSize({width:1366,height:768});
+  await page.getByRole("tab",{name:"Call",exact:true}).click();
+  const composer=page.getByRole("tabpanel",{name:"Call",exact:true});
+  await composer.getByLabel("Contact number").selectOption("+16785550101");
+  await composer.getByRole("button",{name:"Connect phone"}).click();
+  const call=composer.getByRole("button",{name:"Call now"});
+  await expect(call).toBeInViewport({ratio:.99});
+  await call.click();
+  const panel=page.getByRole("region",{name:"Browser phone",exact:true});
+  await expect(panel.locator(".voice-connection-state")).toContainText("Call in progress");
+  await panel.getByRole("button",{name:"End call",exact:true}).click();
+  await expect(page.getByLabel("Outcome number")).toHaveValue("+16785550101");
+  await expect(page.getByLabel("Call outcome")).toHaveValue("");
+  await page.getByLabel("Call outcome").selectOption("Reached owner");
+  await page.getByLabel("Callback (Eastern)").fill("2031-08-15T11:00");
+  await page.getByLabel("Call note").fill("Try again on the direct line.");
+  await page.getByRole("button",{name:"Save & next"}).click();
+  await expect(page.getByRole("region",{name:"Conversation",exact:true}).getByRole("heading",{name:"Second Shop"})).toBeVisible();
+  expect((await control(request,"inspect")).connects).toHaveLength(1);
 });

@@ -33,7 +33,7 @@ export function SmsComposer({ number, conversationId, phone, blocked = false, dr
     if (receipt.sendState === "accepted") {
       try { sessionStorage.removeItem(storageKey); if (newRecipientKey && recoveredRecipientIntent.current) sessionStorage.removeItem(newRecipientKey); } catch { /* In-memory state is sufficient for this tab. */ }
       unresolvedRef.current = false; intentRef.current = null; setUnresolved(false); setText(""); setRequestId(crypto.randomUUID());
-      if (receipt.crmConversationId) router.replace(`/dashboard/inbox?conversation=${receipt.crmConversationId}`);
+      if (receipt.crmConversationId && !outreachId) router.replace(`/dashboard/inbox?conversation=${receipt.crmConversationId}`);
       else if (receipt.conversationId && !conversationHref) router.replace(smsHref({ number: number.id, thread: receipt.conversationId }));
       router.refresh();
     } else if (receipt.sendState === "unknown" || receipt.sendState === "pending") {

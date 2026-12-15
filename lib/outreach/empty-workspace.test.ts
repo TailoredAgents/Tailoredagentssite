@@ -11,7 +11,7 @@ vi.mock("@/components/outreach/follow-up",()=>({FollowUp:()=>null}));
 
 describe("empty Outreach workspace",()=>{
   it("keeps the contacts, conversation and notes panes visible before the first import",()=>{
-    const data:Workspace={q:"",total:0,lists:[],active:undefined,page:1,pages:1,members:[],selected:undefined,channels:null,report:null,editable:true};
+    const data:Workspace={q:"",filter:"all",total:0,lists:[],active:undefined,page:1,pages:1,members:[],selected:undefined,channels:null,report:null,editable:true};
     vi.stubGlobal("React", React);
     let html: string;
     try { html=renderToStaticMarkup(React.createElement(Outreach,{data,cookie:"fixture",detailOpen:false})); }

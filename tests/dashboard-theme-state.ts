@@ -10,5 +10,6 @@ export function dashboardThemeStorage(): BrowserContextOptions["storageState"] {
 
 export function dashboardPreviewPath(filename: string) {
   const theme = process.env.DASHBOARD_TEST_THEME;
+  if (process.env.DASHBOARD_TEST_SCREENSHOTS === "temporary") return "test-results/previews/" + filename;
   return theme ? `docs/previews/themes/${theme}/providers/${filename}` : `docs/previews/${filename}`;
 }

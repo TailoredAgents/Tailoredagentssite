@@ -74,3 +74,20 @@ export async function saveOutreachOutcome(form: FormData) {
     return {error:""};
   });
 }
+
+// Append to the shared timeline without changing queue position, ownership or callbacks.
+export async function addOutreachNote(id: string, requestId: string, text: string) {
+  const context = await requireDashboardContext();
+  const note = text.trim();
+  if (!note || note.length > 4000 || !z.uuid().safeParse(requestId).success)
+    return {error:"Enter a note of up to 4,000 characters."};
+  return salesTransaction(context, async db => {
+    const result = await db.query(`
+      INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note)
+      SELECT id,$3,$4,'Internal note',$5 FROM outreach_members WHERE workspace_id=$1 AND id::text=$2
+      ON CONFLICT(member_id,event_key) DO UPDATE SET note=outreach_attempts.note
+      WHERE outreach_attempts.note=EXCLUDED.note`,
+      [context.workspace.id,id,context.user.id,"note:"+context.user.id+":"+requestId,note]);
+    return {error:result.rowCount ? "" : "Refresh to check this contact and the previous note."};
+  });
+}

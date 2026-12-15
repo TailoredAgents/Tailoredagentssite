@@ -36,7 +36,7 @@ export async function channelHistory(c: DashboardContext, memberId: string, phon
     calls.push(...await readCalls(db,ws,ids.rows.map(r=>r.id),access.role!=="viewer" && access.row.can_manage_voicemail));
   }
   const blocks=(await db.query<{phone:string;channel:string}>("SELECT normalized_address AS phone,channel FROM crm_channel_preferences WHERE workspace_id=$1 AND normalized_address=ANY($2) AND status='blocked'",[ws,phones])).rows;
-  const notes=(await db.query<{outcome:string;note:string;phone:string;at:string;actor:string}>(`SELECT a.outcome,a.note,a.phone,a.occurred_at::text AS at,u.name AS actor
+  const notes=(await db.query<{id:string;outcome:string;note:string;phone:string;at:string;actor:string}>(`SELECT a.id,a.outcome,a.note,a.phone,a.occurred_at::text AS at,u.name AS actor
     FROM outreach_attempts a JOIN outreach_members m ON m.id=a.member_id LEFT JOIN "user" u ON u.id=a.actor_user_id WHERE a.member_id=$1 AND m.workspace_id=$2 AND a.outcome IS NOT NULL ORDER BY a.occurred_at DESC LIMIT 30`,[memberId,ws])).rows;
   return {number,messages,drafts,calls,blocks,notes,user};
 }

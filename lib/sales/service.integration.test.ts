@@ -1,7 +1,8 @@
 import { bookOutreach,outreachTimes,outreachReport } from "@/lib/outreach/bookings";
 import { changeCalendar,getBookingCalendar } from "@/lib/booking/calendar";
 import { businessDateKey } from "@/lib/time";
-import { saveOutreachOutcome } from "@/lib/outreach/actions";
+import { outreachWorkspace } from "@/lib/outreach/workspace";
+import { addOutreachNote, saveOutreachOutcome } from "@/lib/outreach/actions";
 import { importOutreachCsv, importOutreachRows } from "@/lib/outreach/import";
 import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
@@ -284,8 +285,35 @@ describe.skipIf(!databaseUrl)(
       expect((await outreachReport(workspaceId,list.listId,booked)).totals).toEqual({attempted:1,owners:2,due:1,booked:1});
       await changeCalendar(owner,{operation:"cancel",id:input.slot,contacted:"on"});
       expect((await outreachReport(workspaceId,list.listId,booked)).totals.booked).toBe(0);
-      const call={...input,member:booked,kind:"call",slot:slots[1].id,request:randomUUID()};
+      const revision=(await pool.query("SELECT xmin::text r FROM outreach_members WHERE id=$1",[booked])).rows[0].r;
+      const wrap={outcome:"Reached owner",phone:"+12125550101",note:"Ask about estimates.",revision};
+      const call={...input,member:booked,kind:"call",slot:slots[1].id,request:randomUUID(),wrap};
+      await expect(bookOutreach(member,{...call,wrap:{...wrap,revision:"stale"}})).rejects.toThrow("changed");
       expect(await Promise.all([bookOutreach(member,call),bookOutreach(member,call)])).toEqual([call.slot,call.slot]);
+      expect((await pool.query("SELECT note FROM outreach_attempts WHERE member_id=$1 AND event_key=$2",[booked,"wrap:booking:"+call.request])).rows).toEqual([{note:wrap.note}]);
+    });
+
+    it("filters the complete list and appends notes without advancing or changing ownership",async()=>{
+      actionSession.context=member;
+      const list=await importOutreachRows(member,{listName:"Queue",rows:Array.from({length:44},(_,i)=>({name:"Contact "+i,phone:String(2125550100+i)}))});
+      const queue=(filter:string,page=1)=>outreachWorkspace(member,list.listId,page,"",false,"",filter);
+      const second=await queue("new",2);
+      expect(second.total).toBe(44);
+      const id=second.members[3].id,request=randomUUID();
+      await addOutreachNote(id,request,"Call the owner");
+      await addOutreachNote(id,request,"Call the owner");
+      const entry=await outreachWorkspace(member,list.listId,1,id);
+      expect(entry.channels?.notes).toHaveLength(1);
+      expect(entry.report?.totals.attempted).toBe(0);
+      expect(entry.selected?.owner).toBeNull();
+      await pool.query("UPDATE outreach_members SET outcome='No answer',worked_at=now(),callback_at=now() WHERE id=$1",[id]);
+      expect((await queue("callbacks")).selected?.id).toBe(id);
+      expect((await queue("new")).total).toBe(43);
+      expect((await queue("completed")).total).toBe(0);
+      await pool.query("UPDATE outreach_members SET callback_at=NULL WHERE id=$1",[id]);
+      expect((await queue("completed")).selected?.id).toBe(id);
+      actionSession.context=viewer;
+      await expect(addOutreachNote(id,randomUUID(),"Denied")).rejects.toThrow();
     });
 
     it("preserves a wrap-up on retry, rejects stale updates and scopes suppression to the requested number",async()=>{

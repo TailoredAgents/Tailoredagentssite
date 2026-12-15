@@ -11,6 +11,7 @@ import { BrowserPhonePanel } from "./phone-panel";
 type Phase = "idle" | "incoming" | "connecting" | "ringing" | "active" | "reconnecting" | "ending" | "uncertain";
 type CallTarget = { outreachId?: string; mode?: "browser" | "phone"; lineId: string; to: string; conversationId?: string; recipient?: { kind: "contact" | "lead"; id: string }; name?: string };
 type PhoneContext = {
+  outreachCall: {memberId:string; phone:string} | null;
   workspace: VoiceWorkspace; readOnly: boolean; lineId: string; setLineId: (id: string) => void;
   connection: "disconnected" | "connecting" | "ready"; receiving: boolean; phase: Phase; error: string;
   activeCall: VoiceCall | null; callerName: string; muted: boolean; elapsed: number;
@@ -40,6 +41,7 @@ export function VoicePhoneProvider({ workspace, readOnly, children }: { workspac
   const [receiving, setReceiving] = useState(false);
   const [phase, updatePhase] = useState<Phase>("idle");
   const [activeCall, setActiveCall] = useState<VoiceCall | null>(null);
+  const [outreachCall, setOutreachCall] = useState<PhoneContext["outreachCall"]>(null);
   const [callerName, setCallerName] = useState("");
   const [error, setError] = useState("");
   const [muted, setMuted] = useState(false);
@@ -62,6 +64,7 @@ export function VoicePhoneProvider({ workspace, readOnly, children }: { workspac
 
   function setPhase(next: Phase) { phaseRef.current = next; updatePhase(next); }
   function clearCall() {
+    setOutreachCall(null);
     usingPhoneRef.current = false; callRef.current = null; callDirectionRef.current = null; callIdRef.current = null; acceptedAt.current = null;
     intentRequest.current = null; setMuted(false); setElapsed(0); setActiveCall(null); setCallerName(""); setPhase("idle");
   }
@@ -172,6 +175,7 @@ export function VoicePhoneProvider({ workspace, readOnly, children }: { workspac
     try {
       const intent = await createVoiceIntentAction({...target,mode:"phone",requestId:intentRequest.current.requestId});
       if (generation.current !== attempt) { await endVoiceCallAction({callId:intent.callId}); return; }
+      if (target.outreachId) setOutreachCall({memberId:target.outreachId,phone:target.to});
       callIdRef.current = intent.callId;
       setActiveCall(await getVoiceCallAction(intent.callId));
       if (generation.current !== attempt) return;
@@ -201,6 +205,7 @@ export function VoicePhoneProvider({ workspace, readOnly, children }: { workspac
       const intent = await createVoiceIntentAction({ lineId: target.lineId, to: target.to, conversationId: target.conversationId, recipient: target.recipient, outreachId: target.outreachId, requestId: intentRequest.current.requestId });
       ownCallId = intent.callId;
       if (generation.current !== attempt || deviceRef.current !== device) { await endVoiceCallAction({ callId: intent.callId }); return; }
+      if (target.outreachId) setOutreachCall({memberId:target.outreachId,phone:target.to});
       callIdRef.current = intent.callId;
       const detail = await getVoiceCallAction(intent.callId);
       if (generation.current !== attempt || deviceRef.current !== device) { await endVoiceCallAction({ callId: intent.callId }); return; }
@@ -298,5 +303,5 @@ export function VoicePhoneProvider({ workspace, readOnly, children }: { workspac
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace, readOnly, lineId]);
 
-  return <Context.Provider value={{ workspace, readOnly, lineId, setLineId, connection, receiving, phase, error, activeCall, callerName, muted, elapsed, expanded, setExpanded, supported, mobile, connectPhone, disconnectPhone, startCall, acceptCall, rejectCall, endCall, toggleMute }}>{children}<BrowserPhonePanel /></Context.Provider>;
+  return <Context.Provider value={{ outreachCall, workspace, readOnly, lineId, setLineId, connection, receiving, phase, error, activeCall, callerName, muted, elapsed, expanded, setExpanded, supported, mobile, connectPhone, disconnectPhone, startCall, acceptCall, rejectCall, endCall, toggleMute }}>{children}<BrowserPhonePanel /></Context.Provider>;
 }

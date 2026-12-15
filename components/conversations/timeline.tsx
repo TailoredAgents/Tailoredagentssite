@@ -7,9 +7,9 @@ import type { ConversationFilters, ConversationRecord, ConversationTimelineItem 
 import { loadConversationSourceHistoryAction } from "@/lib/conversations/actions";
 import { InboxAttachments, deliveryLabel } from "@/components/inbox/shared";
 import { InboxTime } from "@/components/inbox/time";
-import { smsStatusLabel } from "@/components/sms/shared";
+import { TextEvent, CallEvent, usePinnedTimeline } from "./thread-events";
 import { conversationHref } from "./shared";
-import { VoiceCallCard } from "@/components/voice/call-card";
+
 
 function MessageBody({ text, email }: { text: string; email: boolean }) {
   const quoteIndex = email ? text.search(/\n(?:On [^\n]{8,}wrote:|_{5,}|-{3,}\s*Original Message)/i) : -1;
@@ -22,13 +22,18 @@ function TimelineEvent({ item, record, readOnly }: { item: ConversationTimelineI
   const note = item.channel === "note";
   const label = note ? "Internal note" : item.channel === "email" ? "Email" : item.channel === "call" ? "Call" : "SMS";
   const author = item.authorName || (note ? "Teammate" : item.direction === "inbound" ? record.conversation.personName : "Your team");
+  if (item.voiceCall) return <CallEvent call={item.voiceCall} readOnly={readOnly} source={source?.label || label}/>;
+  if (item.channel === "sms") return <TextEvent author={author} outgoing={item.direction==="outbound"} at={item.createdAt} status={item.status} source={source?.label || "SMS"}>
+    <MessageBody text={item.text} email={false}/>
+    {item.mediaCount ? <p className="conversation-media-notice">{item.mediaCount} media attachment{item.mediaCount === 1 ? "" : "s"} received. Media preview is unavailable in this workspace.</p> : null}
+  </TextEvent>;
   return <article className={`conversation-event is-${note ? "note" : item.direction || "inbound"}`} data-channel={item.channel} aria-label={`${label} ${note ? "by" : "from"} ${author}`}>
     <header><span className="conversation-event-icon" aria-hidden="true">{note ? <StickyNote size={15} /> : item.channel === "email" ? <Mail size={15} /> : item.channel === "call" ? <Phone size={15} /> : <MessageSquareText size={15} />}</span><div><strong>{author}</strong><span>{label}{!note ? item.emailMessage?.teamOutreach ? " · Team outreach · Copied to this mailbox" : ` · ${item.direction === "outbound" ? "Outgoing" : "Incoming"}` : " · Team only"}</span></div><InboxTime value={item.createdAt} /></header>
     {item.emailMessage ? <details className="conversation-quoted-email conversation-email-addresses"><summary>To: {item.emailMessage.to}{item.emailMessage.cc ? ` · Cc: ${item.emailMessage.cc}` : ""}</summary><p>From: {item.emailMessage.from}</p><p>Mailbox: {source?.label}</p></details> : null}
-    {item.subject ? <h3>{item.subject}</h3> : null}{item.voiceCall ? <VoiceCallCard call={item.voiceCall} readOnly={readOnly} /> : <MessageBody text={item.text} email={item.channel === "email"} />}
+    {item.subject ? <h3>{item.subject}</h3> : null}<MessageBody text={item.text} email={item.channel === "email"} />
     {item.emailMessage && source?.mailboxId ? <InboxAttachments mailboxId={source.mailboxId} message={item.emailMessage} /> : null}
     {item.mediaCount ? <p className="conversation-media-notice">{item.mediaCount} media attachment{item.mediaCount === 1 ? "" : "s"} received. Media preview is unavailable in this workspace.</p> : null}
-    <footer>{note ? <span>Access: {source?.label || "Source permissions apply"}</span> : <span>{source?.label || label}</span>}{item.status && item.channel !== "call" ? <span className={`conversation-delivery is-${item.status}`}>{item.channel === "sms" ? smsStatusLabel(item.status) : deliveryLabel(item.status)}</span> : null}{item.emailMessage?.deliveryDetail ? <p>{item.emailMessage.deliveryDetail}</p> : null}</footer>
+    <footer>{note ? <span>Access: {source?.label || "Source permissions apply"}</span> : <span>{source?.label || label}</span>}{item.status && item.channel !== "call" ? <span className={`conversation-delivery is-${item.status}`}>{deliveryLabel(item.status)}</span> : null}{item.emailMessage?.deliveryDetail ? <p>{item.emailMessage.deliveryDetail}</p> : null}</footer>
   </article>;
 }
 
@@ -40,6 +45,7 @@ export function ConversationTimeline({ record, filters, readOnly = false }: { re
   const [error, setError] = useState("");
   const scrollAnchor = useRef<{ height: number; top: number } | null>(null);
   const pinned = useRef(true);
+  usePinnedTimeline(ref,pinned);
   const allowed = new Set(record.sources.map((source) => source.id));
   const items = [...new Map([...older, ...record.timeline].filter((item) => allowed.has(item.sourceId)).map((item) => [item.id, item])).values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   useLayoutEffect(() => {

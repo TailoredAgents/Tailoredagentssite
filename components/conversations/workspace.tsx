@@ -1,9 +1,10 @@
 "use client";
 
+import { useConversationViewport } from "./use-conversation-viewport";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, ArrowLeft, ArrowRight, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, PanelRightClose, PanelRightOpen, PenSquare, Phone, RefreshCw, Reply, Search, Settings2, ShieldCheck, UserRound, Users } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, Inbox, Mail, MessageSquareText, PanelRightClose, PanelRightOpen, PenSquare, Phone, RefreshCw, Reply, Search, Settings2, UserRound, Users } from "lucide-react";
 import { markConversationReadAction, saveConversationWorkAction } from "@/lib/conversations/actions";
 import type { ConversationSummary, ConversationWorkspace as WorkspaceData } from "@/lib/conversations/types";
 import { InboxTime } from "@/components/inbox/time";
@@ -16,7 +17,7 @@ import { ConversationTimeline } from "./timeline";
 import { conversationHref, conversationWorkLabel, queueLabels } from "./shared";
 import { useBrowserPhone } from "@/components/voice/phone-provider";
 
-const queues = [["mine", UserRound], ["team", Users], ["unassigned", Inbox], ["needs_reply", Reply], ["unread", Mail], ["due", CalendarClock], ["reminders", CalendarClock], ["archived", Archive]] as const;
+const queues = [["mine", UserRound], ["team", Users], ["needs_reply", Reply], ["unread", Mail], ["unassigned", Inbox], ["due", CalendarClock], ["reminders", CalendarClock], ["archived", Archive]] as const;
 
 function ConnectionNotices({ entries }: { entries: WorkspaceData["sync"] }) {
   return <div className="conversation-sync-notices">{entries.map((entry, index) => <div key={`${entry.channel}:${index}:${entry.message}`} className={`conversation-sync-notice is-${entry.state}`}><span>{entry.channel === "email" ? <Mail size={16} aria-hidden="true" /> : entry.channel === "call" ? <Phone size={16} aria-hidden="true" /> : <MessageSquareText size={16} aria-hidden="true" />}<strong>{entry.channel === "email" ? "Email" : entry.channel === "call" ? "Calling" : "SMS"}</strong><span>{entry.message}</span></span><div className="conversation-sync-actions">{entry.channel === "email" ? <a href="https://mail.tailoredagents.com" target="_blank" rel="noreferrer">Open Mail</a> : null}<Link href="/dashboard/settings"><Settings2 size={15} aria-hidden="true" />Settings</Link></div></div>)}</div>;
@@ -39,41 +40,12 @@ export function ConversationWorkspace({ data, userId, readOnly }: { data: Worksp
   const phone = useBrowserPhone();
   const [pane, setPane] = useState<"conversations" | "thread" | "details">(selected || data.recipient ? "thread" : "conversations");
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [shortViewport, setShortViewport] = useState(false);
-  const workspace = useRef<HTMLElement>(null);
+  const { workspace, shortViewport } = useConversationViewport();
   const detailsToggle = useRef<HTMLButtonElement>(null);
   const detailsBack = useRef<HTMLButtonElement>(null);
   const mobileThread = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    const element = workspace.current;
-    if (!element) return;
-    // Use the actual space below dashboard navigation / viewer notices. The
-    // visual viewport also follows a phone's keyboard without a fixed offset.
-    const viewport = window.visualViewport;
-    const resize = () => {
-      if (viewport && viewport.scale !== 1) return;
-      // Anchor to the document, so focus-induced page scrolling cannot grow
-      // the Inbox and create a second page scrollbar after a resize.
-      const top = element.getBoundingClientRect().top + window.scrollY;
-      const height = Math.max(0, (viewport?.height ?? window.innerHeight) + (viewport?.offsetTop ?? 0) - top);
-      element.style.setProperty("--conversation-available-height", `${height}px`);
-      element.dataset.short = String(height < 650);
-      setShortViewport(height < 650 || window.innerWidth <= 620);
-    };
-    resize();
-    const observer = new ResizeObserver(resize);
-    document.querySelectorAll(".dashboard-sidebar, .dashboard-readonly").forEach(node => observer.observe(node));
-    window.addEventListener("resize", resize);
-    viewport?.addEventListener("resize", resize);
-    viewport?.addEventListener("scroll", resize);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", resize);
-      viewport?.removeEventListener("resize", resize);
-      viewport?.removeEventListener("scroll", resize);
-    };
-  }, []);
   const view = queueLabels[data.view] ? data.view : "team";
+  const queueLink = ([value, Icon]: (typeof queues)[number]) => <Link href={conversationHref({ view: value, q: data.q || undefined })} key={value} className={view === value ? "is-current" : ""} aria-current={view === value ? "page" : undefined}><Icon size={15} aria-hidden="true" /><span>{queueLabels[value]}</span><strong>{(data.counts[value] || 0).toLocaleString()}</strong></Link>;
   const filters = { ...(data.recipient ? { [data.recipient.kind]: data.recipient.id } : {}), view, q: data.q || undefined, page: data.page > 1 ? String(data.page) : undefined, conversation: selected?.conversation.id, sourcePage: selected && selected.historyPage > 1 ? String(selected.historyPage) : undefined };
   const href = conversationHref({ ...filters, sourcePage: undefined });
   const attention = data.sync.filter((entry) => entry.state !== "ready");
@@ -88,7 +60,7 @@ export function ConversationWorkspace({ data, userId, readOnly }: { data: Worksp
 
   return <section ref={workspace} className="conversation-workspace" aria-label="Customer conversations">
     <header className="conversation-page-header">
-      <div><span className="conversation-eyebrow">Tailored Agents · Relationships</span><h1>Conversations</h1><p><strong>{data.counts.needs_reply || 0}</strong>{data.counts.needs_reply === 1 ? " needs reply" : " need reply"}<span aria-hidden="true"> · </span><strong>{data.counts.unread || 0}</strong> unread<span className="conversation-header-reassurance"><ShieldCheck size={13} aria-hidden="true" />Conversations with prospects & clients.</span></p></div>
+      <div><span className="conversation-eyebrow">Tailored Agents · Relationships</span><h1>Conversations</h1><p><strong>{data.counts.needs_reply || 0}</strong>{data.counts.needs_reply === 1 ? " needs reply" : " need reply"}<span aria-hidden="true"> · </span><strong>{data.counts.unread || 0}</strong> unread</p></div>
       <div className="conversation-header-actions">{!selected && data.recipient ? <button ref={detailsToggle} className="conversation-icon-button conversation-details-toggle" type="button" aria-label={detailsOpen ? "Hide customer details" : "Show customer details"} aria-expanded={detailsOpen} aria-controls="conversation-customer-details" onClick={() => { setDetailsOpen(!detailsOpen); if (!detailsOpen) requestAnimationFrame(() => detailsBack.current?.focus()); }}>{detailsOpen ? <PanelRightClose size={19} aria-hidden="true" /> : <PanelRightOpen size={19} aria-hidden="true" />}</button> : null}{attention.length ? <details className="conversation-connections"><summary className="conversation-icon-button" aria-label={`Channel connections: ${attention.length} need attention`} title="Channel connections need attention"><CircleAlert size={18} aria-hidden="true" /></summary><ConnectionNotices entries={attention} /></details> : null}<button className="conversation-icon-button voice-inbox-launcher" type="button" aria-label="Open browser phone" onClick={() => phone.setExpanded(true)}><Phone size={18} aria-hidden="true" /></button><button className="conversation-icon-button" type="button" onClick={() => router.refresh()} aria-label="Refresh conversations"><RefreshCw size={18} aria-hidden="true" /></button><Link className="conversation-button is-primary" href="/dashboard/inbox/new"><PenSquare size={16} aria-hidden="true" /><span>New conversation</span></Link></div>
     </header>
 
@@ -97,7 +69,11 @@ export function ConversationWorkspace({ data, userId, readOnly }: { data: Worksp
 
     <div className={`conversation-frame ${detailsOpen ? "" : "is-details-closed"}`} data-mobile-pane={pane}>
       <section className="conversation-list-pane" aria-label="Conversation list">
-        <nav className="conversation-queues" aria-label="Conversation queues">{queues.map(([value, Icon]) => <Link href={conversationHref({ view: value, q: data.q || undefined })} key={value} className={view === value ? "is-current" : ""} aria-current={view === value ? "page" : undefined}><Icon size={15} aria-hidden="true" /><span>{queueLabels[value]}</span><strong>{(data.counts[value] || 0).toLocaleString()}</strong></Link>)}</nav>
+        <nav className="conversation-queues" aria-label="Conversation queues">
+          {queues.slice(0,4).map(queueLink)}
+          <details className="conversation-more" key={view}>
+            <summary>More filters</summary><div>{queues.slice(4).map(queueLink)}</div>
+          </details></nav>
         <form className="conversation-search" method="get" aria-label="Search customer conversations"><input type="hidden" name="view" value={view} /><label><Search size={16} aria-hidden="true" /><input aria-label="Search people, businesses or addresses" type="search" name="q" maxLength={120} defaultValue={data.q} placeholder="Search conversations…" /></label><button type="submit" aria-label="Apply conversation search"><ArrowRight size={17} aria-hidden="true" /></button></form>
         <div className="conversation-list-heading"><h2>{queueLabels[view]}</h2><span>{data.total.toLocaleString()} conversation{data.total === 1 ? "" : "s"}</span></div>
         <div className="conversation-list-scroll">{data.items.length ? data.items.map((item) => <ConversationRow key={item.id} item={item} selected={selected?.conversation.id === item.id} view={view} q={data.q} page={data.page} />) : <div className="conversation-empty is-list"><Inbox size={25} aria-hidden="true" /><h3>{data.q ? "No matching conversations" : view === "needs_reply" ? "All caught up" : "No conversations here"}</h3><p>{data.q ? "Try a customer name, business or email address." : "Prospect and client email appears here alongside texts and calls. Find all other email in Mail."}</p>{data.q ? <Link href={conversationHref({ view })}>Clear search</Link> : null}</div>}</div>

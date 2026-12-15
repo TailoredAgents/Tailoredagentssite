@@ -1,5 +1,17 @@
 # Outreach workspace implementation plan
 
+## Working a list — December 15, 2026
+
+1. Import a CSV or select a list. Search within **All**, **New**, **Callbacks**, **Replies** or **Completed**. Callbacks include both due and future calls. Completed shows worked contacts with no pending callback or new reply.
+2. Select a contact. On phones, switch between **Contacts**, **Thread** and **Details**. On desktop, toggle Details to make room for history. The newest activity is at the bottom. Expand **Recording & analysis** for available call recordings.
+3. Check the number before using **Call** or **SMS**. **Note** saves a team-only note without counting a contact attempt or changing assignment.
+4. When an Outreach call ends with that contact open, **Log outcome** opens for review. You can also open it manually. Select an outcome, enter any callback or notes and choose **Save & next** to continue within the current search and filter. Ending a call alone never records an outcome.
+5. After **Reached owner** or **Reached staff**, choose **Book meeting**, review the handoff and confirm with **Book & next**. The appointment and wrap-up save together. To book separately, use **Book appointment** in the thread header.
+
+Local desktop and phone checks used isolated lists and simulated phone service. They do not establish production delivery or recording availability.
+
+## Original implementation plan
+
 December 1, 2026. Status: phases 1–4 implemented in source. Production acceptance remains. The dashboard feature is called **Outreach**. Campaign names come from the team's lists.
 
 Build one workspace where Alex can work through local businesses on the Tailored Agents line and book a meeting for Austin or Jeffrey. Keep the list, contact, conversation and next action together. Use the [Stonegate Partner Outreach workspace](https://github.com/TailoredAgents/StonegateOS/blob/11465873cff0c71312857b34c407586ad8618d03/apps/site/src/app/team/components/OutboundSection.tsx) as the reference for the list and conversation layout, and [Wholesale's call wrap-up](https://github.com/TailoredAgents/Wholesale/blob/032ae5a37d7d0e1d0f957ad5f0237bb83263ec4b/apps/web/src/app/os/prospecting/prospecting-wrap-up-state.ts) for outcomes and appointment handoff.

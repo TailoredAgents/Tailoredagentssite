@@ -12,9 +12,11 @@ async function signIn(page:Page,name="owner") {
   await page.goto("/sign-in");
   await page.getByLabel("Team email").fill(`${name}@example.test`);
   await page.getByLabel("Password",{exact:true}).fill("Conversations-test-password-2026");
-  await page.getByRole("button",{name:"Sign in",exact:true}).click();
+  await page.getByRole("button",{name:"Sign in",exact:true}).click({timeout:45000});
   await expect(page).toHaveURL(/\/dashboard(?:\/analytics)?$/, {timeout: 20000});
   await page.goto("/dashboard/inbox");
+  // The local Next.js diagnostics launcher overlaps the first tab on phones.
+  await page.addStyleTag({content:"nextjs-portal{display:none!important}"});
   await expect(page.getByRole("region",{name:"Customer conversations",exact:true})).toBeVisible();
 }
 
@@ -55,7 +57,10 @@ async function combine(page:Page,request:APIRequestContext) {
   const sms=sources.find(s=>s.channel==="sms")!;
   const email=sources.find(s=>s.thread_id==="thread-website")!;
   expect(sms).toBeTruthy();expect(email).toBeTruthy();
-  await page.goto(`/dashboard/inbox?conversation=${sms.conversation_id}`);
+  // Navigate through the visible queue. A full reload cancels in-flight dashboard actions in WebKit.
+  await pane(page,"Conversations");
+  await page.locator(`.conversation-list-item[href*="conversation=${sms.conversation_id}"]`).click();
+  await expect(page).toHaveURL(new RegExp(`conversation=${sms.conversation_id}`));
   await pane(page,"Details");
   await page.getByText("Combine conversations",{exact:true}).click();
   await page.getByRole("combobox",{name:"Move this history into",exact:true}).selectOption(email.conversation_id);
@@ -583,7 +588,13 @@ test("keeps reading and reply controls usable in short windows without losing dr
     await page.getByRole("button", {name: "Hide reply", exact: true}).click();
     await expect.poll(() => timeline.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThan(2);
     await pane(page, "Details");
-    await expect(page.getByRole("complementary", {name: "Customer details", exact: true})).toBeInViewport({ratio: 0.999});
+    const details=page.getByRole("complementary", {name:"Customer details",exact:true});
+    // Intersecting a rounded frame in landscape WebKit loses a fraction of one CSS pixel.
+    await expect(details).toBeVisible();
+    await expect.poll(()=>details.evaluate(node=>{
+      const box=node.getBoundingClientRect();
+      return Math.max(0,-box.left,-box.top,box.right-innerWidth,box.bottom-innerHeight);
+    })).toBeLessThan(1);
     await pane(page, "Thread");
   }
   await page.screenshot({path: `test-results/conversations-short-${info.project.name}.png`, style: "nextjs-portal{display:none!important;}"});

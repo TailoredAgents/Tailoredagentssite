@@ -1,5 +1,11 @@
 # Unified Inbox
 
+## Shared conversation controls — December 15, 2026
+
+Use **Mine**, **Team**, **Needs reply** or **Unread** for daily work. **More filters** contains the remaining queues. Read down to the newest message. Open **Recording & analysis** on a recorded call to review audio, transcripts and follow-ups.
+
+Inbox and Outreach share the channel tabs. Use the arrow keys to switch tabs, or Home and End to reach the first and last. Expand the editor for longer replies or hide it to read more history. Selecting a tab reopens the editor. Inbox starts compact when there is enough vertical space, including on tall phones. Below 650 pixels of available height, it folds automatically unless you are editing. This replaces the November width-based rule.
+
 ## Daily-work polish — November 11, 2026
 
 Messages use the shared light/dark palette, with more compact sender/time/delivery details and distinct incoming/outgoing surfaces. At phone widths (620 pixels and below), the reply editor starts folded so the history gets the space. Select a channel or **Show reply** to write; hiding the editor or switching mobile panes keeps the existing draft mounted. Existing short-window and focused-editor behavior remains. The dashboard navigation supplies Phone on mobile; desktop retains the Inbox shortcut. [Implementation and local checks](SOFTWARE_DAILY_WORK_POLISH_2026-11-11.md).
