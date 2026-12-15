@@ -4,7 +4,19 @@ December 15, 2026 · Phase 0 comparison and Phase 1 local pilot · Disabled by d
 
 [Plan](EMPLOYEE_AGENT_PLAN.md) · [Architecture](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
-## Employee experience
+The [live evaluation and costs](EMPLOYEE_AGENT_LIVE.md) supersede the simulation-only status below. The first mode remains available as a control. The second uses ordinary conversation in an explicitly configured fictional cohort.
+
+## Multi-record evaluation
+
+With `TA_AGENT_MEETING_ENABLED=true` and `TA_AGENT_ANALYSIS_ENABLED=true`, a selected test account can ask a normal chat question without picking a meeting, workflow or model. Give that account one entry per approved fictional source in `TA_AGENT_MEETINGS`, up to ten. Pin each transcript digest. Only include fictional titles. The web and worker must run the same release with matching configuration. Use a separate project and an isolated database. Never enable this cohort on ordinary employee accounts.
+
+The server selects the authorized collection, revalidates each revision and gives GPT-6.2 Sol medium tools to list, search, read and calculate. The model can combine calls. Each displayed source must have been returned by a recorded read. The previous user requests in this thread provide correction context. Only the newest completed turn can be continued. A stopped, failed or out-of-date turn cannot be silently resumed. Start a new thread when the context limit is reached. The program retains answer text and evidence positions in the protected run, including any source text the model itself quotes in its answer. Access is rechecked before display.
+
+For a no-cost browser run follow the database instructions below, set `TA_AGENT_ANALYSIS_BROWSER=true` and run `npm run test:assistant-chat:browser -- meeting-agent`. Unset that test variable before running the normal suite.
+
+For a separately authorized live trial, [the operator script](../scripts/evaluate-managed.ts) requires the isolated loopback database `ta_agent_evaluation`, an explicit integer `TA_AGENT_EVAL_USD` between 2 and 10, and the worker key for paid steps only. Use `npm run agent:evaluate -- setup` once on a new database. Keep that database intact across restarts. Use `step <case>` to advance one checkpoint, `report` for the ledger and `inspect` for source and cross-owner assertions. Each named case consumes a dollar of trial capacity regardless of actual spending. One dollar stays unallocated. A case name maps to one durable turn. If a deleted session has unresolved usage, keep its full reservation. Only after inspecting the ledger can the operator acknowledge that hold via the comma-separated `TA_AGENT_HELD_CASES` for subsequent cases. No replacement is automatic. Do not rerun setup to renew an allowance. The December 15 trial is closed.
+
+## Single-meeting control
 
 An authorized tester opens a new Assistant chat, checks **Ask about this meeting** next to the fictional meeting title and types “What did Lena promise?” The tester can close the tab, then open the saved thread from history or My work. The answer shows the selected transcript lines, a tentative interpretation, any known audio gap and an **Open meeting** link. Stop ends the local question and asks the worker to reconcile outstanding provider work. Start a new chat for another question.
 
@@ -23,7 +35,7 @@ Source baseline is TA `22a1552` and the current Responses runner. Both paths use
 
 The deterministic baseline records three requests of 100 input and 20 output tokens each. The simulated managed session records 100 input and 20 output tokens total. The expected ledger values are 1,350 and 450 millionths of a dollar. These deliberately different fake counts check arithmetic only. They cannot support a savings claim.
 
-On December 15 the final focused rerun passed 48 chat integration tests and eight desktop and mobile browser cases. Both browser pilot jobs had a completed answer, one settled ledger entry and a deleted simulated session. The broader regression run passed 1,103 tests with 810 environment-dependent skips before the heartbeat check was added. The production build, post-build typecheck, lint and inventory check passed. No hosted session was created.
+On December 15 the final focused rerun passed 48 chat integration tests and eight desktop and mobile browser cases. Both browser pilot jobs had a completed answer, one settled ledger entry and a deleted simulated session. The broader regression run passed 1,103 tests with 810 environment-dependent skips before the heartbeat check was added. The production build, post-build typecheck, lint and inventory check passed. This initial local run used simulated provider sessions. See the separate live results above.
 
 For local reproduction use isolated, disposable PostgreSQL databases on loopback. The chat integration suite drops its test schema. Never point it at a shared database. The browser suite uses the preview seed and simulated provider preload.
 
@@ -33,7 +45,7 @@ For local reproduction use isolated, disposable PostgreSQL databases on loopback
 
 ## Activation and rollback
 
-Keep the hosted switch off until the isolated project, application key, finite trial allowance and storage policy are approved. [Managed sessions retain state](https://developers.openai.com/api/docs/guides/your-data). A supplied question and the selected transcript leave TA. Use a fictional account, fictional questions and synthetic records only. The allowlist pins the transcript hash. It cannot classify the content of a typed question.
+Keep hosted intake off until the isolated project, hosted worker, trial allowance and storage policy are approved. [Managed sessions retain state](https://developers.openai.com/api/docs/guides/your-data). A supplied question and the selected transcript leave TA. Use a fictional account, fictional questions and synthetic records only. The allowlist pins the transcript hash. It cannot classify the content of a typed question.
 
 1. Apply [0087](../db/migrations/0087_managed_meeting_pilot.sql) and deploy the updated website and all legacy workers before enabling intake. Confirm no old worker can claim the new runtime. Keep the existing chat configuration and the normal company allowance.
 2. Set `TA_AGENT_MEETINGS` on the web and worker to the same JSON array. Each entry has `workspace` (UUID), `employee` (user ID), `meeting` (UUID) and `sha256` (lowercase SHA-256 of the exact UTF-8 transcript). Use one entry per employee. Set the meeting to review with at most 12,000 characters. Only the first matching entry appears in chat. Select meeting read access in Assistant settings.
@@ -59,4 +71,4 @@ ORDER BY r.updated_at;
 
 The worker writes intent before creating a session. On an uncertain response it searches [session metadata](https://developers.openai.com/api/docs/guides/agents-api/sessions) for the original `ta_request` UUID. It never automatically creates a replacement. The [pending action](https://developers.openai.com/api/docs/guides/agents-api/tools/functions) and prior output determine whether a tool result still needs submission. A ten-minute deadline stops business work. Unresolved recovery after an additional fifteen minutes, multiple matches or an unexpected identity can require manual review. Check the project for matching sessions, cancel outstanding work, reconcile usage once against the original ledger entry and verify deletion. Preserve uncertain reservations until resolved. Investigate any `review` row or a terminal run with reserved usage. Avoid reissuing the employee request during reconciliation.
 
-The queue stores source revision, digest, line positions and operational events. It never persists transcript excerpts in the chat reply, model receipt or journal. The employee question and thread title follow ordinary chat retention. Rendering fetches the evidence again through the current authorized meeting service. Previously viewed text on an already open device cannot be recalled.
+In single-meeting mode the queue stores source revision, digest, line positions and operational events. It never persists transcript excerpts in the chat reply, model receipt or journal. The employee question and thread title follow ordinary chat retention. Rendering fetches the evidence again through the current authorized meeting service. Previously viewed text on an already open device cannot be recalled.

@@ -15,7 +15,7 @@ import {BACKGROUND_CLIENT,authorizeBackgroundIdentity,releaseBackgroundIdentity,
 import {validateDocumentAttachments,validateTurnDocumentAccess} from './documents';
 import {validateRoutineWork} from './routine-policy';
 import {validateTurnKnowledgeAccess} from './knowledge-lifecycle';
-import {enqueueMeeting,pilotOption,runtimeName,showMeetingAnswer} from './managed/meeting';
+import {buildBrief,enqueueMeeting,pilotOption,runtimeName,showMeetingAnswer} from './managed/meeting';
 import {workCostSchema} from './assignment-contract';
 
 export const NATIVE_CLIENT='ta_native_dashboard';
@@ -74,7 +74,7 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  let turns:ChatTurn[]=[];
  if(threadId){
   if(!(await db.query('SELECT id FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3',[...owner(c),threadId])).rowCount)throw unavailable();
-  turns=(await db.query<ChatTurn>('SELECT id,(engine_state->>\'runtime\'=\'managed-meeting-v1\') AS managed,waiting_action_id,file_ids,user_message,assistant_message,status,activity,created_at,work_plan,employee_replies,budget_managed,max_cost_micros,blocked_reason,(SELECT COALESCE(sum(amount_micros),0) FROM assistant_chat_requests r WHERE r.turn_id=t.id) used_micros FROM assistant_chat_turns t WHERE thread_id=$1 ORDER BY created_at DESC,id DESC LIMIT 101',[threadId])).rows;
+  turns=(await db.query<ChatTurn>('SELECT id,(engine_state ? \'brief\') AS analysis,(engine_state->>\'runtime\'=\'managed-meeting-v1\') AS managed,waiting_action_id,file_ids,user_message,assistant_message,status,activity,created_at,work_plan,employee_replies,budget_managed,max_cost_micros,blocked_reason,(SELECT COALESCE(sum(amount_micros),0) FROM assistant_chat_requests r WHERE r.turn_id=t.id) used_micros FROM assistant_chat_turns t WHERE thread_id=$1 ORDER BY created_at DESC,id DESC LIMIT 101',[threadId])).rows;
  }
  const [threads,settings,connection]=await Promise.all([
   db.query<{id:string;title:string}>('SELECT id,title FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 ORDER BY updated_at DESC,id DESC LIMIT 101',owner(c)),
@@ -87,13 +87,17 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  const [memories,routines,notifications]=connection?await Promise.all([searchMemories(connection),listRoutines(connection),connection.scopes.includes('conversations:read')?listBookingNotifications(connection):{items:[]}]):[{items:[]},{items:[]},{items:[]}];
  const notificationNumberId=connection?(await db.query('SELECT notification_number_id FROM assistant_grants WHERE id=$1',[connection.grantId])).rows[0]?.notification_number_id??'':'';
  const modelUsage=['owner','admin'].includes(c.role)?(await db.query(`SELECT model,count(*)::int requests,count(*) FILTER(WHERE status='completed')::int completed,COALESCE(sum(amount_micros) FILTER(WHERE status='completed'),0)::float8/1000000 estimated,COALESCE(sum(amount_micros) FILTER(WHERE status='reserved'),0)::float8/1000000 reserved FROM assistant_chat_requests WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date GROUP BY model ORDER BY model`,[c.workspace.id])).rows:[];
- return {meetingPilot:!threadId?await pilotOption(connection):undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
+ // Turns are loaded newest first and reversed only for presentation.
+ const last=turns[0];
+ const pilot=!threadId||(last?.analysis&&last.status==='completed')?await pilotOption(connection):undefined;
+ const analysisContext=pilot&&process.env.TA_AGENT_ANALYSIS_ENABLED==='true'?{meetingId:pilot.id,parent:last?.id??null}:undefined;
+ return {analysisContext,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
   backgroundAvailable:process.env.ASSISTANT_BACKGROUND_ENABLED==='true',dictationAvailable:process.env.ASSISTANT_DICTATION_ENABLED!=='false',
   connection:connection?{background:connection.authority==='background',expiresAt:connection.expiresAt.toISOString(),mode:connection.directActions?'direct':connection.scopes.includes('operations:write')?'review':'read',paused:connection.writesPaused,conversations:connection.scopes.includes('conversations:read'),meetings:connection.scopes.includes('meetings:read'),research:connection.scopes.includes('research:use'),sms:connection.scopes.includes('conversations:send'),email:connection.scopes.includes('mail:send'),calls:connection.scopes.includes('voice:send'),routines:connection.scopes.includes('routines:write'),notificationNumberId}:null,
   configured:!!process.env.OPENAI_API_KEY?.trim()&&process.env.ASSISTANT_CHAT_ENABLED!=='false'&&process.env.OPERATIONS_ASSISTANT_ENABLED!=='false',
   monthlyLimit:Number(settings.rows[0]?.monthly_limit_micros??0)/1000000,monthlyUsed:Number(settings.rows[0]?.used??0)/1000000,canManageBudget:['owner','admin'].includes(c.role),viewer:c.role==='viewer'};
 }
-export async function beginChatTurn(p:Principal,threadId:string,id:string,message:string,maxCostDollars=1,fileIds:string[]=[],budgetManaged=false,meetingId?:string){
+export async function beginChatTurn(p:Principal,threadId:string,id:string,message:string,maxCostDollars=1,fileIds:string[]=[],budgetManaged=false,meetingId?:string,analysis?:{parent:string|null}){
  workCostSchema.parse(maxCostDollars);
  return asAssistant(p,[],false,async fresh=>{
   const db=await getDatabasePool().connect();
@@ -102,14 +106,16 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
    await db.query(`INSERT INTO assistant_chat_threads(id,workspace_id,user_id,title) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[threadId,...owner(fresh.context),message.slice(0,100)]);
    if(!(await db.query('SELECT id FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3 FOR UPDATE',[...owner(fresh.context),threadId])).rowCount)throw unavailable();
    const existing=(await db.query('SELECT thread_id,user_message,max_cost_micros,file_ids,budget_managed,engine_state FROM assistant_chat_turns WHERE id=$1',[id])).rows[0];
-   if(existing){if(existing.engine_state?.meetingId!==meetingId||existing.budget_managed!==budgetManaged||JSON.stringify(existing.file_ids)!==JSON.stringify(fileIds)||existing.thread_id!==threadId||existing.user_message!==message||Number(existing.max_cost_micros)!==Math.round(maxCostDollars*1000000))throw new AssistantError('conflict','This request identifier already belongs to another message.',409);await db.query('COMMIT');return false;}
+   if(existing){if(existing.engine_state?.parent!==analysis?.parent||existing.engine_state?.meetingId!==meetingId||existing.budget_managed!==budgetManaged||JSON.stringify(existing.file_ids)!==JSON.stringify(fileIds)||existing.thread_id!==threadId||existing.user_message!==message||Number(existing.max_cost_micros)!==Math.round(maxCostDollars*1000000))throw new AssistantError('conflict','This request identifier already belongs to another message.',409);await db.query('COMMIT');return false;}
    if((await db.query("SELECT id FROM assistant_chat_turns WHERE thread_id=$1 AND status IN ('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown')",[threadId])).rowCount)throw new AssistantError('busy','Wait for the current reply, resume it, or stop it first.',409);
-   if((await db.query(`SELECT 1 FROM assistant_chat_turns WHERE thread_id=$1 AND ($2 OR engine_state->>'runtime'=$3) LIMIT 1`,[threadId,!!meetingId,runtimeName])).rowCount)
+   if(analysis&&!meetingId)throw unavailable();
+   const brief=analysis?await buildBrief(db,fresh,threadId,analysis.parent):undefined;
+   if(!analysis&&(await db.query(`SELECT 1 FROM assistant_chat_turns WHERE thread_id=$1 AND ($2 OR engine_state->>'runtime'=$3) LIMIT 1`,[threadId,!!meetingId,runtimeName])).rowCount)
     throw new AssistantError('new_thread','Start a new chat for another question.',409);
    if(meetingId&&(fileIds.length||maxCostDollars!==1))throw new AssistantError('pilot_input','Ask one meeting question without attachments or custom limits.');
    await validateDocumentAttachments(fresh.context,fileIds,db);
-   await db.query("INSERT INTO assistant_chat_turns(id,thread_id,grant_id,user_message,status,max_cost_micros,file_ids,budget_managed,engine_state) VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8)",[id,threadId,p.grantId,message,Math.round(maxCostDollars*1000000),fileIds,budgetManaged,meetingId?{runtime:runtimeName,meetingId}:null]);
-   if(meetingId)await enqueueMeeting(db,fresh,id,meetingId);
+   await db.query("INSERT INTO assistant_chat_turns(id,thread_id,grant_id,user_message,status,max_cost_micros,file_ids,budget_managed,engine_state) VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8)",[id,threadId,p.grantId,message,Math.round(maxCostDollars*1000000),fileIds,budgetManaged,meetingId?{runtime:runtimeName,meetingId,brief,parent:analysis?.parent}:null]);
+   if(meetingId)await enqueueMeeting(db,fresh,id,meetingId,brief);
    if(fileIds.length)await db.query('INSERT INTO assistant_document_uses(document_id,turn_id) SELECT unnest($1::uuid[]),$2',[fileIds,id]);
    await db.query('UPDATE assistant_chat_threads SET updated_at=now() WHERE id=$1',[threadId]);
    await db.query('COMMIT');return true;

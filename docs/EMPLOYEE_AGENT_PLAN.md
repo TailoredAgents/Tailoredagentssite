@@ -2,7 +2,7 @@
 
 **Proposed December 15, 2026 · Tailored Agents internal product**
 
-Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). The [first meeting pilot](EMPLOYEE_AGENT_PILOT.md) is implemented behind an off-by-default switch. The existing Assistant continues to run. Unscripted provider trials and employee acceptance remain open.
+Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). The first [live managed evaluation](EMPLOYEE_AGENT_LIVE.md) used fictional records and fresh worker processes. Both pilot switches remain off by default. The current Assistant continues to serve employees. Hosted operation, real-data approval and employee acceptance remain open.
 
 [Engineering decisions](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance and rollout](EMPLOYEE_AGENT_ACCEPTANCE.md) · [Current release evidence](OPERATIONS_ASSISTANT_RELEASE.md)
 
@@ -68,6 +68,18 @@ Each row is a milestone with a working demonstration. Ship small changes on `mai
 
 **Critical path.** Start with 0 → 1 → 2 → 3. Build the verification and permissions pieces into the first use case. Begin the Mail capability check, worker deployment design and sandbox feasibility review during 0. After 2, computer experiments on synthetic files can proceed independently of communication approvals. A blocked provider should delay only the affected capability. Usability and mobile checks belong in every milestone.
 
+## How the eight phases fit together
+
+The architecture follows the [December 15 Liftoff review](EMPLOYEE_AGENT_LIVE.md#what-transfers-from-liftoff). The phases describe what TA can safely offer. They do not specify the model's sequence of actions.
+
+- **0–1 · Learn from actual work.** Start with a fresh objective, verify facts and decisions independently, keep failed attempts visible and test a change of mind. Use GPT-6.2 Sol as the executive candidate. Compare a stronger model only on problems where it could improve a measured outcome. Preserve the existing model default during the trial.
+- **2 · Ground the answer and editable work.** Keep one conversation with multiple independent assignments. Give the model the permitted tool catalog, relevant personal instructions, shared guidance and links to authorized records. Bind replies to the intended work and its source versions. Enable private drafts and evidence-backed revisions before external actions. Let the Agent choose the methods.
+- **3 · Own a responsibility.** Record the accountable employee, goal, deadline and timezone, source permissions, dependencies, wake event, next check and measurable completion conditions. Sleep between events. One durable claim per source version can trigger reassessment. Conversational changes supersede old instructions and invalidate affected drafts. Pause, redirect, revoke and cancel must reach queued work and any delegated children. Notify only for material decisions, blockers, changes or completion.
+- **4 · Operate as a company.** Every tool checks the current employee, workspace and resource. Role descriptions can guide relevance but never grant authority. Keep personal memory and private projects separate from explicitly published company knowledge. A handoff shares an approved brief and accessible sources with one new accountable owner. Verify recipient access and acceptance before transferring responsibility. Preserve communication, financial and consequential-action controls across native tools and MCP.
+- **5 · Use a computer when useful.** Allow the model to request isolated Render compute for browsing, software, analysis, Office or PDF work. Version editable sources and exports outside the machine. Verify bytes, render documents and slides, recalculate sheets and run software tests before claiming quality. Recover on a fresh guest from verified inputs. Add live viewing, human takeover and private authentication with input masking and a clear return of control.
+- **6 · Delegate and revise.** Give native specialists limited evidence, authority and budget. Let the parent reconcile disagreements and verify results. Support corrections to a specific version, non-destructive recovery and shared project work without exposing unrelated conversations.
+- **7 · Work anywhere.** Carry the same authenticated assignment, evidence and controls between browser, phone, real-time voice and an explicitly paired local computer. Test interruption, natural corrections, private sign-in and revocation. Complete hardening and employee acceptance before changing ordinary routing.
+
 ## What to connect, in order
 
 | Priority | Workspace | Practical capability and remaining work |
@@ -88,8 +100,8 @@ Each row is a milestone with a working demonstration. Ship small changes on `mai
 4. Test GPT-6.2 Sol against the current configuration before changing defaults. Preserve existing cost commitments and gated escalation. Remove arbitrary workflow restrictions incrementally once the new path proves it can manage time, costs and repetition.
 5. Use internal employee work as the first proving ground. A customer-facing agent would need separate tenancy, onboarding, contracts, support, isolation testing and economics. Keep customer rollout outside this migration.
 
-## First implementation assignment
+## First implementation assignment and current gate
 
-Build **“Ask about this meeting”** from the existing chat using synthetic records. Include the current Responses baseline, managed runtime switch, a real read-only function, a persisted worker checkpoint, source links, denial after revocation and an independent result check. Demonstrate the employee leaving and returning. Keep existing conversations on their original runtime. No computer, outgoing messages or business writes are needed for this first demonstration.
+The [first controlled evaluation](EMPLOYEE_AGENT_LIVE.md) exercised meeting questions, independent tool selection, verified sources, a change of objective and recovery in the existing chat stack. The original Assistant also reached the correct initial dispatch decision. One managed correction failed despite accurate quotes. Keep the default unchanged.
 
-Use the [implementation notes](EMPLOYEE_AGENT_ENGINEERING.md#first-build-sequence) and [acceptance record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run) to start. The first release decision is whether this path produces a more useful, recoverable answer at an acceptable cost. Expanding the tool catalog comes after that evidence.
+The next gate is an unattended hosted run with fictional accounts. Verify that a worker restart during a pending tool call, an access change, a fresh arithmetic correction and deletion all reconcile correctly. Then proceed to private draft work using A5–A7. Record hosted results separately from the [local pilot](EMPLOYEE_AGENT_PILOT.md) and preserve the [acceptance scorecard](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard).

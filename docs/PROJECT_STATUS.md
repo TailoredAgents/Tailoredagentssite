@@ -10,7 +10,7 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
-December 15, 2026 — [From Assistant to Agent](EMPLOYEE_AGENT_PLAN.md) now has a [read-only meeting pilot and recovery runbook](EMPLOYEE_AGENT_PILOT.md). Website migration 0087 adds a managed queue and worker heartbeat. Local fictional records and simulated provider replies exercise both runtimes. Responses remains the default. The hosted worker, dedicated key, paid comparison and live acceptance are still pending. See the [engineering plan](EMPLOYEE_AGENT_ENGINEERING.md) and [acceptance cases](EMPLOYEE_AGENT_ACCEPTANCE.md).
+December 15, 2026 — [From Assistant to Agent](EMPLOYEE_AGENT_PLAN.md) now has [live fictional results and costs](EMPLOYEE_AGENT_LIVE.md) and a [two-mode pilot runbook](EMPLOYEE_AGENT_PILOT.md). Managed GPT-6.2 Sol used independent tools and handled a changed objective. The first correction failed arithmetic. A subsequent calculator-assisted recheck passed. All eight sessions were deleted, with one usage reservation open. Responses remains the default. Hosted worker acceptance, retention approval, broader service access and everyday use remain open.
 
 December 15, 2026 — [Home](OPERATING_MODEL_GUIDE.md#start-on-home) combines Overview and My day at `/dashboard`. Mine and Team switch daily priorities. Business totals remain workspace-wide. Old My day links redirect and preserve Team.
 

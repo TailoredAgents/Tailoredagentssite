@@ -548,6 +548,52 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
    expect(JSON.stringify(secondJob.fetcher.mock.calls)).not.toContain(commitment);
    expect(JSON.stringify(fetcher.mock.calls)).not.toContain(quote);
   });
+  it('keeps a managed correction bound to the latest employee question and actual tool output',async()=>{
+   const p=await nativePrincipal(owner,'chat-session'),thread=randomUUID(),id=randomUUID();
+   const send=(request:string,parent:string|null)=>beginChatTurn(p,thread,request,question,1,[],true,meeting,{parent});
+   await expect(send(id,null)).rejects.toThrow('unavailable');
+   vi.stubEnv('TA_AGENT_ANALYSIS_ENABLED','true');
+   expect((await chatState(owner,'chat-session')).analysisContext).toEqual({parent:null,meetingId:meeting});
+   await send(id,null);
+   const session={id:'ses_multi',metadata:{ta_request:id},agent:{model:'gpt-6.2-sol',multi_agent:{enabled:false}},
+    environment:{type:'none'},spend_control:{limit:50,consumed:0},usage:null,status:'idle',required_actions:[]};
+   const calls=[{type:'function_call',name:'read_meeting',arguments:{id:meeting},call_id:'source',turn_id:'t'},
+    {type:'function_call',name:'calculate',arguments:{expression:'1+1'},call_id:'math',turn_id:'t'}];
+   const step=async()=>{
+    await pool.query('UPDATE assistant_meeting_runs SET next_check=now() WHERE turn_id=$1',[id]);
+    await runMeetingStep();
+   };
+   const fetcher=vi.fn().mockResolvedValueOnce(Response.json(session))
+    .mockResolvedValueOnce(Response.json({...session,status:'requires_action',required_actions:calls}))
+    .mockResolvedValueOnce(new Response(null,{status:204}))
+    .mockResolvedValueOnce(Response.json(session))
+    .mockResolvedValueOnce(Response.json({id:'t',status:'completed',usage:null}))
+    .mockResolvedValueOnce(Response.json(session))
+    .mockResolvedValueOnce(Response.json({id:'t',status:'completed',usage:{input_tokens:100,input_tokens_details:{cached_tokens:50},output_tokens:10,total_tokens:110}}))
+    .mockResolvedValueOnce(Response.json({data:[{id:'t',status:'completed'}],has_more:false}))
+    .mockResolvedValueOnce(Response.json({has_more:false,data:[
+     ...calls.map(c=>({type:'function_call_output',turn_id:'t',call_id:c.call_id,status:'completed'})),
+     {type:'message',role:'assistant',phase:'final_answer',turn_id:'t',status:'completed',content:[{type:'output_text',
+      text:JSON.stringify({answer:'She agreed to send a quote.',citations:[{id:meeting,quote:commitment}]})}]}]}));
+   vi.stubGlobal('fetch',fetcher);
+   await step();await step();await step();
+   expect((await chatState(owner,'chat-session',thread)).turns[0].used_micros).toBe('1000000');
+   await step();
+   const result=await chatState(owner,'chat-session',thread);
+   expect(result.turns[0].citations).toEqual([{id:meeting,quote:commitment}]);
+   expect(result.turns[0].used_micros).toBe('230');
+   expect(result.analysisContext?.parent).toBe(id);
+   await expect(send(randomUUID(),null)).rejects.toThrow('unavailable');
+   const reply=randomUUID();
+   await send(reply,id);
+   expect((await chatState(owner,'chat-session',thread)).analysisContext).toBeUndefined();
+   expect((await pool.query('SELECT engine_state FROM assistant_chat_turns WHERE id=$1',[reply])).rows[0].engine_state.brief.prior).toEqual([question]);
+   await pool.query('UPDATE meetings SET revision=revision+1 WHERE id=$1',[meeting]);
+   const changed=await chatState(owner,'chat-session',thread);
+   expect(changed.turns[0].citations).toBeUndefined();
+   expect(changed.turns[0].assistant_message).not.toContain('agreed');
+   vi.stubEnv('TA_AGENT_ANALYSIS_ENABLED','false');
+  });
   it('hides intake and fails closed if the managed worker is offline',async()=>{
    await pool.query("UPDATE assistant_meeting_worker SET seen_at=now()-interval '2 minutes'");
    expect((await chatState(owner,'chat-session')).meetingPilot).toBeUndefined();

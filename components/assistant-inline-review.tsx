@@ -3,12 +3,12 @@ import {useEffect,useState} from 'react';
 import type {AssistantEmail,EmailEnvelope} from '@/lib/assistant/email-contract';
 type Review={id:string;tool:string;status:string;inputHash:string;input:Record<string,unknown>;review:Record<string,unknown>;result:unknown;stale:boolean;canApprove:boolean};
 type MailReview={sender:{email:string};recipient?:string;envelope?:EmailEnvelope;subject:string;text:string;notice:string};
-export function AssistantInlineReview({id,onChanged}:{id:string;onChanged:()=>void}){
+export function AssistantInlineReview({id,onChanged}:{id:string;onChanged:(resolved:boolean)=>void}){
  const [value,setValue]=useState<Review|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[confirmed,setConfirmed]=useState(false),[editing,setEditing]=useState(false),[draft,setDraft]=useState<AssistantEmail|null>(null);
  async function request(payload?:unknown){const response=await fetch('/api/assistant/reviews'+(payload?'':'?id='+encodeURIComponent(id)),payload?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'});const data=await response.json();if(!response.ok)throw new Error(data.error_description??'This review is unavailable.');return data as Review;}
  useEffect(()=>{let active=true;request().then(v=>{if(active){setValue(v);setConfirmed(false);}}).catch(e=>{if(active)setError(e.message);});return()=>{active=false;};},[id]);
  async function act(operation:'approve'|'reject'|'status'|'edit'){
-  if(!value)return;setBusy(true);setError('');try{const payload=operation==='edit'&&draft?{operation,id:value.id,inputHash:value.inputHash,text:draft.text,subject:draft.subject,to:draft.to,cc:draft.cc??[],bcc:draft.bcc??[],attachments:draft.attachments??[]}:{operation,id:value.id,...(operation==='status'?{}:{inputHash:value.inputHash})};setValue(await request(payload));setConfirmed(false);setEditing(false);onChanged();}catch(e){setError(e instanceof Error?e.message:'The review could not finish.');}finally{setBusy(false);}
+  if(!value)return;setBusy(true);setError('');try{const payload=operation==='edit'&&draft?{operation,id:value.id,inputHash:value.inputHash,text:draft.text,subject:draft.subject,to:draft.to,cc:draft.cc??[],bcc:draft.bcc??[],attachments:draft.attachments??[]}:{operation,id:value.id,...(operation==='status'?{}:{inputHash:value.inputHash})};const next=await request(payload);setValue(next);setConfirmed(false);setEditing(false);onChanged(next.status!=='awaiting_approval');}catch(e){setError(e instanceof Error?e.message:'The review could not finish.');}finally{setBusy(false);}
  }
  const email=value?.tool==='send_email'?value.review.email as MailReview:undefined,pending=value?.status==='awaiting_approval';
  return <section className="assistant-inline-review" aria-label="Action review"><h3>{email?'Email review':'Action review'}</h3>{error&&<p role="alert">{error}</p>}{!value&&!error&&<p>Loading review…</p>}{value&&<>

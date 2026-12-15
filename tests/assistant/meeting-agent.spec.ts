@@ -29,7 +29,9 @@ test('meeting pilot survives closing chat and restarting the worker between ever
   await post({operation:'connect',mode:'read',conversations:false,meetings:true});
   await post({operation:'budget',dollars:25});
   await page.reload();
-  await page.getByLabel(/Ask about this meeting/).check();
+  const analysis=process.env.TA_AGENT_ANALYSIS_BROWSER==='true';
+  if(analysis)await expect(page.getByText(/Read-only pilot · Use fictional/)).toBeVisible();
+  else await page.getByLabel(/Ask about this meeting/).check();
   await page.getByLabel('Message your assistant').fill('What did Lena promise?');
   await page.getByRole('button',{name:'Send',exact:true}).click();
   await expect(page.getByText('Queued',{exact:true}).first()).toBeVisible();
@@ -48,8 +50,23 @@ test('meeting pilot survives closing chat and restarting the worker between ever
   }
   const reopened=await context.newPage();
   await reopened.goto(location);
-  await expect(reopened.getByText(commitment,{exact:true})).toBeVisible();
+  if(analysis)await reopened.getByText('Sources · 1',{exact:true}).click();
+  await expect(reopened.getByText(commitment,{exact:!analysis})).toBeVisible();
   await expect(reopened.getByRole('link',{name:'Open meeting'})).toHaveAttribute('href','/dashboard/meetings/'+meeting);
+  if(analysis){
+   await reopened.getByLabel('Message your assistant').fill('And what was just a suggestion?');
+   await reopened.getByRole('button',{name:'Send',exact:true}).click();
+   await expect(reopened.getByText('Queued',{exact:true}).first()).toBeVisible();
+   const second=(await db.query('SELECT engine_state FROM assistant_chat_turns WHERE thread_id=$1 AND id<>$2',[thread,id])).rows[0];
+   expect(second.engine_state.parent).toBe(id);
+   expect(second.engine_state.brief.prior).toEqual(['What did Lena promise?']);
+   await reopened.getByRole('button',{name:'Stop',exact:true}).click();
+   await expect(reopened.getByText('Interrupted',{exact:true}).first()).toBeVisible();
+   await db.query("UPDATE assistant_meeting_runs SET next_check=now() WHERE stage='queued'");
+   await promisify(execFile)(process.execPath,['--conditions=react-server','--require','./tests/assistant/meeting-provider.cjs',
+    '--import','tsx','scripts/run-meeting-agent.ts','--once'],{env:{...process.env,DATABASE_URL:url,
+     TA_AGENT_OPENAI_KEY:'fake-meeting',TA_AGENT_MEETINGS:JSON.stringify([entry])}});
+  }
   await reopened.getByRole('button',{name:'Start a new chat'}).click();
   await expect(reopened.getByLabel('Message your assistant')).toBeEnabled();
  }finally{await db.end();}

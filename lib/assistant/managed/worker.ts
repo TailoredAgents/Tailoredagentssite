@@ -4,7 +4,9 @@ import {principal} from '../oauth';
 import {assertTurnActive} from '../chat-store';
 import {chatLease} from '../chat-lease';
 import {DEFAULT_PROFILE} from '../model-policy';
-import {runtimeName,limitCents,readMeeting,reserveMicros,verifyAnswer} from './meeting';
+import {analyst,executeRead,verifyAnalysis,type RecordView} from './analysis';
+import type {AgentSession} from 'openai/resources/beta/agents/agents';
+import {readCollection,runtimeName,limitCents,readMeeting,reserveMicros,verifyAnswer} from './meeting';
 import {charge,InvalidSession,managedProvider,pendingRead} from './provider';
 import {checkpoint,claim,release,type Job} from './queue';
 
@@ -19,7 +21,43 @@ async function source(job:Job){
  if(!grant)return null;
  const p=await principal(grant);
  await assertTurnActive(p,job.turn_id);
- return readMeeting(p,job.meeting_id,job);
+ if(job.brief)return readCollection(p,job.brief);
+ return [await readMeeting(p,job.meeting_id,job)];
+}
+
+function priorReads(job:Job){
+ return job.events.flatMap(e=>e.event==='read_intent'?e.calls??[]:[]);
+}
+
+async function supplyReads(job:Job,session:AgentSession,provider:ReturnType<typeof managedProvider>,records:RecordView[]){
+ const existing=priorReads(job);
+ const actions=session.required_actions;
+ if(actions[0]?.type!=='function_call')throw new InvalidSession();
+ const turn=job.provider_turn??actions[0].turn_id;
+ if(!turn||!actions.length)throw new InvalidSession();
+ const accepted=new Set(job.events.flatMap(e=>e.event==='submitted'?e.calls?.map(c=>c.id)??[]:[]));
+ const pending=[];
+ const intents=[];
+ for(const action of actions){
+  if(action.type!=='function_call'||action.turn_id!==turn||!action.call_id)throw new InvalidSession();
+  let read;
+  try{read=executeRead(action,records);}catch{throw new InvalidSession();}
+  const earlier=existing.find(r=>r.id===action.call_id);
+  if(earlier){
+   if(earlier.digest!==read.receipt.digest)throw new InvalidSession();
+   if(accepted.has(earlier.id)||await provider.hasOutput(session.id,turn,earlier.id))continue;
+  }else intents.push(read.receipt);
+  pending.push(read);
+ }
+ if(!pending.length)return;
+ if(new Set(pending.map(r=>r.receipt.id)).size!==pending.length)throw new InvalidSession();
+ if(intents.length)await checkpoint(job,{stage:'submitting',event:'read_intent',active:true,
+  turn,call:job.call_id??intents[0].id,calls:intents});
+ // Recheck authority after journaling and immediately before releasing evidence.
+ const fresh=await source(job).catch(()=>null);
+ if(!fresh||JSON.stringify(fresh)!==JSON.stringify(records))return;
+ await provider.submitReads(session.id,turn,pending.map(r=>({call_id:r.receipt.id,output:r.output})));
+ await checkpoint(job,{stage:'observing',event:'submitted',calls:pending.map(r=>r.receipt)});
 }
 
 async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
@@ -34,7 +72,7 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
    return checkpoint(job,{stage:'deleted',event:'not_dispatched',failure:expired?stopped:denied,cost:noCharge});
   await checkpoint(job,{stage:'creating',event:'create_intent',active:true});
   // A crash after this checkpoint is ambiguous. Only look up the original request.
-  const session=await provider.start(job.turn_id,job.user_message);
+  const session=await provider.start(job.turn_id,job.user_message,job.brief);
   if(session.metadata?.ta_request!==job.turn_id||!session.id)throw new InvalidSession();
   return checkpoint(job,{stage:'observing',event:'created',session:session.id});
  }
@@ -53,7 +91,7 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  if(session.id!==id||session.metadata?.ta_request!==job.turn_id)throw new InvalidSession();
  const active=job.status==='running'&&!expired;
  const current=active?await source(job).catch(()=>null):null;
- const valid=session.agent.model===DEFAULT_PROFILE.model&&session.environment.type==='none'&&
+ const valid=session.agent.model===(job.brief?analyst:DEFAULT_PROFILE).model&&session.environment.type==='none'&&
   session.spend_control.limit===limitCents&&!session.agent.multi_agent.enabled;
  const running=session.status==='in_progress'||session.status==='requires_action';
  if(!current||!valid||session.status==='failed'||session.status==='budget_reached'){
@@ -68,6 +106,7 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  }
  if(session.status==='in_progress')return;
  if(session.status==='requires_action'){
+  if(job.brief)return supplyReads(job,session,provider,current);
   const call=pendingRead(session);
   if(job.call_id&&(call.call_id!==job.call_id||call.turn_id!==job.provider_turn))throw new InvalidSession();
   // Acknowledged submissions may remain visible while the session catches up.
@@ -79,18 +118,25 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
   // A lost acknowledgement is reconciled from required_actions on the next poll.
   const fresh=await source(job).catch(()=>null);
   if(!fresh)return;
-  await provider.submit(id,call.turn_id,call.call_id,fresh.lines,fresh.partial);
+  await provider.submit(id,call.turn_id,call.call_id,fresh[0].lines,fresh[0].partial);
   return checkpoint(job,{stage:'observing',event:'submitted'});
  }
  if(session.status!=='idle')throw new InvalidSession();
- const cost=charge(session);
+ let cost=charge(session);
+ if(!cost&&job.provider_turn){
+  const usage=await provider.terminalUsage(id,job.provider_turn);
+  if(usage)cost=charge({...session,usage});
+ }
+ if(!cost&&job.events.filter(e=>e.event==='awaiting_usage').length<6)
+  return checkpoint(job,{stage:job.stage,event:'awaiting_usage'});
  if(!job.call_id||!job.provider_turn||!cost||cost.micros>reserveMicros)
   return checkpoint(job,{stage:'cleaning',event:'incomplete',failure,cost});
- const output=await provider.result(id,job.provider_turn,job.call_id);
+ const reads=priorReads(job);
+ const output=await provider.result(id,job.provider_turn,job.call_id,job.brief?reads.map(r=>r.id):undefined);
  const fresh=await source(job).catch(()=>null);
  if(!fresh)return checkpoint(job,{stage:'cleaning',event:'source_changed',failure:denied,cost});
  let evidence;
- try{evidence=verifyAnswer(output,fresh.lines);}
+ try{evidence=job.brief?verifyAnalysis(output,fresh,reads):verifyAnswer(output,fresh[0].lines);}
  catch{return checkpoint(job,{stage:'cleaning',event:'invalid_quotes',failure,cost});}
  await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost});
 }

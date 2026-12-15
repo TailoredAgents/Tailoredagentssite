@@ -2,7 +2,7 @@
 
 [Product and sequence](EMPLOYEE_AGENT_PLAN.md) · [Verification](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
-Proposed December 15, 2026 against TA `265f8cd`. Paths in the baseline exist today. The [meeting pilot runbook](EMPLOYEE_AGENT_PILOT.md) identifies what is implemented in 0087 and verified with simulated replies. Broader capabilities below remain design proposals. Verify provider behavior against the selected project before activation.
+Proposed December 15, 2026 against TA `265f8cd`. Paths in the baseline exist today. The [meeting pilot runbook](EMPLOYEE_AGENT_PILOT.md) identifies what is implemented in 0087 and verified with simulated replies. Broader capabilities below remain design proposals. The [TA live evaluation](EMPLOYEE_AGENT_LIVE.md) covers the first successful provider calls, failure cases and remaining acceptance gates.
 
 ## What the baseline actually does
 
@@ -40,6 +40,14 @@ Liftoff’s [runtime decision](https://github.com/TailoredAgents/Liftoff/blob/5d
 4. **Connect a managed session with no sandbox.** Verify application key scopes and accessible models in an isolated project per the [quickstart](https://developers.openai.com/api/docs/guides/agents-api/quickstart). Use the [no-environment configuration](https://developers.openai.com/api/docs/guides/agents-api/configuration). Initially expose narrow meeting reads and transcript excerpts through [function tools](https://developers.openai.com/api/docs/guides/agents-api/tools/functions). Exercise a denial as well as a successful answer.
 5. **Make it recoverable.** Run a dedicated worker with a durable queue, heartbeats and a recovery scan. Surface updates through existing work APIs. Close the tab and restart the worker mid-call. Recheck permission and source evidence before presenting the saved answer. Verify deletion and settle usage.
 6. **Pilot a normal question.** Offer the path to a selected pilot account behind server-side workspace, employee and capability switches. No employee-facing model picker. Compare the answer and cost with the baseline. Decide whether to expand to private draft creation using A5–A7.
+
+## December 15 implementation decisions
+
+Use the same [provider adapter](../lib/assistant/managed/provider.ts), [worker](../lib/assistant/managed/worker.ts), chat store, lease and ledger for both pilot versions. The application records a bounded set of authorized meeting versions at intake. A continuation binds to the latest completed question in that employee thread. The model receives prior user requests and rereads sources. No old assistant answer becomes an authoritative input. A new managed session can carry out each turn without keeping an idle remote session alive.
+
+The [analysis tools](../lib/assistant/managed/analysis.ts) expose discovery, search, individual reads and arithmetic. Selection, grouping and order belong to the harness. A batch of read calls has a durable intent per call with its ID, input and output digest and visible line indices. A result must belong to the matching root turn. Resolve each citation against what was actually disclosed, then reload current permissions and evidence on display. The synthesis may itself contain private information. Store it only within its protected assignment and include it in future retention and deletion policies.
+
+The current private pilot uses the existing workspace lease, read-only tools and operator-configured fictional corpus. Before extending this to company data, move from transcript hashes to permission-filtered service discovery and explicit data-class policies, including revocation and retention. Extend existing project, document, routine and review services. Add an independent supervised worker for real unattended acceptance. Keep the legacy privacy cleanup cron operational until its duties have a verified replacement.
 
 ## State that must survive a restart
 

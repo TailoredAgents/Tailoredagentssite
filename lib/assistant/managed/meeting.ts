@@ -9,6 +9,7 @@ import {asAssistant} from '../access';
 import {AssistantError} from '../config';
 import type {Principal} from '../oauth';
 import type {ChatTurn} from '../chat-contract';
+import {analyst,type Brief,type Analysis} from './analysis';
 import {DEFAULT_PROFILE} from '../model-policy';
 
 export const runtimeName='managed-meeting-v1';
@@ -52,11 +53,34 @@ export async function pilotOption(p:Principal|null){
  if(source)return {id:source.id,title:source.title};
 }
 
+// Internal evaluation only. An API client cannot supply a collection or historical messages.
+export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:string|null):Promise<Brief>{
+ if(process.env.TA_AGENT_ANALYSIS_ENABLED!=='true')throw unavailable();
+ const history=(await db.query(`SELECT t.id,t.user_message,t.status,t.engine_state FROM assistant_chat_turns t
+  JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE c.id=$1 AND c.workspace_id=$2 AND c.user_id=$3
+  ORDER BY t.created_at DESC,t.id DESC LIMIT 21`,[thread,p.context.workspace.id,p.context.user.id])).rows;
+ if((history[0]?.id??null)!==parent||history.length>20||history.some(t=>t.status!=='completed'||!t.engine_state?.brief))throw unavailable();
+ const sources:Source[]=[];
+ for(const entry of allowed(p)){
+  const record=await readMeeting(p,entry.meeting);
+  sources.push({meeting_id:entry.meeting,revision:record.revision,transcript_hash:record.hash});
+ }
+ if(!sources.length||sources.length>10)throw unavailable();
+ if(history.some(t=>t.engine_state.brief.sources.some((s:Source)=>!sources.some(n=>n.meeting_id===s.meeting_id))))throw unavailable();
+ return {sources,prior:history.reverse().map(t=>t.user_message)};
+}
+export async function readCollection(p:Principal,brief:Brief){
+ const records=[];
+ for(const ref of brief.sources)records.push(await readMeeting(p,ref.meeting_id,ref));
+ return records;
+}
+
 // Called inside the existing intake transaction. Both runtimes debit the same monthly allowance.
-export async function enqueueMeeting(db:PoolClient,p:Principal,turn:string,id:string){
+export async function enqueueMeeting(db:PoolClient,p:Principal,turn:string,id:string,brief?:Brief){
  if(process.env.TA_AGENT_MEETING_STOP==='true'||process.env.TA_AGENT_MEETING_ENABLED!=='true'||process.env.ASSISTANT_CHAT_ENABLED==='false')throw unavailable();
  if(!await workerReady(db))throw new AssistantError('worker_offline','The meeting pilot is offline. Please try again later.',503);
- const source=await readMeeting(p,id);
+ const source=await readMeeting(p,id,brief?.sources[0]);
+ const profile=brief?analyst:DEFAULT_PROFILE;
  const workspace=p.context.workspace.id;
  const settings=(await db.query("SELECT monthly_limit_micros,uncapped FROM assistant_chat_settings WHERE workspace_id=$1 FOR UPDATE",[workspace])).rows[0];
  const month=(await db.query("SELECT to_char(now() AT TIME ZONE 'America/New_York','YYYY-MM-01') AS month")).rows[0].month;
@@ -66,7 +90,7 @@ export async function enqueueMeeting(db:PoolClient,p:Principal,turn:string,id:st
   [workspace,month,reserveMicros,settings.uncapped,settings.monthly_limit_micros])).rowCount)
   throw new AssistantError('budget_exhausted','The meeting pilot needs $1 available in the company allowance.',429);
  await db.query(`INSERT INTO assistant_chat_requests(id,turn_id,workspace_id,month,step,amount_micros,model,effort)
-  VALUES($1,$1,$2,$3,1,$4,$5,$6)`,[turn,workspace,month,reserveMicros,DEFAULT_PROFILE.model,DEFAULT_PROFILE.effort]);
+  VALUES($1,$1,$2,$3,1,$4,$5,$6)`,[turn,workspace,month,reserveMicros,profile.model,profile.effort]);
  await db.query(`INSERT INTO assistant_meeting_runs(turn_id,meeting_id,revision,transcript_hash) VALUES($1,$2,$3,$4)`,
   [turn,id,source.revision,source.hash]);
 }
@@ -92,11 +116,21 @@ export function verifyAnswer(text:string,lines:string[]){
  return {finding:parsed.finding,indices};
 }
 
-// Only store line numbers. Resolve text and links again under the viewing employee's current access.
+// Store citation positions. Resolve text and links again under the viewing employee's current access.
 export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(!p||turn.status!=='completed')return;
  const run=(await getDatabasePool().query('SELECT * FROM assistant_meeting_runs WHERE turn_id=$1',[turn.id])).rows[0];
  if(!run?.evidence)return;
+ if(run.evidence.references){
+  const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
+   WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
+  const records=await readCollection(p,entry?.engine_state?.brief).catch(()=>null);
+  if(!records)return;
+  const saved=run.evidence as Analysis;
+  turn.assistant_message=saved.answer;
+  turn.citations=saved.references.map(({id,line})=>({id,quote:records.find(r=>r.id===id)!.lines[line]}));
+  return;
+ }
  const source=await readMeeting(p,run.meeting_id,run).catch(()=>null);
  if(!source)return;
  const result=evidence.parse(run.evidence);

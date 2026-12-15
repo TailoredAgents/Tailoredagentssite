@@ -77,6 +77,10 @@ test('employee enables native chat, completes a tool action, and resumes private
  const inline=chat.getByRole('region',{name:'Action review',exact:true});
  await expect(inline.getByRole('button',{name:'Approve this change',exact:true})).toBeDisabled();
  await inline.getByLabel('I reviewed the exact change above.').check();
+ // Reproduce a slow wake-up even when the local worker completes immediately.
+ const stale=await (await page.request.get('/api/assistant/chat?thread='+pending.id)).json();
+ expect(stale.turns[0].status).toBe('waiting');
+ await page.route('**/api/assistant/chat?thread='+pending.id,route=>route.fulfill({json:stale}),{times:1});
  await inline.getByRole('button',{name:'Approve this change',exact:true}).click();
  await expect(chat.getByText('Your onboarding goal is saved.',{exact:true})).toBeVisible({timeout:60000});
  const completed=(await (await page.request.get('/api/assistant/chat?thread='+pending.id)).json()).turns[0];

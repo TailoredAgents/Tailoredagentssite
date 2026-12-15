@@ -2,10 +2,12 @@ import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import type {Source,verifyAnswer} from './meeting';
+import type {Brief,ReadReceipt,Analysis} from './analysis';
 import type {charge} from './provider';
 
 type Stage='queued'|'creating'|'observing'|'submitting'|'cleaning'|'deleted'|'review';
 export type Job=Source&{
+ brief?:Brief;events:{event:string;calls?:ReadReceipt[]}[];
  turn_id:string;grant_id:string;user_message:string;stage:Stage;status:string;expires_at:Date;
  session_id:string|null;provider_turn:string|null;call_id:string|null;token:string;
 };
@@ -16,7 +18,7 @@ export async function claim(){
   await db.query('BEGIN');
   // Share the workspace lock with Responses. Never hold a database lock during a provider call.
   await db.query('SELECT pg_advisory_xact_lock(8129130055)');
-  const job=(await db.query<Job>(`SELECT r.*,t.status,t.grant_id,t.user_message FROM assistant_meeting_runs r
+  const job=(await db.query<Job>(`SELECT r.*,t.status,t.grant_id,t.user_message,t.engine_state->'brief' brief FROM assistant_meeting_runs r
    JOIN assistant_chat_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
    WHERE r.stage NOT IN ('deleted','review') AND r.next_check<=now()
    AND (t.lease_until IS NULL OR t.lease_until<now())
@@ -35,7 +37,7 @@ export async function claim(){
 
 type Change={
  stage:Stage;event:string;session?:string;turn?:string;call?:string;
- evidence?:ReturnType<typeof verifyAnswer>;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
+ calls?:ReadReceipt[];evidence?:ReturnType<typeof verifyAnswer>|Analysis;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
 };
 export async function checkpoint(job:Job,change:Change){
  const db=await getDatabasePool().connect();
@@ -46,8 +48,8 @@ export async function checkpoint(job:Job,change:Change){
   if(!locked.rowCount||(change.active&&locked.rows[0].status!=='running'))throw Error('Lease lost');
   const updated=await db.query(`UPDATE assistant_meeting_runs SET stage=$2,session_id=COALESCE($3,session_id),
    provider_turn=COALESCE($4,provider_turn),call_id=COALESCE($5,call_id),evidence=COALESCE($6,evidence),
-   events=events||jsonb_build_object('at',now(),'event',$7::text),updated_at=now()
-   WHERE turn_id=$1 AND stage=$8`,[job.turn_id,change.stage,change.session,change.turn,change.call,change.evidence,change.event,job.stage]);
+   events=events||jsonb_strip_nulls(jsonb_build_object('at',now(),'event',$7::text,'calls',$9::jsonb)),updated_at=now()
+   WHERE turn_id=$1 AND stage=$8`,[job.turn_id,change.stage,change.session,change.turn,change.call,change.evidence,change.event,job.stage,change.calls?JSON.stringify(change.calls):null]);
   if(!updated.rowCount)throw Error('Stale stage');
   if(change.cost){
    const receipt=(await db.query(`SELECT workspace_id,month,amount_micros FROM assistant_chat_requests

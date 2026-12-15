@@ -4,7 +4,7 @@ November 10, 2026. Extends the employee assistant release; does not replace its 
 
 ## Managed meeting pilot
 
-December 15, 2026. The disabled [fictional meeting pilot](EMPLOYEE_AGENT_PILOT.md#reconciliation) pins Sol low for one session. It reserves $1 in the same company ledger, requests a 50-cent provider spending limit and keeps uncertain charges reserved. Check usage against the project invoice before expanding.
+December 15, 2026. The disabled [fictional meeting pilot](EMPLOYEE_AGENT_PILOT.md#reconciliation) uses GPT-6.1 Sol low for the single-meeting control and GPT-6.2 Sol medium for multi-record analysis. [Live trial receipts](EMPLOYEE_AGENT_LIVE.md#spending-and-retention) distinguish cached reads, estimated spending and an unresolved hold. It reserves $1 in the same company ledger, requests a 50-cent provider spending limit and keeps uncertain charges reserved. Check usage against the project invoice before expanding.
 
 ## Conversation behavior
 
