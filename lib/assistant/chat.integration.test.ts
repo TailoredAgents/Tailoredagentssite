@@ -491,6 +491,36 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
    expect(JSON.stringify(fetcher.mock.calls)).not.toContain(commitment);
    expect((await state()).meetingEvidence).toBeUndefined();
   });
+  it('recovers a delayed root receipt after revocation without reading the source',async()=>{
+   const {p,step,state,session,pending,fetcher,reply,run}=await start();
+   const closed={...session,usage:null};
+   const terminal={id:'t1',session_id:session.id,status:'cancelled',subagent_id:null};
+   reply(session,pending,null,closed,{...terminal,usage:null},closed,{...terminal,usage:session.usage},{deleted:true});
+   await step();
+   await pool.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1',[p.grantId]);
+   await step();await step();
+   expect((await run()).events.at(-1).event).toBe('awaiting_usage');
+   expect((await state()).status).toBe('failed');
+   await step();await step();
+   expect((await state()).used_micros).toBe('450');
+   expect((await run()).stage).toBe('deleted');
+   expect(JSON.stringify(fetcher.mock.calls)).not.toContain(commitment);
+  });
+  it('bounds receipt checks and retains the hold when a cancelled turn cannot be attributed',async()=>{
+   const {p,step,state,session,pending,reply,run}=await start();
+   reply(session,pending,null);
+   await step();
+   await pool.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1',[p.grantId]);
+   await step();
+   for(let i=0;i<7;i++){
+    reply({...session,usage:null},{id:'t1',session_id:'foreign',status:'cancelled',usage:session.usage});
+    await step();
+   }
+   reply({deleted:true});await step();
+   expect((await run()).stage).toBe('deleted');
+   expect((await state()).used_micros).toBe('1000000');
+   expect((await state()).status).toBe('failed');
+  });
   it('rejects made-up quotes and preserves the terminal receipt',async()=>{
    const {step,state,session,pending,reply,finish,run}=await start();
    reply(session,pending,null);await step();await step();

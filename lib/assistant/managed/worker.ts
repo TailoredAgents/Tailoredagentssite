@@ -94,18 +94,18 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  const valid=session.agent.model===(job.brief?analyst:DEFAULT_PROFILE).model&&session.environment.type==='none'&&
   session.spend_control.limit===limitCents&&!session.agent.multi_agent.enabled;
  const running=session.status==='in_progress'||session.status==='requires_action';
- if(!current||!valid||session.status==='failed'||session.status==='budget_reached'){
-  const reason=expired?stopped:current?failure:denied;
-  if(running&&abandoned&&job.status==='failed')return checkpoint(job,{stage:'review',event:'cancellation_unknown',failure:reason});
-  if(running){
-   await checkpoint(job,{stage:job.stage,event:'cancel_requested',failure:reason});
-   await provider.cancel(id);
-   return;
-  }
-  return checkpoint(job,{stage:'cleaning',event:'closed',failure:reason,cost:charge(session)});
+ const reason=expired?stopped:current?failure:denied;
+ if(running&&(!current||!valid)){
+  if(abandoned&&job.status==='failed')return checkpoint(job,{stage:'review',event:'cancellation_unknown',failure:reason});
+  const first=session.required_actions[0];
+  const turn=first?.type==='function_call'?first.turn_id:undefined;
+  await checkpoint(job,{stage:job.stage,event:'cancel_requested',failure:reason,turn:job.provider_turn??turn});
+  await provider.cancel(id);
+  return;
  }
  if(session.status==='in_progress')return;
  if(session.status==='requires_action'){
+  if(!current)return;
   if(job.brief)return supplyReads(job,session,provider,current);
   const call=pendingRead(session);
   if(job.call_id&&(call.call_id!==job.call_id||call.turn_id!==job.provider_turn))throw new InvalidSession();
@@ -121,14 +121,16 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
   await provider.submit(id,call.turn_id,call.call_id,fresh[0].lines,fresh[0].partial);
   return checkpoint(job,{stage:'observing',event:'submitted'});
  }
- if(session.status!=='idle')throw new InvalidSession();
- let cost=charge(session);
- if(!cost&&job.provider_turn){
-  const usage=await provider.terminalUsage(id,job.provider_turn);
+ const interrupted=!current||!valid||session.status!=='idle';
+ let cost=valid?charge(session):null;
+ if(!cost&&valid){
+  // Usage is best effort. A lookup failure must never prevent cancellation or deletion.
+  const usage=await provider.terminalUsage(id,job.provider_turn,interrupted).catch(()=>null);
   if(usage)cost=charge({...session,usage});
  }
- if(!cost&&job.events.filter(e=>e.event==='awaiting_usage').length<6)
-  return checkpoint(job,{stage:job.stage,event:'awaiting_usage'});
+ if(!cost&&valid&&!abandoned&&job.events.filter(e=>e.event==='awaiting_usage').length<6)
+  return checkpoint(job,{stage:job.stage,event:'awaiting_usage',failure:interrupted?reason:undefined});
+ if(interrupted)return checkpoint(job,{stage:'cleaning',event:'closed',failure:reason,cost});
  if(!job.call_id||!job.provider_turn||!cost||cost.micros>reserveMicros)
   return checkpoint(job,{stage:'cleaning',event:'incomplete',failure,cost});
  const reads=priorReads(job);

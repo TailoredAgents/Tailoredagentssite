@@ -77,9 +77,18 @@ export function managedProvider(key:string){
    if(page.hasNextPage())throw new InvalidSession();
    return page.data.some(i=>i.type==='function_call_output'&&i.turn_id===turn&&i.call_id===call);
   },
-  async terminalUsage(id:string,turn:string){
+  async terminalUsage(id:string,turn:string|null,allowInterrupted=false){
+   // Revocation can predate the first authorized tool call. Never guess between turns.
+   if(!turn){
+    if(!allowInterrupted)return null;
+    const page=await sessions.turns.list(id,{limit:2});
+    if(page.hasNextPage()||page.data.length!==1)return null;
+    turn=page.data[0].id;
+    if(!turn)return null;
+   }
    const record=await sessions.turns.retrieve(turn,{session_id:id});
-   if(record.id!==turn||record.status!=='completed')return null;
+   if(record.id!==turn||record.subagent_id!=null||(allowInterrupted||record.session_id!=null)&&record.session_id!==id)return null;
+   if(record.status!=='completed'&&!(allowInterrupted&&['failed','cancelled'].includes(record.status)))return null;
    return record.usage;
   },
   async result(id:string,turn:string,call:string,expected=[call]){
