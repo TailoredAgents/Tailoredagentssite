@@ -37,7 +37,7 @@ async function openCustomer(page: Page) {
   if (await nav.isVisible()) await nav.getByRole("button", { name: "Thread", exact: true }).click();
 }
 test.beforeEach(async ({ request }) => { await control(request, "reset"); });
-test("schedules a reviewed call follow-up in My Day and completes it with an outcome",async({page,request},info)=>{
+test("schedules a reviewed call follow-up on Home and completes it with an outcome",async({page,request},info)=>{
   await control(request,"voicemail");await signIn(page);await openCustomer(page);await page.getByRole("tab",{name:"Call",exact:true}).click();
   const composer=page.locator(".voice-call-composer");await composer.getByRole("button",{name:"Connect phone",exact:true}).click();await expect(composer.getByRole("button",{name:"Call now",exact:true})).toBeEnabled();await composer.getByRole("button",{name:"Call now",exact:true}).click();
   await expect.poll(async()=>(await control(request,"inspect")).connects.length).toBe(1);await control(request,"connected-recording");await page.reload();
@@ -55,7 +55,7 @@ test("schedules a reviewed call follow-up in My Day and completes it with an out
   await form.getByRole("button",{name:"Save follow-up task",exact:true}).click();await expect(recording.getByRole("link",{name:"View scheduled task",exact:true})).toBeVisible();
   const saved=(await control(request,"inspect")).tasks;expect(saved).toHaveLength(1);expect(saved[0].owner_user_id).toBe("voice-austin");
   await page.reload();await page.getByText("Recording & analysis",{exact:true}).click();await recording.getByText("Transcript, summary & follow-ups",{exact:true}).click();await expect(recording.getByRole("button",{name:"Create task",exact:true})).toHaveCount(0);
-  await page.goto("/dashboard/sales/today");await expect(page.getByRole("link",{name:"Send Jordan the website proposal",exact:true})).toHaveCount(0);
+  await page.goto("/dashboard");await expect(page.getByRole("link",{name:"Send Jordan the website proposal",exact:true})).toHaveCount(0);
   await page.getByRole("link",{name:"Team",exact:true}).click();await expect(page.getByRole("link",{name:"Send Jordan the website proposal",exact:true})).toBeVisible();await page.getByRole("link",{name:"Send Jordan the website proposal",exact:true}).click();
   await expect(page.getByRole("heading",{name:"Send Jordan the website proposal",exact:true})).toBeVisible();await expect(page.locator(".voice-task-facts").getByText("Fixture austin",{exact:true})).toBeVisible();
   const edit=page.getByRole("form",{name:"Save task changes",exact:true});await edit.getByRole("combobox",{name:"Assign to *",exact:true}).selectOption("voice-owner");await edit.getByRole("textbox",{name:"Task title *",exact:true}).fill("Review the final website proposal");await edit.getByRole("button",{name:"Save task changes",exact:true}).click();
@@ -64,11 +64,11 @@ test("schedules a reviewed call follow-up in My Day and completes it with an out
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
   await page.evaluate(()=>{(document.activeElement as HTMLElement)?.blur();window.scrollTo({top:0,behavior:"instant"});});
   await page.screenshot({path:dashboardPreviewPath(`call-follow-up-task-${info.project.name}.png`),fullPage:true,style:"nextjs-portal{display:none!important;}"});
-  await page.getByRole("link",{name:"My day",exact:true}).last().click();await expect(page.getByRole("link",{name:"Review the final website proposal",exact:true})).toBeVisible();
+  await page.getByRole("link",{name:"Home",exact:true}).last().click();await expect(page.getByRole("link",{name:"Review the final website proposal",exact:true})).toBeVisible();
   await page.screenshot({path:dashboardPreviewPath(`call-follow-up-my-day-${info.project.name}.png`),fullPage:true,style:"nextjs-portal{display:none!important;}"});
   await page.getByRole("link",{name:"Review the final website proposal",exact:true}).click();const outcome=page.getByRole("form",{name:"Save task outcome",exact:true});await outcome.getByRole("textbox",{name:"Outcome *",exact:true}).fill("Reviewed the proposal and agreed the next step.");await outcome.getByRole("button",{name:"Save task outcome",exact:true}).click();
   await expect(page.getByText("Reviewed the proposal and agreed the next step.",{exact:false})).toBeVisible();await expect(page.getByRole("form",{name:"Save task changes",exact:true})).toHaveCount(0);
-  await page.getByRole("link",{name:"My day",exact:true}).last().click();await expect(page.getByRole("link",{name:"Review the final website proposal",exact:true})).toHaveCount(0);expect((await control(request,"inspect")).tasks).toHaveLength(1);
+  await page.getByRole("link",{name:"Home",exact:true}).last().click();await expect(page.getByRole("link",{name:"Review the final website proposal",exact:true})).toHaveCount(0);expect((await control(request,"inspect")).tasks).toHaveLength(1);
 });
 test("keeps protected call recordings, transcripts and editable follow-ups in the conversation",async({page,request},info)=>{
   await control(request,"voicemail");await signIn(page);await openCustomer(page);

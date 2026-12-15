@@ -5,7 +5,7 @@ import { requireDashboardContext } from "@/lib/dashboard/data";
 import type { OperationActionState } from "@/lib/operations/validation";
 import { cancelLeadIntroduction, saveIntroSettings, IntroError } from "./service";
 import { completeIntroductionCall } from "./data";
-function refresh(){for(const path of ['/dashboard/settings','/dashboard/inbox','/dashboard/sales/today'])revalidatePath(path);}
+function refresh(){for(const path of ['/dashboard/settings','/dashboard/inbox','/dashboard'])revalidatePath(path);}
 function failure(e:unknown):OperationActionState{return {status:'error',message:e instanceof ZodError?e.issues[0].message:e instanceof IntroError?e.message:'Could not save. Check your access and try again.'};}
 export async function saveIntroductionsAction(_:OperationActionState,form:FormData):Promise<OperationActionState>{
  const context=await requireDashboardContext();

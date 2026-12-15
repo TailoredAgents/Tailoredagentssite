@@ -220,12 +220,16 @@ describe.skipIf(!databaseUrl)(
         for (const [status, days] of [["active", -1], ["planned", 3], ["active", 15], ["completed", -1]] as const) {
           await pool.query("INSERT INTO projects(id,workspace_id,client_id,name,status,due_at) VALUES(gen_random_uuid(),$1,$2,$3,$4,now()+make_interval(days=>$5))", [workspace, client, `${status} ${days}`, status, days]);
         }
-        const result = await getDashboardOverview(context);
+        const result = await getDashboardOverview(context, "team");
         expect(result.counts.leads).toBe(3);
         expect(result.recentLeads.map(row => row.organization).sort()).toEqual(["new", "proposal", "qualified"]);
         expect(result.followUps.map(row => row.organization)).toEqual(["new", "qualified"]);
         expect(result.upcomingProjects.map(row => row.name)).toEqual(["active -1", "planned 3"]);
-        expect(result.counts.projects).toBe(3);
+        expect(result.counts.projects).toBe(2);
+        const mine = await getDashboardOverview(context);
+        expect(mine.followUps).toEqual([]);
+        expect(mine.upcomingProjects).toEqual([]);
+        expect(mine.counts).toEqual(result.counts);
       } finally { await pool.query("DELETE FROM workspaces WHERE id=$1", [other]); }
     });
 

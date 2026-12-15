@@ -4,7 +4,7 @@ November 15, 2026 implementation checkpoint. Migration **0073** adds account-wid
 
 ## Where employees work
 
-Open **Services → Client success**, or **Client → Client success**. The workspace shows managers, open/overdue work, calendar coverage and scheduling holds. Client pages show the plan and commitments; tasks also appear in **My day**, using the existing `/dashboard/tasks/[id]` route. Call follow-ups retain their existing flow.
+Open **Services → Client success**, or **Client → Client success**. The workspace shows managers, open/overdue work, calendar coverage and scheduling holds. Client pages show the plan and commitments; tasks also appear on **Home**, using the existing `/dashboard/tasks/[id]` route. Call follow-ups retain their existing flow.
 
 - A person records an inbound request, substantive communication or agreed follow-up using its actual timestamp, unique source reference and a summary suitable for the shared CRM. This release does not inspect private mailboxes or automatically discover inbound messages. Until a separately reviewed integration is added, employees must record requests here.
 - Response and communication-logging deadlines use the selected reviewed calendar. Agreed follow-ups have explicit deadlines. Scheduled check-ins and suitable-opportunity reviews use anchored calendar-month intervals; a short month does not permanently move a month-end anchor. “No suitable opportunity” is a valid review outcome.
@@ -38,7 +38,7 @@ The configurable manager pool lists specialties, active-client capacity, open wo
 - `CLIENT_SUCCESS_REMINDERS_ENABLED=false` by default. Alerts also require worker enabled, a client plan in **remind**, and the employee’s **Include client follow-up reminders** preference under **Assistant → My work → notification settings**. No OAuth grant, paid model request or chat session is required for deadline computation or these task alerts.
 - Existing verified-phone consent, SMS opt-out, native-device verification, push preference/fallback, quiet hours, cooldowns and employee/workspace caps still apply. Native iPhone delivery retains the existing paid-Apple-signing/device activation gates. This release does not activate native push.
 - Alerts contain generic work-feed wording, never customer message bodies. The private work feed links to the task. Before sending, delivery rechecks current membership, workspace/client state, current manager, open task/revision, plan mode, employee opt-in, global switches and availability. A provider request already in flight cannot be recalled.
-- There is at most one notification per task revision/current owner, not a daily repeated escalation. Alerts expire after seven days; the task remains in the CRM. Employee delivery may coalesce multiple pending items into one generic work-feed alert. Review open/overdue tasks in My day regardless of delivery.
+- There is at most one notification per task revision/current owner, not a daily repeated escalation. Alerts expire after seven days; the task remains in the CRM. Employee delivery may coalesce multiple pending items into one generic work-feed alert. Review open/overdue tasks on Home regardless of delivery.
 
 Client status changes to inactive/archived stop new scheduled work and invalidate alerts; existing obligations remain available for review. Membership loss, missing managers and expired calendars produce holds rather than inferred replacements. Neither worker writes financial eligibility or provider billing records.
 
@@ -46,7 +46,7 @@ Client status changes to inactive/archived stop new scheduled work and invalidat
 
 1. Deploy migration 0073 with its source changes; do not run older writers against new source types. Verify Services, client/task pages and viewer permissions using an authorized employee account.
 2. Review the actual calendar/cutoffs, holidays, cadence exceptions, approved manager pool and availability. Keep those business terms private. Start with an approved **observe** cohort.
-3. Enable only `CLIENT_SUCCESS_WORKER_ENABLED`; confirm the existing cron actually runs, tasks appear in My day, retries do not duplicate them and holds are visible. Review original/changed deadlines and a manager handoff.
+3. Enable only `CLIENT_SUCCESS_WORKER_ENABLED`; confirm the existing cron actually runs, tasks appear on Home, retries do not duplicate them and holds are visible. Review original/changed deadlines and a manager handoff.
 4. Separately approve an employee-only delivery pilot, verify each employee’s channel, opt in, set only the selected plans to **remind**, then enable the reminder switch. Confirm quiet hours, opting out, completion and reassignment suppression. No customer is contacted by this feature.
 5. Pause reminders immediately by setting their switch false. Pause new scheduling with the worker switch or an individual plan’s off mode. Preserve tables/history; do not roll back by deleting evidence. Existing tasks remain reviewable.
 

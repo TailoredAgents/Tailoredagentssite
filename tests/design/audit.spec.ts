@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { mkdir, writeFile } from "node:fs/promises";
 const base = "00000000-0000-4000-8000-";
 const routes = [
-  ["overview", "/dashboard"], ["inbox", "/dashboard/inbox"], ["my-day", "/dashboard/sales/today"], ["sales-board", "/dashboard/sales"], ["sales-table", "/dashboard/sales?view=table"], ["mockups", "/dashboard/sales/mockups"], ["calling-lists", "/dashboard/sales/imports"],
+  ["home", "/dashboard"], ["inbox", "/dashboard/inbox"], ["sales-board", "/dashboard/sales"], ["sales-table", "/dashboard/sales?view=table"], ["mockups", "/dashboard/sales/mockups"], ["calling-lists", "/dashboard/sales/imports"],
   ["leads", "/dashboard/leads"], ["clients", "/dashboard/clients"], ["projects", "/dashboard/projects"], ["sites", "/dashboard/sites"], ["analytics", "/dashboard/analytics"], ["activity", "/dashboard/activity"], ["settings", "/dashboard/settings"],
   ["lead-detail", `/dashboard/leads/${base}000000000317`], ["client-detail", `/dashboard/clients/${base}000000000311`], ["contact-detail", `/dashboard/clients/${base}000000000311/contacts/${base}000000000312`], ["project-detail", `/dashboard/projects/${base}000000000314`], ["site-detail", `/dashboard/sites/${base}000000000313`], ["sales-detail", `/dashboard/sales/${base}000000000530`],
   ["email-workspace", "/dashboard/inbox?channel=email"], ["sms-workspace", "/dashboard/inbox?channel=sms"],

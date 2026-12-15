@@ -148,9 +148,6 @@
 .dashboard-shell .sales-workspace { --sales-muted: var(--workspace-muted); --sales-blue: var(--workspace-blue); --sales-teal: var(--workspace-teal); }
 .dashboard-shell .sales-page-heading { max-width: 1560px; padding: 28px 32px 22px; gap: 20px; }
 .dashboard-shell .sales-page-heading h1 { margin-top: 6px; }
-.dashboard-shell .sales-tabs { padding: 0; margin-inline: 32px; gap: 28px; border-color: var(--workspace-line); }
-.dashboard-shell .sales-tabs a { font-size: 14px; min-height: 48px; font-weight: 550; }
-.dashboard-shell .sales-tabs a.is-active { color: var(--workspace-blue); border-color: var(--workspace-blue); }
 .dashboard-shell .sales-metrics { gap: 16px; margin-bottom: 24px; }
 .dashboard-shell .sales-metric { background: var(--workspace-surface); border-color: var(--workspace-line); border-radius: 12px; padding: 20px; }
 .dashboard-shell .sales-metric > strong { color: var(--workspace-ink); font-size: 30px; font-weight: 600; margin-block: 12px 9px; }
@@ -266,7 +263,6 @@ body:has(.workspace-record-dialog[open]) { overflow: hidden; }
   .dashboard-shell .dashboard-topbar { height: auto; min-height: 56px; padding: 10px 24px; }
   .dashboard-shell :is(.dashboard-content,.sales-body,.reporting) { padding: 26px 24px 40px; }
   .dashboard-shell .sales-page-heading { padding: 26px 24px 20px; }
-  .dashboard-shell .sales-tabs { margin-inline: 24px; }
   .dashboard-shell .dashboard-record-grid { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 760px) {
@@ -277,7 +273,6 @@ body:has(.workspace-record-dialog[open]) { overflow: hidden; }
   .dashboard-shell .dashboard-page-heading h1, .dashboard-shell .sales-page-heading h1, .dashboard-shell .report-heading h1 { font-size: 26px; }
   .dashboard-shell .dashboard-page-heading p, .dashboard-shell .sales-page-heading p { font-size: 14px; }
   .dashboard-shell .sales-page-heading { padding: 24px 18px 20px; }
-  .dashboard-shell .sales-tabs { margin-inline: 18px; gap: 20px; }
   .dashboard-shell .dashboard-nav-links { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .dashboard-shell .dashboard-metrics, .dashboard-shell .sales-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .dashboard-shell .dashboard-metrics article { min-height: 154px; padding: 16px; }

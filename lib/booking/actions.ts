@@ -17,6 +17,6 @@ export async function saveCalendar(_state:{ok:boolean;message:string},form:FormD
   }
   await changeCalendar(context,values);
  }catch(e){return {ok:false,message:e instanceof z.ZodError?'Check the title, teammate, dates and event details.':e instanceof Error?e.message:'The calendar could not be updated.'};}
- revalidatePath('/dashboard/calendar');revalidatePath('/dashboard/sales/today');
+ revalidatePath('/dashboard/calendar');revalidatePath('/dashboard');
  return {ok:true,message:'Calendar updated.'};
 }

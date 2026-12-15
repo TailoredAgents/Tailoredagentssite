@@ -12,7 +12,7 @@ import {
   CalendarCheck2,
   ChevronRight,
   Columns3,
-  Gauge,
+  House,
   Inbox,
   Globe2,
   FolderKanban,
@@ -39,10 +39,9 @@ const navigationGroups = [
     id: "daily-work",
     label: "Daily work",
     items: [
-      { label: "Overview", href: "/dashboard", icon: Gauge },
+      { label: "Home", href: "/dashboard", icon: House },
       { label: "Inbox", href: "/dashboard/inbox", icon: Inbox },
       { label: "Team calendar", href: "/dashboard/calendar", icon: CalendarCheck2 },
-      { label: "My day", href: "/dashboard/sales/today", icon: CalendarCheck2 },
       { label: "Assistant", href: "/dashboard/assistant", icon: Sparkles },
     ],
   },
@@ -138,7 +137,7 @@ export function DashboardNavigation({ context }: { context: DashboardContext }) 
 
   function isCurrent(href: string) {
     if (href === "/dashboard/meetings" && pathname === "/dashboard/capture") return true;
-    if (href === "/dashboard/sales/today" && pathname.startsWith("/dashboard/tasks/")) return true;
+    if (href === "/dashboard" && pathname.startsWith("/dashboard/tasks/")) return true;
     if (href === "/dashboard/sales") {
       return pathname === href || (
         pathname.startsWith(`${href}/`) && !["today", "imports"].includes(pathname.split("/")[3] ?? "")

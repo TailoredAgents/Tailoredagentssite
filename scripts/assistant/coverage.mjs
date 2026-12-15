@@ -39,7 +39,7 @@ const implementations={
  'lib/voice/actions.ts#getVoiceCallAction':['get_call'],
 };
 const partial={
- 'lib/relationships/work-actions.ts#relationshipWorkAction':['prepare_save_solution_brief, prepare_capture_encounter','Shared briefs and encounter capture are delegated; private work-focus preference stays in My day.'],
+ 'lib/relationships/work-actions.ts#relationshipWorkAction':['prepare_save_solution_brief, prepare_capture_encounter','Shared briefs and encounter capture are delegated; private work-focus preference stays on Home.'],
  'lib/partners/actions.ts#referralAction':['prepare_create_referral_partner, prepare_draft_referral_agreement, prepare_record_referral_earning, prepare_reverse_referral_earning, prepare_draft_referral_statement','Finance permissions enforced in domain services. Access grants, agreement activation and statement approval/payment recording remain explicit finance controls in Partners.'],
  'lib/sales/actions.ts#logActivityAction':['prepare_log_activity','Internal notes only; imported communications and outcomes remain in dashboard.'],
 };

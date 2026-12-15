@@ -2,13 +2,23 @@
 
 Implemented November 10, 2026. This guide describes the relationship operating-model releases 2–5. Deployment acceptance is tracked separately in [the plan](RELATIONSHIP_OPERATING_MODEL_PLAN.md). Existing [overview and handoffs](RELATIONSHIP_WORKSPACE.md) remain the starting point for a connected customer record.
 
+## Start on Home
+
+Open **Daily work → Home** at `/dashboard`. Use **Quick capture** for a new conversation and **Team calendar** for the full schedule. Find a page still recognizes “Overview” and “My day.” Bookmarks for `/dashboard/sales/today` redirect to Home and preserve `?scope=team`.
+
+- **Mine** shows your assignments, appointments, and handoffs. Choose **Team** to include teammates and unassigned work within your existing access. Times use US Eastern.
+- **Today’s priorities** shows overdue work and items due today alongside today’s appointments. Open a title to work on the record. Calls, relationship handoffs and service issues appear when there is work to review.
+- **Business snapshot** always covers the whole workspace. Open prospects and active opportunities exclude won, lost and archived records. Clients and projects count only records marked active. A planned project can still have a deadline.
+- **Upcoming commitments** includes the next seven days of tasks, follow-ups and project deadlines, plus confirmed Smart Card bookings up to 30 days ahead. Expand longer lists to see more.
+- Open **Opportunity queue** for active opportunities with overdue or missing next steps first. **Recent open prospects** and **Recent team activity** show workspace updates in both views.
+
 ## How the team uses it
 
-- **Devon:** use My day’s Appointment setting focus. Capture introductions and business conversations, arrange an actual appointment through Team calendar, and hand discovery to the appropriate teammate. An introducer, appointment setter and salesperson are distinct roles.
+- **Devon:** choose Appointment setting under Work focus & shortcuts on Home. Capture introductions and business conversations, arrange an actual appointment through Team calendar, and hand discovery to the appropriate teammate. An introducer, appointment setter and salesperson are distinct roles.
 - **Austin and Jeffrey:** use Sales & relationships or Development & delivery. Review the relationship, record discovery, shape a solution brief, scope a pilot, and use the existing opportunity/project workflows for implementation.
 - **Conner:** use Finance & partnerships. Configure the private referral rules and agreements before activation, review source-backed earnings, and record approved statements and externally completed settlements. Owner/admin finance access is inherited; other teammates require an explicit finance grant.
 
-These are owner-supplied responsibilities, not automatic permission assignments. My day puts upcoming/overdue follow-ups and appointments first. Open **Work focus & shortcuts** to change your starting point. Website updates are grouped below current commitments; expanding the group does not mark them seen. My day’s saved work focus changes presentation only. It never grants finance, mailbox, meeting or sending access.
+These responsibilities do not automatically grant permissions. Open **Work focus & shortcuts** on Home to change your saved focus. The setting only changes which shortcuts and guidance appear.
 
 ## Finding your work
 
@@ -20,7 +30,7 @@ Click any of the four sidebar section headings to collapse or expand its links. 
 
 ## Capture a conversation
 
-1. Open **Sales & prospects → Meetings & notes → Quick capture**, or use the **Quick capture** shortcut in My day.
+1. Open **Sales & prospects → Meetings & notes → Quick capture**, or use the **Quick capture** shortcut on Home.
 2. Save whatever is known: a person, contact detail, event or useful conversation context. No specific name, company, phone, email or website is mandatory.
 3. If a phone/email is known, use **Check existing prospects**. A matching existing prospect requires an explicit choice: append to it or deliberately create a separate record. No name-based merge occurs.
 4. Open **Conversation context, ownership & introductions** for the event, date, introducer, appointment setter and follow-up owner. These remain optional; the current employee is the default follow-up owner for a new prospect.
@@ -51,12 +61,12 @@ Open **Clients & delivery → Services**, or use the Services link for a client 
 
 1. Record the actual client, service type, responsible teammate, optional delivery/deployment reference, support scope, review cadence, next review date and optional renewal date.
 2. Health starts as Unknown. Record a review with what was checked and evidence. These are team observations, not automated uptime probes.
-3. Record incidents with an owner, next action and Eastern deadline. They appear in My day for the service owner and incident assignee. Closing the final incident resets health to Unknown until reviewed; it does not automatically claim recovery.
+3. Record incidents with an owner, next action and Eastern deadline. They appear on Home for the service owner and incident assignee. Closing the final incident resets health to Unknown until reviewed; it does not automatically claim recovery.
 4. Record usage/outcomes with source IDs, dates, evidence and methodology. Actual activity and the previous-process baseline can each be Observed or Estimate. Any estimated input keeps the resulting comparison labeled as an estimate.
 
 Time comparison is `document count × baseline seconds per document − actual total seconds`. Negative results are retained. No financial ROI is inferred from a sales amount. These measurements never create payable document counts in the referral ledger. Provider cost fields are readable only with finance access and writable only with finance-management access.
 
-Due reviews, open incidents, degraded health and renewals within 14 days appear in My day and the assistant’s daily-priorities read. Existing opt-in routines can read these through their current grants. No notifications or schedules are activated by this release. Health review inputs have minute precision; same-minute reviews may update the recorded state, while older observations remain history without overwriting newer health evidence.
+Due reviews, open incidents, degraded health and renewals within 14 days appear on Home and the assistant’s daily-priorities read. Existing opt-in routines can read these through their current grants. No notifications or schedules are activated by this release. Health review inputs have minute precision; same-minute reviews may update the recorded state, while older observations remain history without overwriting newer health evidence.
 
 ## Assistant capabilities
 

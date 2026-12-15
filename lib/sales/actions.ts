@@ -23,7 +23,6 @@ function refresh(id?: string) {
   for (const path of [
     "/dashboard",
     "/dashboard/sales",
-    "/dashboard/sales/today",
     "/dashboard/sales/imports",
     "/dashboard/sales/mockups",
     "/dashboard/clients",

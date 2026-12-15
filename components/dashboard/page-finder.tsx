@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 type Destination = { label: string; href: string; group: string };
 const searchAliases: Record<string, string> = {
+  "/dashboard": "overview my day today priorities follow-ups appointments deadlines",
   "/dashboard/leads": "leads referrals connections outreach",
   "/dashboard/intelligence": "lead intelligence public groups",
   "/dashboard/meetings": "meetings & notes meetings and notes meeting inbox capture conversation quick capture recordings audio transcripts",

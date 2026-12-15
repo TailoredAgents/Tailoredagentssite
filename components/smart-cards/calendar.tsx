@@ -407,7 +407,7 @@ export function BookingCalendar({
               Events block online availability. Google calendars and automatic
               invitations are not connected.
             </p>
-            <Link href="/dashboard/sales/today">Open My day →</Link>
+            <Link href="/dashboard">Open Home →</Link>
             {data.canEdit ? (
               <button
                 type="button"

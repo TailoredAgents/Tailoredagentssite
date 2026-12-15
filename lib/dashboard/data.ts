@@ -87,29 +87,16 @@ export async function requireDashboardContext() {
   return context;
 }
 
-type CountRow = { count: string };
-
-export async function getDashboardOverview(context: DashboardContext) {
+export async function getDashboardOverview(context: DashboardContext, scope: "mine" | "team" = "mine") {
   const pool = getDatabasePool();
-  const [leadCount, clientCount, projectCount, siteCount, activityCount, recentActivity, recentLeads, followUps, upcomingProjects] = await Promise.all([
-    pool.query<CountRow>(
-      "SELECT count(*)::text AS count FROM leads WHERE workspace_id = $1 AND status NOT IN ('won', 'lost', 'archived')",
-      [context.workspace.id],
-    ),
-    pool.query<CountRow>(
-      "SELECT count(*)::text AS count FROM clients WHERE workspace_id = $1 AND status <> 'archived'",
-      [context.workspace.id],
-    ),
-    pool.query<CountRow>(
-      "SELECT count(*)::text AS count FROM projects WHERE workspace_id = $1 AND status IN ('planned', 'active', 'on_hold')",
-      [context.workspace.id],
-    ),
-    pool.query<CountRow>(
-      "SELECT count(*)::text AS count FROM sites WHERE workspace_id = $1 AND status = 'active'",
-      [context.workspace.id],
-    ),
-    pool.query<CountRow>(
-      "SELECT count(*)::text AS count FROM audit_logs WHERE workspace_id = $1",
+  const owner = scope === "mine" ? context.user.id : null;
+  const [totals, recentActivity, recentLeads, followUps, upcomingProjects] = await Promise.all([
+    pool.query<{ leads: number; clients: number; projects: number; opportunities: number }>(
+      `SELECT
+        (SELECT count(*)::int FROM leads WHERE workspace_id=$1 AND status NOT IN ('won','lost','archived')) AS leads,
+        (SELECT count(*)::int FROM clients WHERE workspace_id=$1 AND status='active') AS clients,
+        (SELECT count(*)::int FROM projects WHERE workspace_id=$1 AND status='active') AS projects,
+        (SELECT count(*)::int FROM crm_opportunities WHERE workspace_id=$1 AND stage NOT IN ('won','lost','archived')) AS opportunities`,
       [context.workspace.id],
     ),
     pool.query<{
@@ -136,21 +123,19 @@ export async function getDashboardOverview(context: DashboardContext) {
       `SELECT id,organization,name,phone,email,created_at FROM leads WHERE workspace_id=$1 AND status NOT IN ('won','lost','archived') ORDER BY created_at DESC LIMIT 5`, [context.workspace.id],
     ),
     pool.query<{ id: string; organization: string; name: string; phone: string | null; email: string | null; next_action: string | null; next_action_at: Date }>(
-      `SELECT id,organization,name,phone,email,next_action,next_action_at FROM leads WHERE workspace_id=$1 AND status NOT IN ('won','lost','archived') AND next_action_at <= now()+interval '7 days' ORDER BY next_action_at ASC LIMIT 5`, [context.workspace.id],
+      `SELECT id,organization,name,phone,email,next_action,next_action_at FROM leads WHERE workspace_id=$1 AND status NOT IN ('won','lost','archived')
+       AND ($2::text IS NULL OR owner_user_id=$2) AND next_action_at <= now()+interval '7 days'
+       ORDER BY next_action_at,id LIMIT 100`, [context.workspace.id, owner],
     ),
     pool.query<{ id: string; name: string; due_at: Date }>(
-      `SELECT id,name,due_at FROM projects WHERE workspace_id=$1 AND status IN ('planned','active','on_hold') AND due_at <= now()+interval '7 days' ORDER BY due_at ASC LIMIT 5`, [context.workspace.id],
+      `SELECT id,name,due_at FROM projects WHERE workspace_id=$1 AND status IN ('planned','active','on_hold')
+       AND ($2::text IS NULL OR owner_user_id=$2) AND due_at <= now()+interval '7 days'
+       ORDER BY due_at,id LIMIT 100`, [context.workspace.id, owner],
     ),
   ]);
 
   return {
-    counts: {
-      leads: Number(leadCount.rows[0]?.count ?? 0),
-      clients: Number(clientCount.rows[0]?.count ?? 0),
-      projects: Number(projectCount.rows[0]?.count ?? 0),
-      sites: Number(siteCount.rows[0]?.count ?? 0),
-      activity: Number(activityCount.rows[0]?.count ?? 0),
-    },
+    counts: totals.rows[0],
     activity: recentActivity.rows.map((row) => ({
       id: row.id,
       action: row.action,

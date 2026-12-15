@@ -281,11 +281,13 @@ test("view-only teammates can inspect sales records while mutation and import co
   const f = fixture(info.project.name);
   const id = await recordId(f.second);
   await signIn(page, true);
-  for (const path of ["/dashboard/sales", "/dashboard/sales/today", "/dashboard/sales/mockups", "/dashboard/sales/imports", `/dashboard/sales/${id}`]) {
+  for (const path of ["/dashboard/sales", "/dashboard", "/dashboard/sales/mockups", "/dashboard/sales/imports", `/dashboard/sales/${id}`]) {
     await page.goto(path);
     await expect(page.getByText(/You have view-only access/)).toBeVisible();
     await expect(page.locator("h1")).toBeVisible();
     for (const form of await page.locator(".sales-workspace form[aria-busy]").all()) {
+      // A viewer can still change their personal preferences on Home.
+      if (path === "/dashboard" && await form.getAttribute("aria-label") === "Save my work focus") continue;
       await expect(form.locator("fieldset.dashboard-operation-fields")).toHaveAttribute("disabled", "");
       for (const control of await form.locator('fieldset.dashboard-operation-fields input:not([type="hidden"]), fieldset.dashboard-operation-fields select, fieldset.dashboard-operation-fields textarea').all()) {
         await expect(control).toBeDisabled();
@@ -303,7 +305,7 @@ test("sales routes stay readable, accessible and inside the viewport on desktop,
   const id = await recordId(f.first);
   const routes = [
     ["pipeline", "/dashboard/sales"], ["table", "/dashboard/sales?view=table"], ["record", `/dashboard/sales/${id}`],
-    ["today", "/dashboard/sales/today"], ["mockups", "/dashboard/sales/mockups"], ["lists", "/dashboard/sales/imports"],
+    ["home", "/dashboard"], ["mockups", "/dashboard/sales/mockups"], ["lists", "/dashboard/sales/imports"],
   ];
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));

@@ -8,13 +8,13 @@ export type FollowUpTaskState={status:"idle"|"success"|"error";message:string;ta
 function failure(error:unknown):FollowUpTaskState {
   return {status:"error",message:error instanceof ZodError?error.issues[0]?.message||"Review the task details.":error instanceof VoiceAccessError || error instanceof VoiceInputError?error.message:"The task change could not be confirmed. Refresh to check before trying again."};
 }
-function refresh() {revalidatePath("/dashboard/inbox");revalidatePath("/dashboard/sales/today");revalidatePath("/dashboard/tasks/[id]","page");}
+function refresh() {revalidatePath("/dashboard/inbox");revalidatePath("/dashboard");revalidatePath("/dashboard/tasks/[id]","page");}
 export async function loadCallFollowUpOptionsAction(recordingId:string,suggestionIndex:number) {
   return getCallFollowUpOptions(await requireDashboardContext(),recordingId,suggestionIndex);
 }
 export async function createCallFollowUpTaskAction(_:FollowUpTaskState,form:FormData):Promise<FollowUpTaskState> {
   const context=await requireDashboardContext();
-  try {const taskId=await createCallFollowUpTask(context,Object.fromEntries(form.entries()));refresh();return {status:"success",message:"Follow-up scheduled in My Day.",taskId};}catch(error){return failure(error);}
+  try {const taskId=await createCallFollowUpTask(context,Object.fromEntries(form.entries()));refresh();return {status:"success",message:"Follow-up scheduled on Home.",taskId};}catch(error){return failure(error);}
 }
 export async function updateCallFollowUpTaskAction(_:FollowUpTaskState,form:FormData):Promise<FollowUpTaskState> {
   const context=await requireDashboardContext();

@@ -1,3 +1,4 @@
+import { HomeList } from "@/components/dashboard/home-list";
 import Link from 'next/link';
 import {ArrowUpRight,ArrowRightLeft,Clock3} from 'lucide-react';
 import {randomUUID} from 'node:crypto';
@@ -31,7 +32,7 @@ export function HandoffCard({item,context,history}:{item:Handoff;context:Dashboa
 export async function RequestHandoff({context,target}:{context:DashboardContext;target:RelationshipTarget}){
  const members=await getWorkspaceMembers(context);
  return <section className="dashboard-panel relationship-request" id="handoff"><div className="dashboard-panel-heading"><div><span>Keep the work moving</span><h2>Hand off the next step</h2></div><ArrowRightLeft size={20}/></div>
-  <p>Give one teammate a clear next action. They accept it in My day. This does not change the sales owner, send a message or book calendar time.</p>
+  <p>Give one teammate a clear next action. They accept it on Home. This does not change the sales owner, send a message or book calendar time.</p>
   <OperationForm action={handoffAction} submitLabel="Create handoff" resetOnSuccess disabled={context.role==='viewer'}>
    <input type="hidden" name="operation" value="request"/><input type="hidden" name="kind" value={target.kind}/><input type="hidden" name="id" value={target.id}/><input type="hidden" name="requestId" value={randomUUID()}/>
    <div className="dashboard-form-grid dashboard-form-grid-two">
@@ -45,8 +46,9 @@ export async function RequestHandoff({context,target}:{context:DashboardContext;
 }
 export async function HandoffQueue({context,scope}:{context:DashboardContext;scope:'mine'|'team'}){
  const all=await listHandoffs(context,scope),open=all.filter(h=>['pending','accepted'].includes(h.status));
+ if(!open.length)return null;
  return <section className="dashboard-panel relationship-queue"><div className="dashboard-panel-heading"><div><span>{scope==='mine'?'Received & sent':'Team coordination'}</span><h2>Relationship handoffs</h2></div><span className="relationship-pill">{open.length} open</span></div>
-  {open.length?<div className="relationship-queue-grid">{open.map(h=><HandoffCard key={h.id} item={h} context={context}/>)}</div>:<div className="relationship-empty">No open handoffs. Open a prospect, opportunity or client relationship to give a teammate the next step.</div>}
+  <HomeList className="relationship-queue-grid" label="handoffs" limit={2}>{open.map(h=><HandoffCard key={h.id} item={h} context={context}/>)}</HomeList>
   {all.length===100&&<p>Showing the first 100 handoffs. Open a relationship for its history.</p>}
  </section>;
 }

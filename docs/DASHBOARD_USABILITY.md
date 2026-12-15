@@ -7,7 +7,7 @@ October 21, 2026. Work is on `main`, as Jeffrey requested. This release covers t
 ## What changed
 
 - All eight dashboard tabs share readable navigation, 16px body/form text and labels of at least 14px. Headings, spacing, focus indicators, contrast and button sizes are consistent.
-- Overview now shows real open inquiries, due follow-ups, project deadlines and recent activity. Counts and links come from the signed-in workspace. Won, lost and archived leads are excluded from the open count. Follow-ups and deadlines include overdue work and the next seven days, with five entries per section.
+- [Home](OPERATING_MODEL_GUIDE.md#start-on-home) brings daily priorities and the business snapshot together. Mine shows assigned prospect follow-ups and project deadlines. Team includes unassigned work. Each list loads up to 100 records, including overdue items and the next seven days.
 - Desktop lists display complete wrapped names, addresses and next actions. Phone lists become labeled cards. Create forms move below the list when space is limited; Add buttons jump directly to them.
 - Phone navigation uses a visible Menu button. Escape closes it and returns keyboard focus. All current tabs remain available. The unused workspace dropdown and future-feature navigation have been removed; the roadmap stays in the product documentation.
 - Forms show pending states and save/error messages. View-only teammates see an explanation and disabled editing controls. Milestone changes now report success or failure instead of failing silently. Server-side permissions remain in force.
@@ -43,7 +43,7 @@ These screenshots show **synthetic local data**, not production accounts or Goog
 - [Desktop overview](previews/dashboard-overview-desktop.png)
 - [Phone client list and form](previews/dashboard-clients-phone.png)
 
-For Austin or Jeffrey: open each dashboard tab, open a client/project/lead, try the phone Menu, and confirm that your actual longest names and addresses remain readable. Set a lead's next action date or a project's deadline to see it appear on Overview. Follow the existing Google activation checklist separately.
+For Austin or Jeffrey: open each dashboard tab, open a client/project/lead, try the phone Menu, and confirm that your actual longest names and addresses remain readable. Set a lead's next action date or a project's deadline to see it appear on Home in the Team view. Follow the existing Google activation checklist separately.
 
 To reproduce locally, use the disposable PostgreSQL databases documented in `SEARCH_CONSOLE_READINESS.md`, build the website, start `npm run reporting:preview`, then run `npm run test:browser`. The seed command refuses a non-local or incorrectly named database. Browser test credentials are fixture-only.
 

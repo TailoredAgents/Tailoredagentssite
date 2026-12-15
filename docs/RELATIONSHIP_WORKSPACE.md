@@ -15,7 +15,7 @@ Record pages now lead with saved information and use explicit **Edit…** disclo
 1. Open a prospect, sales opportunity, client or client contact. In Relationships & discovery, select **Open relationship overview**.
 2. Review the connected people, acquisition source, introducers, sales/account owners, discovery, prospect next actions, appointments and delivery projects. **Open conversations** uses the existing Inbox permission checks. Linked meetings retain their private/team visibility.
 3. Choose **Hand off next step**. Enter a clear action, an active teammate, due time and optional context. Times use US Eastern regardless of the device timezone.
-4. The handoff appears in **My day → Relationship handoffs** for the sender and recipient; Team shows shared handoffs. It stays **Awaiting acceptance** until the recipient accepts it.
+4. The handoff appears on **Home → Relationship handoffs** for the sender and recipient; Team shows shared handoffs. It stays **Awaiting acceptance** until the recipient accepts it.
 5. The recipient completes accepted work with a factual outcome. The sender, recipient or owner/admin can cancel with a reason. A cancellation does not cancel a calendar appointment or recall a message. Completed/cancelled history remains on the relationship.
 
 Handoffs do not send notifications, reserve time, change sales/project/account ownership, create clients or establish referral payment terms. Multiple actions can be recorded for different opportunities; each keeps its exact source record. Assignment is not acceptance. Inactive assignees need a teammate/administrator to cancel and create a replacement handoff; there is no silent reassignment.
@@ -57,7 +57,7 @@ $env:REPORTING_TEST_PORT='3192'
 npx playwright test tests/reporting/relationships.spec.ts --config playwright.config.ts
 ```
 
-Deploy through the existing Render main-branch build, which applies pending website migrations. No Cloudflare Mail deployment, new credentials, provider flag, paid AI request or notification activation is required for this release. Verify the exact deployed commit and authenticated overview/My day after deployment; a successful build alone is not live acceptance. Existing separate Mail/background and device gates remain in `OPERATIONS_ASSISTANT_RELEASE.md`.
+Deploy through the existing Render main-branch build, which applies pending website migrations. No Cloudflare Mail deployment, new credentials, provider flag, paid AI request or notification activation is required for this release. Verify the exact deployed commit and authenticated relationship overview and Home after deployment; a successful build alone is not live acceptance. Existing separate Mail/background and device gates remain in `OPERATIONS_ASSISTANT_RELEASE.md`.
 
 For recovery, preserve existing handoff records and events. Correct application code forward; do not roll back the additive schema or replay unknown assistant actions with new identifiers.
 
