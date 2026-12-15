@@ -10,7 +10,7 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
-December 15, 2026 — [From Assistant to Agent](EMPLOYEE_AGENT_PLAN.md) now has [live fictional results and costs](EMPLOYEE_AGENT_LIVE.md) and a [two-mode pilot runbook](EMPLOYEE_AGENT_PILOT.md). Managed GPT-6.2 Sol used independent tools and handled a changed objective. The first correction failed arithmetic. A subsequent calculator-assisted recheck passed. All eight sessions were deleted, with one usage reservation open. Responses remains the default. Hosted worker acceptance, retention approval, broader service access and everyday use remain open.
+December 15, 2026 — [From Assistant to Agent](EMPLOYEE_AGENT_PLAN.md) has [local live results](EMPLOYEE_AGENT_LIVE.md), [hosted evidence and costs](EMPLOYEE_AGENT_HOSTED.md) and a [pilot runbook](EMPLOYEE_AGENT_PILOT.md). The fictional hosted worker recovered a pending request after replacement, handled an unfamiliar correction and respected withdrawal. All six hosted sessions were deleted. Three unresolved usage holds remain across both trials. The worker is suspended. Start private drafts and files with fictional data. Responses remains the employee default. Retention approval, complete interruption coverage and everyday acceptance remain open.
 
 December 15, 2026 — [Home](OPERATING_MODEL_GUIDE.md#start-on-home) combines Overview and My day at `/dashboard`. Mine and Team switch daily priorities. Business totals remain workspace-wide. Old My day links redirect and preserve Team.
 

@@ -71,6 +71,10 @@ Use these as **initial decision targets**. Adjust quality and latency targets ag
 
 **Proposed ownership.** Jeffrey and Austin decide product readiness and the pilot allowance. Engineering owns the worker, adapters, incident response and rollback. The Mail operator verifies compose and delegated access. Devon validates prospecting and handoffs. Conner checks finance accuracy and confidentiality. Each employee controls personal delegation and notification choices. Access remains unchanged.
 
+## December 15 hosted evidence
+
+The [fictional Render trial](EMPLOYEE_AGENT_HOSTED.md) covers part of A3 and A4. It verified pending-call recovery, duplicate intake, correct first-pass arithmetic after a changed assumption, loss of access during a read, earlier answer suppression and source isolation. It did not exercise a live browser during the restart, a lost creation or submission response on the hosted worker, or every downstream surface. The [earlier comparison](EMPLOYEE_AGENT_LIVE.md) remains the baseline. Proceed with fictional A5–A7. Employee rollout remains closed.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.

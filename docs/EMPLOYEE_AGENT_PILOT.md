@@ -1,10 +1,22 @@
 # Ask about this meeting
 
-December 15, 2026 · Phase 0 comparison and Phase 1 local pilot · Disabled by default
+December 15, 2026 · Phase 0 comparison and Phase 1 local and hosted pilots · Disabled by default
 
 [Plan](EMPLOYEE_AGENT_PLAN.md) · [Architecture](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
-The [live evaluation and costs](EMPLOYEE_AGENT_LIVE.md) supersede the simulation-only status below. The first mode remains available as a control. The second uses ordinary conversation in an explicitly configured fictional cohort.
+The [local live evaluation](EMPLOYEE_AGENT_LIVE.md) and [hosted results](EMPLOYEE_AGENT_HOSTED.md) supersede the simulation-only status below. The first mode remains available as a control. The second uses ordinary conversation in an explicitly configured fictional cohort.
+
+## Hosted controller and retirement
+
+[December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.
+
+For an independently authorized rehearsal, use a fresh isolated Ohio database named `ta_agent_hosted_eval`, a `ta_pilot` user, one temporary controller IP, verified TLS and an internal worker connection. Set the controller's `TA_PILOT_DATABASE_ID`, `TA_PILOT_DATABASE_URL` (external URL with `sslmode=verify-full`), `TA_PILOT_MAX_USD=4` and an ephemeral auth secret only in memory. Run `node --conditions=react-server --import tsx scripts/hosted-agent-pilot.ts` with one operation below.
+
+- `config` outputs only matching fictional configuration. Use `setup` once. It rejects populated public schemas. Add the worker's database URL, auth secret and project credential only on the isolated worker. Pin the reviewed commit, disable auto deploys and start `npm run agent:meetings`.
+- Verify worker heartbeat and actual database polling connections. During a rolling update, wait for the previous poller to stop. The ready instance list alone can miss overlap.
+- Use `queue <name>` once per case and wait for deletion and accounting before proceeding. The cases in order are `restart`, `correction`, `withdraw`, `remote`, `receipt` and `drained`. The final two are optional diagnostics. The four-dollar ceiling includes earlier reservations and measured amounts. Replaying an ID cannot create another assignment.
+- For paused cases confirm session metadata and pending actions at the provider. Replace the worker for the restart, verify the original pending IDs and run `resume restart`. For the withdrawal cases `resume <name>` revokes the fictional grant and releases the poll atomically. Unreleased work expires. Check provider deletion separately. Preserve unknown usage at the full reservation.
+- Run `inspect` after the first four cases and after subsequent withdrawals. Once every session is deleted, suspend the worker and run `retire` to revoke remaining grants and clear trial content while preserving usage and the operation journal. Remove worker secrets and the controller IP. Verify the service has stopped and the database no longer has worker connections.
 
 ## Multi-record evaluation
 
@@ -14,7 +26,7 @@ The server selects the authorized collection, revalidates each revision and give
 
 For a no-cost browser run follow the database instructions below, set `TA_AGENT_ANALYSIS_BROWSER=true` and run `npm run test:assistant-chat:browser -- meeting-agent`. Unset that test variable before running the normal suite.
 
-For a separately authorized live trial, [the operator script](../scripts/evaluate-managed.ts) requires the isolated loopback database `ta_agent_evaluation`, an explicit integer `TA_AGENT_EVAL_USD` between 2 and 10, and the worker key for paid steps only. Use `npm run agent:evaluate -- setup` once on a new database. Keep that database intact across restarts. Use `step <case>` to advance one checkpoint, `report` for the ledger and `inspect` for source and cross-owner assertions. Each named case consumes a dollar of trial capacity regardless of actual spending. One dollar stays unallocated. A case name maps to one durable turn. If a deleted session has unresolved usage, keep its full reservation. Only after inspecting the ledger can the operator acknowledge that hold via the comma-separated `TA_AGENT_HELD_CASES` for subsequent cases. No replacement is automatic. Do not rerun setup to renew an allowance. The December 15 trial is closed.
+For a separately authorized live trial, [the operator script](../scripts/evaluate-managed.ts) requires the isolated loopback database `ta_agent_evaluation`, an explicit integer `TA_AGENT_EVAL_USD` between 2 and 10, and the worker key for paid steps only. Use `npm run agent:evaluate -- setup` once on a new database. Keep that database intact across restarts. Use `step <case>` to advance one checkpoint, `report` for the ledger and `inspect` for source and cross-owner assertions. Each named case consumes a dollar of trial capacity regardless of actual spending. One dollar stays unallocated. A case name maps to one durable turn. If a deleted session has unresolved usage, keep its full reservation. Only after inspecting the ledger can the operator acknowledge that hold via the comma-separated `TA_AGENT_HELD_CASES` for subsequent cases. No replacement is automatic. Do not rerun setup to renew an allowance. The December 15 local trial is closed.
 
 ## Single-meeting control
 
@@ -30,7 +42,7 @@ Source baseline is TA `22a1552` and the current Responses runner. Both paths use
 | --- | --- | --- |
 | A1 | [Inventory](OPERATIONS_ASSISTANT_COVERAGE.json) checks 195 exports and transports. 53 remain pending and three partial. Dashboard sign-in, current native grant, `meetings:read`, active membership and [meeting access](../lib/meetings/access.ts) gate the scoped tool. The ledger and [worker journal](../lib/assistant/managed/queue.ts) supply receipts. | Hosted key scopes, employee background access, project limits, retention and a broader role matrix. |
 | A2 | [Integration cases](../lib/assistant/chat.integration.test.ts) exercise real database reads. The scripted baseline discovers and calls `get_meeting_transcript`. Managed uses one `read_transcript` function. Exact lines distinguish the quote from a training suggestion. Two possible speakers trigger a clarification, incomplete audio is flagged and fabricated text fails. | Repeat without scripted answers on unseen tasks and have employees judge usefulness. |
-| A3 | [Browser test](../tests/assistant/meeting-agent.spec.ts) closes the tab and runs four separate worker processes. Integration tests lose the create reply and tool acknowledgement, expire a lease, repeat a pending call, reorder items, retry deletion and preserve ambiguous charges. | Repeat against the hosted project, kill a live worker mid-request and compare the final provider invoice. |
+| A3 | [Browser test](../tests/assistant/meeting-agent.spec.ts) closes the tab and runs four separate worker processes. Integration tests lose the create reply and tool acknowledgement, expire a lease, repeat a pending call, reorder items, retry deletion and preserve ambiguous charges. | [Hosted replacement](EMPLOYEE_AGENT_HOSTED.md) passed during pending reads. Abrupt termination during creation or submission and invoice comparison remain open. |
 | A4 | A second employee cannot open the private thread. Revocation prevents tool disclosure or final evidence. The other employee can still finish an independent question about a same-title meeting. Changing the source revision hides the saved excerpts on reload. | Verify physical devices, additional roles, separate workspaces and production notification surfaces. |
 
 The deterministic baseline records three requests of 100 input and 20 output tokens each. The simulated managed session records 100 input and 20 output tokens total. The expected ledger values are 1,350 and 450 millionths of a dollar. These deliberately different fake counts check arithmetic only. They cannot support a savings claim.

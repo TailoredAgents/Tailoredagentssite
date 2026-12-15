@@ -2,7 +2,7 @@
 
 **Proposed December 15, 2026 · Tailored Agents internal product**
 
-Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). The first [live managed evaluation](EMPLOYEE_AGENT_LIVE.md) used fictional records and fresh worker processes. Both pilot switches remain off by default. The current Assistant continues to serve employees. Hosted operation, real-data approval and employee acceptance remain open.
+Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). The first [live managed evaluation](EMPLOYEE_AGENT_LIVE.md) used fictional records and fresh worker processes. Both pilot switches remain off by default. The current Assistant continues to serve employees. The [hosted fictional trial](EMPLOYEE_AGENT_HOSTED.md) demonstrated a real worker replacement, correction and withdrawal. Real-data approval and employee acceptance remain open.
 
 [Engineering decisions](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance and rollout](EMPLOYEE_AGENT_ACCEPTANCE.md) · [Current release evidence](OPERATIONS_ASSISTANT_RELEASE.md)
 
@@ -104,4 +104,6 @@ The architecture follows the [December 15 Liftoff review](EMPLOYEE_AGENT_LIVE.md
 
 The [first controlled evaluation](EMPLOYEE_AGENT_LIVE.md) exercised meeting questions, independent tool selection, verified sources, a change of objective and recovery in the existing chat stack. The original Assistant also reached the correct initial dispatch decision. One managed correction failed despite accurate quotes. Keep the default unchanged.
 
-The next gate is an unattended hosted run with fictional accounts. Verify that a worker restart during a pending tool call, an access change, a fresh arithmetic correction and deletion all reconcile correctly. Then proceed to private draft work using A5–A7. Record hosted results separately from the [local pilot](EMPLOYEE_AGENT_PILOT.md) and preserve the [acceptance scorecard](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard).
+The [hosted trial](EMPLOYEE_AGENT_HOSTED.md) supports starting Phase 2 with fictional data. Use A5–A7 to connect authorized reads, a private file and an unsent draft to the current conversation. Reopen both results through existing services, apply a correction once, preserve earlier versions and invalidate stale approval. Prove the same behavior on an unrelated objective. Keep the default Assistant and existing send permissions unchanged.
+
+Track the remaining Phase 1 gaps separately. Live coverage of a pending-call restart does not establish every interruption in A3 or every disclosure surface in A4. Reconcile open reservations and verify the storage, withdrawal and deletion policy before any employee-data cohort. See the [acceptance scorecard](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard).
