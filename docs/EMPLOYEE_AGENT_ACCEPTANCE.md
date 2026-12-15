@@ -2,7 +2,7 @@
 
 [Delivery plan](EMPLOYEE_AGENT_PLAN.md) · [Engineering decisions](EMPLOYEE_AGENT_ENGINEERING.md)
 
-**December 15, 2026 · Proposed evaluations.** All cases below start unverified for the new runtime. A source review, an old Assistant test, a Liftoff result or a successful deploy does not establish TA Agent behavior.
+**December 15, 2026 · Proposed evaluations.** A1–A4 have [local evidence and open gates](EMPLOYEE_AGENT_PILOT.md#reproducible-comparison). Live acceptance is pending for every case. A source review, an old Assistant test, a Liftoff result or a successful deploy does not establish TA Agent behavior.
 
 ## Run the experiment
 

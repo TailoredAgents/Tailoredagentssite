@@ -37,7 +37,7 @@ export async function runAssistantWorker(turnId?:string,limit=1){
   const status=settled.rows[0]?.status??(await db.query('SELECT status FROM assistant_chat_turns WHERE id=$1',[row.id])).rows[0]?.status;
   if(['failed','outcome_unknown'].includes(status))failed++;
  }
- const more=!!(await getDatabasePool().query("SELECT id FROM assistant_chat_turns WHERE status IN ('queued','running') AND (lease_until IS NULL OR lease_until<now()) LIMIT 1")).rowCount;
+ const more=!!(await getDatabasePool().query("SELECT id FROM assistant_chat_turns WHERE status IN ('queued','running') AND engine_state->>'runtime' IS DISTINCT FROM 'managed-meeting-v1' AND (lease_until IS NULL OR lease_until<now()) LIMIT 1")).rowCount;
  const notifications=await runBookingNotificationWorker();
  const employeeNotifications=await runEmployeeNotificationWorker();
  return {checked,failed:failed+employeeNotifications.failed,more:more||notifications.more||employeeNotifications.more};

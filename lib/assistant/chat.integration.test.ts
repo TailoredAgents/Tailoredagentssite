@@ -1,3 +1,7 @@
+import {claim} from './managed/queue';
+import {UNRECOGNIZED_AUDIO_SECTION} from '../meetings/grouping';
+import {announceMeetingWorker,runMeetingStep} from './managed/worker';
+import {commitment,meeting,permit,transcript} from '../../tests/assistant/meeting-fixture';
 import {beforeAll,beforeEach,afterAll,describe,it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
@@ -375,5 +379,199 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
  });
  it('renders schemas for every permitted tool without replacing runtime validation',async()=>{
   const p=await connection();for(const t of nativeCatalog(p))expect(discoverNativeTools(p,t.name).tools.length).toBeGreaterThan(0);
+ });
+ describe('Managed meeting pilot v1',()=>{
+  const question='What did Lena promise?';
+  beforeEach(async()=>{
+   vi.stubEnv('TA_AGENT_MEETING_ENABLED','true');vi.stubEnv('TA_AGENT_OPENAI_KEY','fake-meeting');
+   vi.stubEnv('TA_AGENT_MEETINGS',JSON.stringify([permit(owner.user.id),permit(other.user.id)]));
+   await announceMeetingWorker();
+   await saveChatBudget(owner,25);
+   await pool.query(`INSERT INTO meetings(id,workspace_id,owner_user_id,source,title,status,transcript,part_transcript)
+    VALUES($1,$2,$3,'upload','Fictional kickoff','review',$4,$4)
+    ON CONFLICT(id) DO UPDATE SET revision=1,status='review',visibility='private',transcript=$4,part_transcript=$4`,
+    [meeting,ws,owner.user.id,transcript]);
+   await connectNative(owner,'chat-session','read',false,{meetings:true});
+  });
+  async function start(employee=owner,login='chat-session',target=meeting){
+   const p=await nativePrincipal(employee,login),id=randomUUID(),thread=randomUUID();
+   await beginChatTurn(p,thread,id,question,1,[],true,target);
+   const state=async()=>(await chatState(employee,login,thread)).turns[0];
+   const step=async()=>{
+    await pool.query('UPDATE assistant_meeting_runs SET next_check=now() WHERE turn_id=$1',[id]);
+    return runMeetingStep();
+   };
+   const run=async()=>(await pool.query('SELECT * FROM assistant_meeting_runs WHERE turn_id=$1',[id])).rows[0];
+   const session={id:'ses_'+id,metadata:{ta_request:id},agent:{model:'gpt-6.1-sol',multi_agent:{enabled:false}},
+    environment:{type:'none'},spend_control:{limit:50,consumed:0},usage:{input_tokens:100,output_tokens:20},status:'idle',required_actions:[]};
+   const pending={...session,status:'requires_action',required_actions:[{name:'read_transcript',type:'function_call',arguments:{},turn_id:'t1',call_id:'c1'}]};
+   const fetcher=vi.fn().mockRejectedValue(new Error('Unexpected API request'));
+   vi.stubGlobal('fetch',fetcher);
+   function reply(...responses:unknown[]){
+    for(const response of responses)fetcher.mockResolvedValueOnce(response===null?new Response(null,{status:204}):Response.json(response));
+   }
+   function finish(quote:string|string[],finding='commitment'){
+    reply(session,{data:[{id:'t1',status:'completed'}],has_more:false},{has_more:false,data:[
+     {id:'m',type:'message',role:'assistant',status:'completed',turn_id:'t1',phase:'final_answer',
+      content:[{type:'output_text',text:JSON.stringify({finding,quotes:typeof quote==='string'?[quote]:quote})}]},
+     {id:'o',type:'function_call_output',call_id:'c1',turn_id:'t1',status:'completed'},
+    ]});
+   }
+   return {p,id,thread,step,state,run,session,pending,fetcher,reply,finish};
+  }
+  it('runs the same fictional question through the existing Responses runner and meeting service',async()=>{
+   const p=await nativePrincipal(owner,'chat-session'),thread=randomUUID();
+   const fetcher=vi.fn().mockResolvedValueOnce(Response.json(call('find_business_tools',{query:'meeting'})))
+    .mockResolvedValueOnce(Response.json(call('use_business_tool',{name:'get_meeting_transcript',arguments:JSON.stringify({id:meeting,offset:0})})))
+    .mockResolvedValueOnce(Response.json(answer(commitment)));
+   vi.stubGlobal('fetch',fetcher);
+   await runChatTurn(p,thread,randomUUID(),question);
+   expect(fetcher).toHaveBeenCalledTimes(3);
+   expect(fetcher.mock.calls[2][0]).toBe('https://api.openai.com/v1/responses');
+   expect(fetcher.mock.calls[2][1].body).toContain(commitment);
+   const state=await chatState(owner,'chat-session',thread);
+   expect(state.turns[0].assistant_message).toBe(commitment);
+   expect(state.monthlyUsed).toBe(0.00135);
+  });
+  it('pins the runtime, isolates private meetings and enforces the same company allowance',async()=>{
+   const p=await nativePrincipal(owner,'chat-session');
+   const send=(who:typeof p)=>beginChatTurn(who,randomUUID(),randomUUID(),question,1,[],true,meeting);
+   vi.stubEnv('TA_AGENT_MEETING_ENABLED','false');
+   await expect(send(p)).rejects.toThrow('unavailable');
+   vi.stubEnv('TA_AGENT_MEETING_ENABLED','true');
+   await connectNative(other,'other-session','read',false,{meetings:true});
+   await expect(send(await nativePrincipal(other,'other-session'))).rejects.toThrow('unavailable');
+   await saveChatBudget(owner,1);
+   const {id,thread,fetcher}=await start();
+   expect(await beginChatTurn(p,thread,id,question,1,[],true,meeting)).toBe(false);
+   await expect(beginChatTurn(p,thread,id,question,1,[],true)).rejects.toThrow('identifier');
+   await expect(send(p)).rejects.toThrow('allowance');
+   await expect(chatState(other,'other-session',thread)).rejects.toThrow('unavailable');
+   vi.stubEnv('TA_AGENT_MEETING_ENABLED','false');
+   expect((await runAssistantWorker(id,1)).checked).toBe(0);
+   expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('recovers lost create and result replies without replaying accepted work or double charging',async()=>{
+   const {id,thread,step,state,run,session,pending,fetcher,reply,finish}=await start();
+   fetcher.mockRejectedValueOnce(new Error('lost'));
+   await step();
+   expect((await run()).stage).toBe('creating');
+   const body=JSON.parse(fetcher.mock.calls[0][1].body);
+   expect(body).toMatchObject({environment:{type:'none'},spend_control:{limit:50},input:question});
+   expect(body.agent.tools.map((t:{name:string})=>t.name)).toEqual(['read_transcript']);
+   expect(JSON.stringify(body)).not.toContain(commitment);
+   reply({data:[],has_more:false},{data:[session],has_more:false},pending);
+   await step();await step();
+   fetcher.mockRejectedValueOnce(new Error('lost acknowledgement'));
+   await step();
+   expect((await run()).stage).toBe('submitting');
+   expect(fetcher.mock.calls.at(-1)![1].body).toContain(commitment);
+   finish(commitment);await step();
+   expect((await state()).meetingEvidence).toEqual({id:meeting,quotes:[commitment],partial:false});
+   expect(JSON.stringify(await run())).not.toContain(commitment);
+   reply({deleted:true});
+   await step();expect(await step()).toBe(false);
+   expect((await run()).stage).toBe('deleted');
+   expect(fetcher.mock.calls.filter(([url,init])=>init.method==='POST'&&url.endsWith('/sessions'))).toHaveLength(1);
+   expect(fetcher.mock.calls.filter(([url])=>url.endsWith('/events'))).toHaveLength(1);
+   const result=await chatState(owner,'chat-session',thread);
+   expect(result.monthlyUsed).toBe(0.00045);
+   expect(result.turns).toHaveLength(1);
+   expect((await pool.query('SELECT status FROM assistant_chat_requests WHERE turn_id=$1',[id])).rows).toEqual([{status:'completed'}]);
+   await pool.query('UPDATE meetings SET revision=2 WHERE id=$1',[meeting]);
+   expect((await state()).meetingEvidence).toBeUndefined();
+  });
+  it('cancels after revocation and never discloses the source',async()=>{
+   const {p,step,state,session,pending,fetcher,reply}=await start();
+   reply(session,pending,null,session,{deleted:true});await step();
+   await pool.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1',[p.grantId]);
+   await step();await step();await step();
+   expect((await state()).status).toBe('failed');
+   expect(JSON.stringify(fetcher.mock.calls)).toContain('agent.session.input.cancel');
+   expect(JSON.stringify(fetcher.mock.calls)).not.toContain(commitment);
+   expect((await state()).meetingEvidence).toBeUndefined();
+  });
+  it('rejects made-up quotes and preserves the terminal receipt',async()=>{
+   const {step,state,session,pending,reply,finish,run}=await start();
+   reply(session,pending,null);await step();await step();
+   finish('Lena accepted a contract.');await step();
+   expect((await state()).status).toBe('failed');
+   expect((await run()).events.at(-1).event).toBe('invalid_quotes');
+   expect((await state()).used_micros).toBe('450');
+  });
+  it('resumes a lost lease, ignores repeated pending calls and recovers a failed delete',async()=>{
+   const {id,step,state,session,pending,reply,finish,run,fetcher}=await start();
+   const lease=await claim();
+   expect(lease?.turn_id).toBe(id);
+   expect(await runMeetingStep()).toBe(false);
+   await pool.query("UPDATE assistant_chat_turns SET lease_until=now()-interval '1 second' WHERE id=$1",[id]);
+   reply(session,pending,null,pending);
+   await step();await step();await step();
+   expect(fetcher.mock.calls.filter(([url])=>url.endsWith('/events'))).toHaveLength(1);
+   finish(commitment);await step();
+   fetcher.mockRejectedValueOnce(new Error('lost delete response'));await step();
+   expect((await run()).stage).toBe('cleaning');
+   fetcher.mockResolvedValueOnce(Response.json({error:{message:'Gone'}},{status:404}));await step();
+   expect((await run()).stage).toBe('deleted');
+   expect((await state()).status).toBe('completed');
+   expect((await state()).used_micros).toBe('450');
+  });
+  it('surfaces ambiguity and transcript gaps with source lines only',async()=>{
+   const also='Lena West — I will book the training session.';
+   const text=[commitment,also,UNRECOGNIZED_AUDIO_SECTION].join('\n');
+   vi.stubEnv('TA_AGENT_MEETINGS',JSON.stringify([permit(owner.user.id,meeting,text)]));
+   await pool.query('UPDATE meetings SET transcript=$2 WHERE id=$1',[meeting,text]);
+   const {step,state,session,pending,reply,finish}=await start();
+   reply(session,pending,null);await step();await step();
+   finish([commitment,also],'ambiguous');await step();
+   const result=await state();
+   expect(result.assistant_message).toBe('Which person did you mean?');
+   expect(result.meetingEvidence).toEqual({id:meeting,partial:true,quotes:[commitment,also]});
+  });
+  it('isolates a second employee after the first grant is revoked mid-session',async()=>{
+   const second=randomUUID(),quote='Lena Park — I will review the contract on Monday.';
+   await pool.query(`INSERT INTO meetings(id,workspace_id,owner_user_id,source,title,status,transcript,part_transcript)
+    VALUES($1,$2,$3,'upload','Fictional kickoff','review',$4,$4)`,[second,ws,other.user.id,quote]);
+   vi.stubEnv('TA_AGENT_MEETINGS',JSON.stringify([permit(owner.user.id),permit(other.user.id,second,quote)]));
+   const {p,step,state,session,pending,reply,fetcher}=await start();
+   reply(session,pending,null,session,{deleted:true});await step();await step();
+   await pool.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1',[p.grantId]);
+   await step();await step();
+   expect((await state()).meetingEvidence).toBeUndefined();
+   expect((await state()).status).toBe('failed');
+   await connectNative(other,'other-session','read',false,{meetings:true});
+   const secondJob=await start(other,'other-session',second);
+   secondJob.reply(secondJob.session,secondJob.pending,null);
+   await secondJob.step();await secondJob.step();
+   secondJob.finish(quote);await secondJob.step();
+   expect((await secondJob.state()).meetingEvidence?.quotes).toEqual([quote]);
+   expect(JSON.stringify(secondJob.fetcher.mock.calls)).not.toContain(commitment);
+   expect(JSON.stringify(fetcher.mock.calls)).not.toContain(quote);
+  });
+  it('hides intake and fails closed if the managed worker is offline',async()=>{
+   await pool.query("UPDATE assistant_meeting_worker SET seen_at=now()-interval '2 minutes'");
+   expect((await chatState(owner,'chat-session')).meetingPilot).toBeUndefined();
+   await expect(start()).rejects.toThrow('offline');
+   expect((await chatState(owner,'chat-session')).monthlyUsed).toBe(0);
+  });
+  it('holds the reservation when creation remains uncertain and never switches to Responses',async()=>{
+   const {id,step,fetcher,run,reply,state}=await start();
+   await step();
+   await pool.query("UPDATE assistant_meeting_runs SET expires_at=now()-interval '16 minutes' WHERE turn_id=$1",[id]);
+   reply({data:[],has_more:false});await step();
+   expect((await run()).stage).toBe('review');
+   expect((await state()).status).toBe('failed');
+   expect((await state()).used_micros).toBe('1000000');
+   expect((await runAssistantWorker(id,2)).checked).toBe(0);
+   expect(fetcher.mock.calls.filter(([,init])=>init.method==='POST')).toHaveLength(1);
+  });
+  it('releases undispatched reservations on stop and rejects cross-runtime follow-ups',async()=>{
+   const {id,p,thread,step,state,fetcher}=await start();
+   await stopChatTurn(owner,thread,id);await step();
+   expect((await state()).status).toBe('interrupted');
+   expect((await state()).used_micros).toBe('0');
+   await expect(beginChatTurn(p,thread,randomUUID(),'Again')).rejects.toThrow('new chat');
+   expect(fetcher).not.toHaveBeenCalled();
+  });
  });
 });

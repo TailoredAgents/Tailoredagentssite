@@ -1,0 +1,77 @@
+import 'server-only';
+import {randomUUID} from 'node:crypto';
+import {getDatabasePool} from '@/lib/dashboard/db';
+import type {Source,verifyAnswer} from './meeting';
+import type {charge} from './provider';
+
+type Stage='queued'|'creating'|'observing'|'submitting'|'cleaning'|'deleted'|'review';
+export type Job=Source&{
+ turn_id:string;grant_id:string;user_message:string;stage:Stage;status:string;expires_at:Date;
+ session_id:string|null;provider_turn:string|null;call_id:string|null;token:string;
+};
+
+export async function claim(){
+ const db=await getDatabasePool().connect();
+ try{
+  await db.query('BEGIN');
+  // Share the workspace lock with Responses. Never hold a database lock during a provider call.
+  await db.query('SELECT pg_advisory_xact_lock(8129130055)');
+  const job=(await db.query<Job>(`SELECT r.*,t.status,t.grant_id,t.user_message FROM assistant_meeting_runs r
+   JOIN assistant_chat_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
+   WHERE r.stage NOT IN ('deleted','review') AND r.next_check<=now()
+   AND (t.lease_until IS NULL OR t.lease_until<now())
+   AND NOT EXISTS(SELECT 1 FROM assistant_chat_turns b JOIN assistant_chat_threads bc ON bc.id=b.thread_id
+    WHERE bc.workspace_id=c.workspace_id AND b.lease_until>now())
+   ORDER BY r.next_check LIMIT 1 FOR UPDATE OF t SKIP LOCKED`)).rows[0];
+  if(job){
+   job.token=randomUUID();
+   await db.query(`UPDATE assistant_chat_turns SET lease_token=$2,lease_until=now()+interval '90 seconds',
+    last_advanced_at=now(),status=CASE WHEN status='queued' THEN 'running' ELSE status END WHERE id=$1`,[job.turn_id,job.token]);
+  }
+  await db.query('COMMIT');
+  return job;
+ }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+}
+
+type Change={
+ stage:Stage;event:string;session?:string;turn?:string;call?:string;
+ evidence?:ReturnType<typeof verifyAnswer>;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
+};
+export async function checkpoint(job:Job,change:Change){
+ const db=await getDatabasePool().connect();
+ try{
+  await db.query('BEGIN');
+  const locked=await db.query(`SELECT status FROM assistant_chat_turns WHERE id=$1 AND lease_token=$2
+    AND lease_until>now() FOR UPDATE`,[job.turn_id,job.token]);
+  if(!locked.rowCount||(change.active&&locked.rows[0].status!=='running'))throw Error('Lease lost');
+  const updated=await db.query(`UPDATE assistant_meeting_runs SET stage=$2,session_id=COALESCE($3,session_id),
+   provider_turn=COALESCE($4,provider_turn),call_id=COALESCE($5,call_id),evidence=COALESCE($6,evidence),
+   events=events||jsonb_build_object('at',now(),'event',$7::text),updated_at=now()
+   WHERE turn_id=$1 AND stage=$8`,[job.turn_id,change.stage,change.session,change.turn,change.call,change.evidence,change.event,job.stage]);
+  if(!updated.rowCount)throw Error('Stale stage');
+  if(change.cost){
+   const receipt=(await db.query(`SELECT workspace_id,month,amount_micros FROM assistant_chat_requests
+    WHERE turn_id=$1 AND status='reserved' FOR UPDATE`,[job.turn_id])).rows[0];
+   if(receipt){
+    await db.query(`UPDATE assistant_chat_requests SET status='completed',amount_micros=$2,response=$3 WHERE turn_id=$1`,
+     [job.turn_id,change.cost.micros,change.cost]);
+    await db.query(`UPDATE assistant_chat_usage SET amount_micros=amount_micros-$3+$4 WHERE workspace_id=$1 AND month=$2`,
+     [receipt.workspace_id,receipt.month,receipt.amount_micros,change.cost.micros]);
+   }
+  }
+  if(change.failure||change.evidence){
+   await db.query(`UPDATE assistant_chat_turns SET status=$2,finished_at=now(),assistant_message=$3
+    WHERE id=$1 AND status='running'`,[job.turn_id,change.evidence?'completed':'failed',
+     change.failure??'The original meeting is unavailable or has changed.']);
+  }
+  await db.query('COMMIT');
+  job.stage=change.stage;
+ }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+}
+
+export async function release(job:Job,delaySeconds:number){
+ await getDatabasePool().query(`WITH released AS (
+  UPDATE assistant_chat_turns SET lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 RETURNING id)
+  UPDATE assistant_meeting_runs SET next_check=now()+$3*interval '1 second' WHERE turn_id IN (SELECT id FROM released)`,
+  [job.turn_id,job.token,delaySeconds]);
+}

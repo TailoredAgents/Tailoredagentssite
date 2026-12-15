@@ -2,7 +2,7 @@
 
 **Proposed December 15, 2026 · Tailored Agents internal product**
 
-Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). This is a delivery plan. The existing Assistant continues to run. No provider, spending, employee access or rollout setting has changed.
+Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). The [first meeting pilot](EMPLOYEE_AGENT_PILOT.md) is implemented behind an off-by-default switch. The existing Assistant continues to run. Unscripted provider trials and employee acceptance remain open.
 
 [Engineering decisions](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance and rollout](EMPLOYEE_AGENT_ACCEPTANCE.md) · [Current release evidence](OPERATIONS_ASSISTANT_RELEASE.md)
 

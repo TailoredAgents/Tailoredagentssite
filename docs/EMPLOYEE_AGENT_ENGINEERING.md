@@ -2,7 +2,7 @@
 
 [Product and sequence](EMPLOYEE_AGENT_PLAN.md) · [Verification](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
-Proposed December 15, 2026 against TA `265f8cd`. Paths in the baseline exist today. New interfaces, storage and services below are design proposals. Verify provider behavior against the installed SDK and selected project before implementation.
+Proposed December 15, 2026 against TA `265f8cd`. Paths in the baseline exist today. The [meeting pilot runbook](EMPLOYEE_AGENT_PILOT.md) identifies what is implemented in 0087 and verified with simulated replies. Broader capabilities below remain design proposals. Verify provider behavior against the selected project before activation.
 
 ## What the baseline actually does
 

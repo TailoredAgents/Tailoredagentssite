@@ -18,6 +18,7 @@ export async function controlAssignment(c:DashboardContext,raw:unknown){
   await db.query('BEGIN');
   const r=(await db.query(`SELECT t.* FROM assistant_chat_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE t.id=$1 AND t.thread_id=$2 AND c.workspace_id=$3 AND c.user_id=$4 FOR UPDATE OF t`,[v.id,v.threadId,c.workspace.id,c.user.id])).rows[0];
   if(!r)throw new AssistantError('not_found','This assignment is unavailable.',404);
+  if(r.engine_state?.runtime==='managed-meeting-v1')throw new AssistantError('pilot_control','Use Stop to end a meeting question.',409);
   if(v.action==='pause'){
    await db.query("UPDATE assistant_chat_turns SET status='paused',blocked_reason='Paused by you. Work already started may still finish.' WHERE id=$1 AND status IN ('queued','running','waiting','waiting_input','blocked')",[r.id]);
   }else{
@@ -55,7 +56,7 @@ export async function claimAssignment(turnId?:string){
  const db=await getDatabasePool().connect(),token=randomUUID();
  try{
   await db.query('BEGIN');await db.query('SELECT pg_advisory_xact_lock(8129130055)');
-  const r=(await db.query(`SELECT t.id FROM assistant_chat_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE t.status IN ('queued','running') AND ($1::uuid IS NULL OR t.id=$1) AND (t.lease_until IS NULL OR t.lease_until<now()) AND NOT EXISTS(SELECT 1 FROM assistant_chat_turns busy JOIN assistant_chat_threads bc ON bc.id=busy.thread_id WHERE bc.workspace_id=c.workspace_id AND busy.id<>t.id AND busy.lease_until>now()) ORDER BY t.last_advanced_at NULLS FIRST,t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,[turnId??null])).rows[0];
+  const r=(await db.query(`SELECT t.id FROM assistant_chat_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE t.status IN ('queued','running') AND t.engine_state->>'runtime' IS DISTINCT FROM 'managed-meeting-v1' AND ($1::uuid IS NULL OR t.id=$1) AND (t.lease_until IS NULL OR t.lease_until<now()) AND NOT EXISTS(SELECT 1 FROM assistant_chat_turns busy JOIN assistant_chat_threads bc ON bc.id=busy.thread_id WHERE bc.workspace_id=c.workspace_id AND busy.id<>t.id AND busy.lease_until>now()) ORDER BY t.last_advanced_at NULLS FIRST,t.created_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`,[turnId??null])).rows[0];
   const row=r?(await db.query("UPDATE assistant_chat_turns SET status='running',lease_token=$2,lease_until=now()+interval '90 seconds',deadline=now()+interval '90 seconds',last_advanced_at=now() WHERE id=$1 RETURNING id,thread_id,grant_id,engine_state,work_expires_at",[r.id,token])).rows[0]:null;
   await db.query('COMMIT');return row?{...row,token}:null;
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}

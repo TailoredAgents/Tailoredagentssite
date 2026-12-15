@@ -10,7 +10,7 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
-December 15, 2026 — [From Assistant to Agent](EMPLOYEE_AGENT_PLAN.md) proposes a managed Codex pilot alongside the existing Assistant. The [engineering plan](EMPLOYEE_AGENT_ENGINEERING.md) and [acceptance cases](EMPLOYEE_AGENT_ACCEPTANCE.md) cover the migration. Planning and a refreshed source inventory are complete. Managed execution and its evaluation remain future work.
+December 15, 2026 — [From Assistant to Agent](EMPLOYEE_AGENT_PLAN.md) now has a [read-only meeting pilot and recovery runbook](EMPLOYEE_AGENT_PILOT.md). Website migration 0087 adds a managed queue and worker heartbeat. Local fictional records and simulated provider replies exercise both runtimes. Responses remains the default. The hosted worker, dedicated key, paid comparison and live acceptance are still pending. See the [engineering plan](EMPLOYEE_AGENT_ENGINEERING.md) and [acceptance cases](EMPLOYEE_AGENT_ACCEPTANCE.md).
 
 December 15, 2026 — [Home](OPERATING_MODEL_GUIDE.md#start-on-home) combines Overview and My day at `/dashboard`. Mine and Team switch daily priorities. Business totals remain workspace-wide. Old My day links redirect and preserve Team.
 
