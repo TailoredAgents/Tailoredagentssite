@@ -7,15 +7,15 @@ import {listMeetingDevices} from '@/lib/meetings/omi';
 import {MeetingSettings} from '@/components/meetings/client';
 import {MeetingIntake} from '@/components/meetings/intake';
 import {formatOperationalDate} from '@/lib/operations/format';
-export const metadata={title:'Omi'};
+export const metadata={title:'Meetings & notes'};
 export default async function MeetingsPage({searchParams}:{searchParams:Promise<{q?:string;page?:string}>}){
  const c=await requireDashboardContext(),p=await searchParams,page=Math.max(1,Math.min(1000,Number(p.page)||1));
  const [data,settings,devices]=await Promise.all([listMeetings(c,(p.q||'').slice(0,120),page),meetingSettings(c),listMeetingDevices(c)]);
  return <>
-  <header className="dashboard-topbar"><div><span>Sales & prospects</span><strong>Omi</strong></div></header>
+  <header className="dashboard-topbar"><div><span>Daily work</span><strong>Meetings & notes</strong></div></header>
   <div className="dashboard-content meeting-workspace">
    <section className="dashboard-page-heading">
-    <div><span>From conversation to opportunity</span><h1>Omi</h1>
+    <div><span>From conversation to opportunity</span><h1>Meetings & notes</h1>
      <p>Save a recording or jot down notes from a business conversation, then choose the next step.</p>
     </div>
    </section>

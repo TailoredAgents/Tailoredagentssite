@@ -1,4 +1,4 @@
-# Opportunity Scraper
+# Social Opportunities
 
 ## Five daily scan slots and group review — December 1, 2026
 
@@ -51,7 +51,7 @@ Sources: [actor and output contract](https://apify.com/memo23/facebook-public-gr
 
 ## Everyday workflow
 
-Open **Sales & prospects → Opportunity Scraper**. The page finder also includes it.
+Open **Prospecting → Social Opportunities**. Find a page also recognizes “Opportunity Scraper” and “Lead Intelligence.”
 
 1. **Public groups:** add a friendly name and a direct `https://www.facebook.com/groups/.../` URL. Up to 25 saved groups in this pilot. Pause an individual group whenever needed. No Facebook login or cookies are requested.
 2. **Settings & activity:** an owner/admin chooses the focus, collection interval, allowance and one alert recipient. Default collection is every 6 hours and disabled. Choose Austin and his receiving mobile; the existing incoming-text alert recipient is offered as a starting value, but is not activated automatically.

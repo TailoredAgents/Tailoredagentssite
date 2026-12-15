@@ -60,7 +60,7 @@ export default async function LeadPage({
     <>
       <header className="dashboard-topbar">
         <div>
-          <span>Prospects</span>
+          <span>Leads & prospects</span>
           <strong>{leadDisplayName(lead)}</strong>
         </div>
         <span className="dashboard-secure">
@@ -71,7 +71,7 @@ export default async function LeadPage({
       <div className={`dashboard-content ${recordStyles.workspace}`}>
         <Link className="dashboard-back-link" href="/dashboard/leads">
           <ArrowLeft size={14} />
-          Back to prospects
+          Back to leads & prospects
         </Link>
         <section className="dashboard-page-heading dashboard-page-heading-compact dashboard-record-heading">
           <div>

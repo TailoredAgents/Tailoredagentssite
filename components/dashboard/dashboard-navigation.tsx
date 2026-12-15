@@ -42,19 +42,24 @@ const navigationGroups = [
       { label: "Home", href: "/dashboard", icon: House },
       { label: "Inbox", href: "/dashboard/inbox", icon: Inbox },
       { label: "Team calendar", href: "/dashboard/calendar", icon: CalendarCheck2 },
+      { label: "Meetings & notes", href: "/dashboard/meetings", icon: NotebookPen },
       { label: "Assistant", href: "/dashboard/assistant", icon: Sparkles },
     ],
   },
   {
-    id: "sales-prospects",
-    label: "Sales & prospects",
+    id: "prospecting",
+    label: "Prospecting",
     items: [
-      { label: "Prospects", href: "/dashboard/leads", icon: UsersRound },
+      { label: "Social Opportunities", href: "/dashboard/intelligence", icon: Sparkles },
       { label: "Outreach", href: "/dashboard/outreach", icon: ContactRound },
-      { label: "Opportunity Scraper", href: "/dashboard/intelligence", icon: Sparkles },
-      { label: "Omi", href: "/dashboard/meetings", icon: NotebookPen },
-      { label: "Sales", href: "/dashboard/sales", icon: Columns3 },
-      { label: "Partners", href: "/dashboard/partners", icon: UsersRound },
+    ],
+  },
+  {
+    id: "sales",
+    label: "Sales",
+    items: [
+      { label: "Leads & prospects", href: "/dashboard/leads", icon: UsersRound },
+      { label: "Deal pipeline", href: "/dashboard/sales", icon: Columns3 },
     ],
   },
   {
@@ -70,6 +75,7 @@ const navigationGroups = [
     id: "workspace",
     label: "Workspace",
     items: [
+      { label: "Partners", href: "/dashboard/partners", icon: UsersRound },
       { label: "Smart Cards", href: "/dashboard/smart-cards", icon: ContactRound },
       { label: "SEO manager", href: "/dashboard/seo", icon: Sparkles },
       { label: "Sites", href: "/dashboard/sites", icon: Globe2 },
@@ -96,7 +102,14 @@ export function DashboardNavigation({ context }: { context: DashboardContext }) 
     let collapsed: string[] = [];
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(storageKey) || "[]");
-      if (Array.isArray(saved)) collapsed = saved.filter((id): id is string => navigationGroups.some(group => group.id === id));
+      if (Array.isArray(saved)) {
+        const groups = new Set(saved);
+        if (groups.has("sales-prospects")) {
+          groups.add("prospecting");
+          groups.add("sales");
+        }
+        collapsed = navigationGroups.filter(group => groups.has(group.id)).map(group => group.id);
+      }
     } catch { /* Navigation still works when browser storage is unavailable. */ }
     setSectionPreferences({key: storageKey, collapsed});
   }, [storageKey]);
@@ -138,11 +151,6 @@ export function DashboardNavigation({ context }: { context: DashboardContext }) 
   function isCurrent(href: string) {
     if (href === "/dashboard/meetings" && pathname === "/dashboard/capture") return true;
     if (href === "/dashboard" && pathname.startsWith("/dashboard/tasks/")) return true;
-    if (href === "/dashboard/sales") {
-      return pathname === href || (
-        pathname.startsWith(`${href}/`) && !["today", "imports"].includes(pathname.split("/")[3] ?? "")
-      );
-    }
     return href === "/dashboard" ? pathname === href : pathname.startsWith(href);
   }
 

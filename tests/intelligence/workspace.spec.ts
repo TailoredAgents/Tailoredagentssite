@@ -8,9 +8,17 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await pool.query('TRUNCATE intelligence_opportunities,intelligence_sources,intelligence_settings CASCADE');
  await page.goto('/sign-in');await page.getByLabel('Team email').fill('owner@example.test');await page.getByLabel('Password',{exact:true}).fill('Reporting-test-password-2026');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(/\/dashboard$/);
  await page.goto('/dashboard/intelligence');
- await expect(page.getByRole('heading',{name:'Opportunity Scraper',exact:true})).toBeVisible();
- await page.keyboard.press('Control+k');await page.getByRole('searchbox',{name:'Search dashboard pages'}).fill('lead intelligence');
- await page.getByRole('navigation',{name:'Matching dashboard pages'}).getByRole('link',{name:/Opportunity Scraper/}).click();
+ await expect(page.getByRole('heading',{name:'Social Opportunities',exact:true})).toBeVisible();
+ await expect(page).toHaveTitle(/Social Opportunities/);
+ await expect(page.locator('#dashboard-navigation a[href="/dashboard/intelligence"]')).toHaveText('Social Opportunities');
+ await page.keyboard.press('Control+k');
+ const search=page.getByRole('searchbox',{name:'Search dashboard pages'});
+ const result=page.getByRole('navigation',{name:'Matching dashboard pages'}).getByRole('link',{name:/Social Opportunities/});
+ for(const query of ['lead intelligence','opportunity scraper','social opportunities']){
+   await search.fill(query);
+   await expect(result).toHaveAttribute('href','/dashboard/intelligence');
+ }
+ await result.click();
  await expect(page.getByRole('heading',{name:'Add your first public group when you’re ready'})).toBeVisible();await page.getByRole('button',{name:'Manage groups',exact:true}).click();await page.getByLabel('Group name',{exact:true}).fill('Synthetic business group');await page.getByLabel('Public group URL').fill('https://www.facebook.com/groups/12345/');await page.getByRole('button',{name:'Add group',exact:true}).click();await expect(page.getByText('Synthetic business group',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect and qualify posts automatically')).not.toBeChecked();await expect(page.getByLabel('Monthly allowance ($)')).toHaveValue('50');await page.getByLabel('Collect every').selectOption('30');await page.getByRole('button',{name:'Save settings',exact:true}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
  await page.reload();await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect every')).toHaveValue('30');

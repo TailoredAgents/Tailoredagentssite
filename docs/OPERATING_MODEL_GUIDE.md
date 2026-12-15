@@ -22,15 +22,27 @@ These responsibilities do not automatically grant permissions. Open **Work focus
 
 ## Finding your work
 
-**Sales & prospects → Meetings & notes** brings recording intake and typed conversation capture into one place. Choose **Add recording** for audio, transcripts and AI findings, or **Quick capture** for notes saved to a new or existing prospect. Recording access and relationship-note access keep their existing permissions; these are two entry paths, not a merged data feed. You do not need to use both for the same conversation.
+## Where to work a lead
 
-**Smart Cards**, **SEO manager** and **Sites** are under **Workspace**. **Clients**, **Projects** and **Services** remain under **Clients & delivery**. The page finder also recognizes the former Meeting Inbox and Capture conversation names.
+| What you want to do | Where to go |
+| --- | --- |
+| Review public group posts for potential customers and link a prospect | Prospecting → Social Opportunities |
+| Import a cold list, call or text contacts, and schedule callbacks | Prospecting → Outreach |
+| Review inquiries and referrals, assign a follow-up or update a relationship | Sales → Leads & prospects |
+| Manage opportunities through discovery, proposals and closing | Sales → Deal pipeline |
+| Review referral agreements, earnings and statements within your permissions | Workspace → Partners |
 
-Click any of the four sidebar section headings to collapse or expand its links. Each section works independently, including the one containing your current page. Choices are remembered for your account and workspace in this browser; all sections start expanded when no choice is saved. The current section stays highlighted, and **Find a page** searches every destination even when its section is collapsed. On phones, open **Menu** to use the same controls.
+Use **Add to pipeline** on an eligible prospect in Deal pipeline to connect a deal to its original record. **Import deals** can create opportunities for researched prospects. Use Outreach for cold calling lists.
+
+**Daily work → Meetings & notes** brings recording intake and typed conversation capture into one place. Choose **Add recording** for audio, transcripts and AI findings, or **Quick capture** for notes saved to a new or existing prospect. Recording access and relationship-note access keep their existing permissions; these are two entry paths, not a merged data feed. You do not need to use both for the same conversation.
+
+**Smart Cards**, **SEO manager** and **Sites** are under **Workspace**. **Clients**, **Projects** and **Services** remain under **Clients & delivery**. The page finder also recognizes Omi, Meeting Inbox and Capture conversation.
+
+Click any sidebar section heading to collapse or expand its links. Each section works independently, including the one containing your current page. Choices are remembered for your account and workspace in this browser; all sections start expanded when no choice is saved. The current section stays highlighted, and **Find a page** searches every destination even when its section is collapsed. On phones, open **Menu** to use the same controls.
 
 ## Capture a conversation
 
-1. Open **Sales & prospects → Meetings & notes → Quick capture**, or use the **Quick capture** shortcut on Home.
+1. Open **Daily work → Meetings & notes → Quick capture**, or use the **Quick capture** shortcut on Home.
 2. Save whatever is known: a person, contact detail, event or useful conversation context. No specific name, company, phone, email or website is mandatory.
 3. If a phone/email is known, use **Check existing prospects**. A matching existing prospect requires an explicit choice: append to it or deliberately create a separate record. No name-based merge occurs.
 4. Open **Conversation context, ownership & introductions** for the event, date, introducer, appointment setter and follow-up owner. These remain optional; the current employee is the default follow-up owner for a new prospect.
@@ -88,7 +100,7 @@ After deployment, verify the exact commit, new sidebar entries, a relationship�
 
 ## November 11 navigation update
 
-Meetings & notes replaces the separate Meeting Inbox and Capture conversation sidebar entries. Existing recording and capture URLs continue to work, and Quick capture highlights the same Sales & prospects destination. Smart Cards, SEO manager and Sites now appear under Workspace, including their page headings. No migrations or permission changes are required.
+Meetings & notes replaces the separate Meeting Inbox and Capture conversation sidebar entries. Existing recording and capture URLs continue to work, and Quick capture highlights the same Daily work destination. Smart Cards, SEO manager and Sites now appear under Workspace, including their page headings. No migrations or permission changes are required.
 
 Local verification used a separate checkout and disposable database with synthetic audio, AI and storage: four desktop/phone browser journeys passed, covering both entry paths, sidebar groups, old-name page search, upload/review and private access denial, and sparse-note capture through solution planning. Screenshots were visually reviewed; existing accessibility checks passed. Route type generation, TypeScript, lint and a production Webpack build passed. These are local results, not production acceptance or physical Omi verification.
 

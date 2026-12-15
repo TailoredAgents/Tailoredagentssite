@@ -2,6 +2,8 @@
 
 ## Working a list — December 15, 2026
 
+Open **Prospecting → Outreach** to work a cold list. **Sales → Deal pipeline → Import deals** is for creating opportunities and matching dialer results.
+
 1. Import a CSV or select a list. Search within **All**, **New**, **Callbacks**, **Replies** or **Completed**. Callbacks include both due and future calls. Completed shows worked contacts with no pending callback or new reply.
 2. Select a contact. On phones, switch between **Contacts**, **Thread** and **Details**. On desktop, toggle Details to make room for history. The newest activity is at the bottom. Expand **Recording & analysis** for available call recordings.
 3. Check the number before using **Call** or **SMS**. **Note** saves a team-only note without counting a contact attempt or changing assignment.

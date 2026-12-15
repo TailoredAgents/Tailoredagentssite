@@ -177,7 +177,7 @@ test("adds a phone-only lead directly from Leads and retains useful sales contex
     measurement_status: null,
     delivery_status: "not_configured",
   });
-  await page.getByRole("link", { name: "Back to prospects", exact: true }).click();
+  await page.getByRole("link", { name: "Back to leads & prospects", exact: true }).click();
   await page
     .getByRole("searchbox", { name: "Search prospects", exact: true })
     .fill(phone.slice(-7));
@@ -202,7 +202,7 @@ test("adds a person without a business and shows their name in Leads", async ({ 
   await form.getByRole("button", { name: "Save prospect", exact: true }).click();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   expect(await rows("SELECT organization FROM leads WHERE name=$1", [name])).toEqual([{ organization: "" }]);
-  await page.getByRole("link", { name: "Back to prospects", exact: true }).click();
+  await page.getByRole("link", { name: "Back to leads & prospects", exact: true }).click();
   await expect(page.locator("strong").filter({ hasText: name })).toBeVisible();
 });
 
@@ -306,7 +306,7 @@ test("viewers can read Leads without a manual create control", async ({
   await signIn(page, true);
   await page.goto("/dashboard/leads");
   await expect(
-    page.getByRole("heading", { name: "Prospects", exact: true }),
+    page.getByRole("heading", { name: "Leads & prospects", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Add prospect", exact: true }),

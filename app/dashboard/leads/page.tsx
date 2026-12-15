@@ -15,7 +15,7 @@ import { formatOperationalDate, statusLabel } from "@/lib/operations/format";
 import { ProspectFilters } from "@/components/dashboard/prospect-filters";
 import styles from "./prospects.module.css";
 
-export const metadata: Metadata = { title: "Prospects" };
+export const metadata: Metadata = { title: "Leads & prospects" };
 
 export default async function LeadsPage({
   searchParams,
@@ -36,8 +36,8 @@ export default async function LeadsPage({
     <>
       <header className="dashboard-topbar">
         <div>
-          <span>Operations</span>
-          <strong>Prospects</strong>
+          <span>Sales</span>
+          <strong>Leads & prospects</strong>
         </div>
         <span className="dashboard-secure">
           <ShieldCheck size={15} />
@@ -47,10 +47,10 @@ export default async function LeadsPage({
       <div className={`dashboard-content ${styles.prospects}`}>
         <section className="dashboard-page-heading dashboard-page-heading-compact">
           <div>
-            <span>Prospect pipeline</span>
-            <h1>Prospects</h1>
+            <span>Relationships</span>
+            <h1>Leads & prospects</h1>
             <p>
-              Every connection, referral, and inquiry. One clear next step.
+              Track inquiries, referrals and people you’ve met. Assign an owner and plan the next follow-up.
             </p>
           </div>
         </section>
