@@ -6,6 +6,7 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import type {Source,verifyAnswer} from './meeting';
 import type {Brief,ReadReceipt,Analysis} from './analysis';
 import type {prepareWork} from './private-work';
+import {stageStep,type Step} from './prospects';
 import {commitStyle,type StyleChange} from './style';
 import {publishDecision,type Decision} from './responsibility';
 import type {charge} from './provider';
@@ -43,7 +44,7 @@ export async function claim(){
 }
 
 type Change={
- decision?:Decision;style?:StyleChange;
+ step?:Step;decision?:Decision;style?:StyleChange;
  stage:Stage;event:string;session?:string;turn?:string;call?:string;
  publish?:Awaited<ReturnType<typeof prepareWork>>;calls?:ReadReceipt[];evidence?:ReturnType<typeof verifyAnswer>|Analysis;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
 };
@@ -57,6 +58,10 @@ export async function checkpoint(job:Job,change:Change){
   if(change.evidence&&!job.brief?.style&&!job.brief?.followUp&&!change.publish){
    const grant=(await db.query('SELECT * FROM assistant_grants WHERE id=$1 FOR SHARE',[job.grant_id])).rows[0];
    const p=await principal(grant,db);
+   if(change.step){
+    if(!job.brief?.prospects||!('references' in change.evidence)||!change.active)throw Error('Unbound prospect change');
+    change.evidence.prospect=await stageStep(db,p,job,change.step);
+   }
    requireScopes(p,job.brief?.calendar?['meetings:read','operations:read']:['meetings:read']);
    if(process.env.TA_AGENT_MEETING_STOP==='true'||process.env.ASSISTANT_CHAT_ENABLED==='false')throw Error('Stopped');
   }
@@ -100,6 +105,12 @@ export async function checkpoint(job:Job,change:Change){
    await db.query(`UPDATE assistant_chat_turns SET status=$2,finished_at=now(),assistant_message=$3
     WHERE id=$1 AND status='running'`,[job.turn_id,change.evidence?'completed':'failed',
      change.failure??'The original meeting is unavailable or has changed.']);
+  }
+  if(job.brief?.prospects){
+   // No external alert for a pilot action or its chat answer.
+   await db.query(`UPDATE assistant_employee_notifications SET external_allowed=false
+    WHERE (source_type='turn' AND source_id=$1) OR (source_type='action' AND source_id=$2)`,
+    [job.turn_id,change.evidence&&'prospect' in change.evidence?change.evidence.prospect?.id:null]);
   }
   await db.query('COMMIT');
   job.stage=change.stage;

@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {prospectPilot,prospectScope,prospectRecords,stepStatus} from './prospects';
 import {calendarScope,readCalendar} from './calendar';
 import {styleVersion,styleRecord,enrolled} from './style';
 import {enrollment,prepareFollowUp,readFollowUp,type Wake} from './responsibility';
@@ -55,13 +56,13 @@ export async function pilotOption(p:Principal|null){
  const entry=allowed(p)[0];
  if(!entry||!await workerReady(getDatabasePool()))return;
  const source=await readMeeting(p,entry.meeting).catch(()=>null);
- if(source)return {id:source.id,title:source.title,style:enrolled(p)?true:undefined,followUp:enrollment(p)?true:undefined,privateWork:bindingFor(p)?true:undefined};
+ if(source)return {id:source.id,title:source.title,prospects:prospectPilot(p)||undefined,style:enrolled(p)?true:undefined,followUp:enrollment(p)?true:undefined,privateWork:bindingFor(p)?true:undefined};
 }
 
 // Internal evaluation only. An API client cannot supply a collection or historical messages.
 export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:string|null,wake?:Wake):Promise<Brief>{
  if(process.env.TA_AGENT_ANALYSIS_ENABLED!=='true')throw unavailable();
- const history=(await db.query(`SELECT t.id,t.user_message,t.status,t.engine_state FROM assistant_chat_turns t
+ const history=(await db.query(`SELECT t.id,t.grant_id,t.user_message,t.status,t.engine_state FROM assistant_chat_turns t
   JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE c.id=$1 AND c.workspace_id=$2 AND c.user_id=$3
   ORDER BY t.created_at DESC,t.id DESC LIMIT 21`,[thread,p.context.workspace.id,p.context.user.id])).rows;
  const prior=history[0]?.engine_state?.brief?.followUp;
@@ -79,16 +80,27 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
  const followUp=await prepareFollowUp(db,p,thread,prior,wake,!!history[0]?.engine_state?.redirected&&!!prior);
  if(followUp&&(work||history.some(t=>!t.engine_state.brief.followUp)))throw unavailable();
  const style=await styleVersion(p,db);
+ const prospects=await prospectScope(p);
+ if(history.some(t=>!!t.engine_state.brief.prospects!==!!prospects)||prospects&&(style||work||followUp))throw unavailable();
+ if(prospects){
+  if(history.some(t=>t.grant_id!==p.grantId||t.engine_state.brief.prospects.direct!==prospects.direct))throw unavailable();
+  // Intake already holds the thread lock. A new request retires an outstanding
+  // proposal atomically with its replacement, including when intake rolls back.
+  if(parent)await db.query(`UPDATE assistant_actions SET status='cancelled',error_code='superseded',updated_at=now()
+   WHERE grant_id=$1 AND idempotency_key=$2 AND tool='set_prospect_next_step' AND status='awaiting_approval'`,
+   [p.grantId,'prospect-'+parent]);
+ }
  const calendar=calendarScope(p);
- if(calendar&&(work||followUp||style))throw unavailable();
+ if(calendar&&(work||followUp||style||prospects))throw unavailable();
  if(calendar)await readCalendar(p,calendar);
  if(style&&(work||followUp)||history.some(t=>!!t.engine_state.brief.style!==!!style))throw unavailable();
  // The preference cohort uses fresh requests. Do not replay forgotten preferences from old instructions.
- return {sources,calendar,work,followUp,style,prior:style?[]:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&(t.status==='completed'||t.engine_state.redirected)).map(t=>t.user_message)};
+ return {sources,calendar,work,followUp,style,prospects,prior:style?[]:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&(t.status==='completed'||t.engine_state.redirected)).map(t=>t.user_message)};
 }
 export async function readCollection(p:Principal,brief:Brief,display=false){
  const records:RecordView[]=[];
  for(const ref of brief.sources)records.push(await readMeeting(p,ref.meeting_id,ref));
+ if(brief.prospects)records.push(...await prospectRecords(p,brief.prospects,display));
  if(brief.calendar)records.push(...await readCalendar(p,brief.calendar));
  if(brief.style&&!display)records.push(await styleRecord(p,brief.style));
  if(brief.followUp)records.push(await readFollowUp(p,brief.followUp,display));
@@ -146,12 +158,20 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(run.evidence.references){
   const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
-  if((entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
+  if((entry?.engine_state?.brief?.prospects||entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
   const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);
   if(!records)return;
   const check=entry.engine_state.brief.followUp;
   if(check?.trigger==='deadline'&&check.deadline)turn.checkTime={asOf:check.asOf,deadline:check.deadline,timezone:check.timezone};
   const saved=run.evidence as Analysis;
+  if(saved.prospect){
+   const status=await stepStatus(p,saved.prospect).catch(()=>null);
+   if(!status)return;
+   const applying=saved.prospect.direct&&run.stage==='cleaning'&&run.expires_at>new Date()&&
+    (status==='Needs your review'||status==='Check the outcome');
+   turn.prospectStatus=applying?'Applying change':status;
+   if(!applying)turn.waiting_action_id=saved.prospect.id;
+  }
   if(saved.commitments?.length)turn.commitments=saved.commitments;
   if(saved.work){
    if(!await originVisible(p.context,turn.id))return;

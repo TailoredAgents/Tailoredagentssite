@@ -110,6 +110,22 @@ export async function updateLead(
   }
 }
 
+// Narrow edit for a reviewed or delegated change. Recheck membership and the
+// exact source version in the same transaction as the audit entry.
+export async function setProspectStep(db:PoolClient,c:DashboardContext,
+ input:{leadId:string;nextAction:string;nextActionAt:string;version:string},actionId:string){
+ const context=await mutationContext(c);
+ if(!context)return;
+ const changed=await db.query(`UPDATE leads SET next_action=$3,next_action_at=$4,updated_at=clock_timestamp()
+  WHERE workspace_id=$1 AND id=$2 AND extract(epoch from updated_at)=$5::numeric
+  AND anonymized_at IS NULL AND status NOT IN ('won','lost','archived')
+  RETURNING next_action, next_action_at`,[context.workspace.id,input.leadId,input.nextAction,asDatabaseDate(input.nextActionAt),input.version]);
+ if(!changed.rowCount)return;
+ await insertAuditLog(db,{workspaceId:context.workspace.id,actorUserId:context.user.id,action:'lead.updated',
+  targetType:'lead',targetId:input.leadId,metadata:{actionId}});
+ return {leadId:input.leadId,nextAction:changed.rows[0].next_action,nextActionAt:changed.rows[0].next_action_at};
+}
+
 export async function updateLeadStatus(
   actor: DashboardContext,
   formData: FormData,

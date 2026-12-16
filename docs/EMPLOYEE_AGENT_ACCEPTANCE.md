@@ -97,6 +97,10 @@ The [local A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed fictional content
 
 For A12, reviewed and direct next-step changes each produced one audit row under concurrent duplicate requests and preserved unrelated fields. A stale approval failed. These were local operations service checks. Managed tool choice, Home and relationship readback, and the wider A12–A14 cases remain open.
 
+## December 15 managed CRM evidence
+
+[Prospect next steps](EMPLOYEE_AGENT_PROSPECTS.md) advances A12. Six live sessions on local workers covered reviewed and delegated selection, duplicate approvals, two ambiguous inputs, a short clarification and stale approval after an employee edit. The correct Home and relationship data, preserved owner and status, and three committed audit entries were verified. Phone-sized and desktop browser checks used a synthetic model result. A12 remains open for managed handoffs, booking and hosted recovery. A13 and A14 remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.

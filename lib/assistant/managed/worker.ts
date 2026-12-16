@@ -1,5 +1,6 @@
 import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {proposedStep} from './prospects';
 import {verifyCommitments} from './commitments';
 import {styleChange} from './style';
 import {MailUnavailable,checkActive,verifyDecision,wakeResponsibility} from './responsibility';
@@ -76,6 +77,12 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  const expired=job.expires_at<=new Date();
  const abandoned=Date.now()-job.expires_at.getTime()>15*60_000;
  if(job.stage==='cleaning'){
+  if(job.brief?.prospects&&job.status==='completed'&&!expired){
+   const {dispatchProspectStep}=await import('../actions');
+   // A refused dispatch leaves the exact proposal for review. Always delete
+   // the provider session, even when the connection has been revoked.
+   await dispatchProspectStep(job.turn_id).catch(()=>undefined);
+  }
   await provider.remove(job.session_id!);
   return checkpoint(job,{stage:'deleted',event:'session_deleted'});
  }
@@ -172,6 +179,16 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  let evidence;
  try{evidence=job.brief?verifyAnalysis(output,fresh,reads):verifyAnswer(output,fresh[0].lines);}
  catch{return checkpoint(job,{stage:'cleaning',event:'invalid_quotes',failure,cost});}
+ if(job.brief?.prospects){
+  try{
+   if(!('references' in evidence))throw new InvalidSession();
+   const step=proposedStep(output,evidence,job.brief.prospects);
+   return await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost,step});
+  }catch{
+   return checkpoint(job,{stage:'cleaning',event:'prospect_rejected',cost,
+    failure:'I could not verify this prospect change. Check the source and current permissions.'});
+  }
+ }
  if(job.brief?.followUp){
   try{
    const data=JSON.parse(output);

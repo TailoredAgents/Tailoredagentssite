@@ -109,6 +109,11 @@ export async function reviewContext(p:Principal,tool:string,input:Record<string,
  if(typeof input.leadId==='string'){
   const record=await getLead(context,input.leadId);
   if(!record)throw new AssistantError('not_found','This lead is unavailable.',404);
+  if(tool==='set_prospect_next_step'){
+   result.currentStep=record.nextAction;
+   result.currentDue=record.nextActionAt;
+   result.revision=record.updatedAt;
+  }
   result.lead=record.organization||record.name;result.leadEmail=record.email;result.leadPhone=record.phone;
  }
  if(typeof input.clientId==='string'){

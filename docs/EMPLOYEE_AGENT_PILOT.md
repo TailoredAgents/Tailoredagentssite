@@ -1,6 +1,6 @@
 # Ask about this meeting
 
-December 15, 2026 · Phase 0 comparison and Phase 1–3 pilot controls · Disabled by default
+December 15, 2026 · Phase 0 comparison and Phase 1–4 pilot controls · Disabled by default
 
 [Plan](EMPLOYEE_AGENT_PLAN.md) · [Architecture](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
@@ -23,6 +23,14 @@ The [concurrent work exercise](EMPLOYEE_AGENT_CONCURRENT_WORK.md) covers private
 For the [fictional recovery test](EMPLOYEE_AGENT_RECOVERY.md), the optional `attachments` field on each follow-up enrollment contains an array of `messageId`, `attachmentId` and lowercase SHA-256 over exact file bytes. With pins present, hash the JSON pair of message boundaries and flattened evidence lines for each allowed chronological prefix. Each boundary contains message ID, number of header and body lines and ordered file IDs. Each parsed line begins with `Attachment filename — `. Existing text-only enrollments keep their earlier hash format. Use the same pins on web and worker. Keep all enrollment settings absent from employee services.
 
 The [test build](../tests/assistant/hosted-build.mjs) with `TA_RECOVERY_TRIAL=true` substitutes only the Mail transport on the two named disposable services. It requires the synthetic fixture and a private controller table. Use a trial-specific database intake limit, check each worker heartbeat and enforce the remaining cumulative allowance independently. The [browser exercise](../tests/assistant/hosted-recovery.mjs) uses fresh sessions for the owner, peer, reduced access, explicit resume and final phone-sized view. No test access is needed on production. Retire the controller and credentials after reconciling every session.
+
+## Fictional prospect changes
+
+Leave `TA_AGENT_PROSPECTS` unset on employee services. The [closed A12 trial](EMPLOYEE_AGENT_PROSPECTS.md) used an isolated local database. The optional setting is an array of workspace, employee, id and sha256 values. The digest covers JSON for the ordered array of the name and organization joined by “ — ” followed by nonempty description lines. Only approved fictional records belong here. Match web and worker settings. Use an exclusive pilot cohort with meeting access and Operations read and write scopes. No new database migration is needed.
+
+For local regression, point `TA_NEXT_TEST` only at the loopback disposable test database specified in [the exercise](../lib/assistant/managed/prospects.integration.test.ts). It resets the test schema. Keep `TA_NEXT_TRIAL` absent for ordinary tests. The live trial had a $4 sublimit within the existing cumulative allowance, six permitted turn IDs and a separate database. Its sequence was setup, review, direct, ambiguous, race, identify, clarify and approve-clarification. The last operation checks an existing proposal. No renewed allowance is implied by rerunning setup.
+
+For shutdown, stop new intake, cancel outstanding reviews, let the worker settle and delete sessions, then remove enrollment. Inspect running and uncertain receipts against the prospect and audit before any further action. Never replay an uncertain write with a new key.
 
 ## Hosted controller and retirement
 
