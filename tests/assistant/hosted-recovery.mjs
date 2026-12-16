@@ -47,10 +47,18 @@ try{
     assert.equal((await state()).responsibility.state,'waiting');
     console.log('Resumed by owner');
    }else{
-    await page.getByText(/Follow-up · completed/).first().waitFor();
+    await page.locator('.assistant-chat-alert').filter({hasText:'Follow-up · completed'}).waitFor();
+    await page.locator('.assistant-chat-reply').last().getByText(/Q-714/).first().waitFor();
+    const feed=await (await page.request.get('/api/assistant/work')).json();
+    const alerts=feed.notifications.filter(a=>a.url==='/dashboard/assistant?thread='+f.thread);
+    assert.equal(alerts.length,1);
+    assert.ok(!alerts[0].delivery);
     const latest=before.turns.at(-1);
     assert.ok(latest.automatic&&latest.citations.some(c=>c.quote.includes('Q-714')));
-    assert.equal(latest.commitments.filter(c=>c.status==='done').length,2);
+    assert.ok(latest.commitments.every(c=>c.status==='done'));
+    for(const gallery of ['Harbor','Quarry']){
+     assert.ok(latest.commitments.some(c=>c.label.includes(gallery)));
+    }
     assert.equal(before.turns.length,2);
     console.log('Automatic result',latest.assistant_message);
    }

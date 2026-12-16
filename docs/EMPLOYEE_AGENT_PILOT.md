@@ -18,6 +18,12 @@ The [deadline and memory runbook](EMPLOYEE_AGENT_DEADLINE_MEMORY.md) records the
 
 The [concurrent work exercise](EMPLOYEE_AGENT_CONCURRENT_WORK.md) covers private deadline commitments, corrections, a limited calendar read and cancellation. The managed worker runs three polling loops except in one-step mode. Keep `TA_AGENT_CALENDAR` unset in production. This seven-session trial is closed.
 
+## Follow-up recovery controls
+
+For the [fictional recovery test](EMPLOYEE_AGENT_RECOVERY.md), the optional `attachments` field on each follow-up enrollment contains an array of `messageId`, `attachmentId` and lowercase SHA-256 over exact file bytes. With pins present, hash the JSON pair of message boundaries and flattened evidence lines for each allowed chronological prefix. Each boundary contains message ID, number of header and body lines and ordered file IDs. Each parsed line begins with `Attachment filename — `. Existing text-only enrollments keep their earlier hash format. Use the same pins on web and worker. Keep all enrollment settings absent from employee services.
+
+The [test build](../tests/assistant/hosted-build.mjs) with `TA_RECOVERY_TRIAL=true` substitutes only the Mail transport on the two named disposable services. It requires the synthetic fixture and a private controller table. Use a trial-specific database intake limit, check each worker heartbeat and enforce the remaining cumulative allowance independently. The [browser exercise](../tests/assistant/hosted-recovery.mjs) uses fresh sessions for the owner, peer, reduced access, explicit resume and final phone-sized view. No test access is needed on production. Retire the controller and credentials after reconciling every session.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

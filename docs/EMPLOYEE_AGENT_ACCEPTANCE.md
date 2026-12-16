@@ -91,6 +91,12 @@ The [local A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed fictional content
 
 [Live local results](EMPLOYEE_AGENT_CONCURRENT_WORK.md) cover the action-versus-decision case in A9, the A10 competing requests and a mid-run grant withdrawal in A11. The original worker lease was deliberately held. A calendar question and a colleague’s follow-up completed independently. Only the corrected report published. A text reported by the employee left a decision outstanding until a later affirmative email. Revocation stopped a live pending tool request before source submission. Browser checks used a simulated provider. Hosted concurrency, reconnecting with changed authority and real employee acceptance remain open.
 
+## December 15 hosted recovery and operations baseline
+
+[Hosted recovery](EMPLOYEE_AGENT_RECOVERY.md) advances A8, A10 and A11. The approved print order was resolved independently while a different employee's Mail source was unavailable. The follow-up survived worker replacement, a misleading attachment, reduced permission and explicit reconnection. The second signed release closed the outstanding commitments and produced one private feed item. Local PostgreSQL tests covered quiet hours, daylight saving transitions and a deferred push. Physical delivery, general attachment formats and live customer systems remain unverified.
+
+For A12, reviewed and direct next-step changes each produced one audit row under concurrent duplicate requests and preserved unrelated fields. A stale approval failed. These were local operations service checks. Managed tool choice, Home and relationship readback, and the wider A12–A14 cases remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.

@@ -13,7 +13,7 @@ import {POST} from '@/app/api/mcp/operations/route';
 import {GET as metadata} from '@/app/.well-known/oauth-protected-resource/api/mcp/operations/route';
 import {readTools} from './tools/reads';
 import {asAssistant} from './access';
-import {getClient,getContact,getSite,getProject} from '@/lib/operations/data';
+import {getLead,getClient,getContact,getSite,getProject} from '@/lib/operations/data';
 import {saveClient} from '@/lib/operations/service';
 import {availableSlots} from '@/lib/booking/calendar';
 import {getCalendarEntry} from '@/lib/booking/staff';
@@ -293,6 +293,31 @@ describe.skipIf(!url)('Operations OAuth and execution integration',()=>{
   const done=await prepareAction(c.p,'complete_sales_task',{opportunityId,taskId:task.id,expectedUpdatedAt:task.updatedAt,status:'completed',outcome:'User confirmed the discussion finished.'},'appointment-complete');
   expect((await reviewAction(owner,done.id,'approve')).status).toBe('succeeded');
   expect((await getSalesRecord(owner,opportunityId))!.tasks[0].status).toBe('completed');
+ });
+ it.each([false,true])('changes a prospect next step once and preserves other fields (direct %s)',async direct=>{
+  const {p}=await connection(allScopes,direct);
+  const leadId=randomUUID();
+  await pool.query(`INSERT INTO leads(id,workspace_id,submission_id,fingerprint,source,status,name,organization,email,phone,
+   description,owner_user_id,next_action,outcome_summary)
+   VALUES($1,$2,$5,$3,'manual','qualified','Jules','Archive','jules@example.test','+16785550123',
+   'Document indexing',$4,'Confirm dates','Needs a sample')`,[leadId,workspace,leadId,other.user.id,leadId]);
+  const lead=(await getLead(owner,leadId))!;
+  const input={leadId,expectedUpdatedAt:lead.updatedAt,status:lead.status,ownerUserId:lead.ownerUserId,
+   outcomeSummary:lead.outcomeSummary,nextAction:'Review sample with Jules',nextActionAt:'2026-12-21'};
+  const key='next-step-'+leadId;
+  const stale=await prepareAction(p,'update_lead',{...input,nextAction:'Old plan'},'stale-'+leadId);
+  const run=direct?()=>executeAction(p,'update_lead',input,key):async()=>{
+   const proposal=await prepareAction(p,'update_lead',input,key);
+   return reviewAction(owner,proposal.id,'approve');
+  };
+  const results=await Promise.all([run(),run()]);
+  expect(new Set(results.map(r=>r.id)).size).toBe(1);
+  expect(results.some(r=>r.status==='succeeded')).toBe(true);
+  expect((await reviewAction(owner,stale.id,'approve')).status).toBe('failed');
+  expect(await getLead(owner,leadId)).toMatchObject({nextAction:input.nextAction,nextActionAt:'2026-12-21T12:00:00.000Z',status:'qualified',
+   ownerUserId:other.user.id,outcomeSummary:'Needs a sample'});
+  const audit=await pool.query("SELECT actor_user_id FROM audit_logs WHERE workspace_id=$1 AND target_id=$2 AND action='lead.updated'",[workspace,leadId]);
+  expect(audit.rows).toEqual([{actor_user_id:owner.user.id}]);
  });
  it('books and moves a lead through shared availability, rejects stale cancellation and sends nothing',async()=>{
   const c=await connection(),leadId=randomUUID();
