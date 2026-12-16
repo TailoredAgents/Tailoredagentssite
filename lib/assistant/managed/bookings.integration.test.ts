@@ -22,7 +22,7 @@ const day=new Date(Date.now()+6*86400000).toISOString().slice(0,10);
 const profile='austin';
 const pin={workspace:ws,employee:uid,host:'Rowan',day,profile,ref:id(91)};
 function database(mode:'test'|'live'){
- const db=configure(mode,false,true);
+ const db=configure(mode,'booking');
  vi.stubEnv('TA_AGENT_BOOKINGS',JSON.stringify([pin]));
  return db;
 }

@@ -14,16 +14,18 @@ import {readMailDraft} from '../drafts';
 import {documentDownload,readDocument,storeDocument} from '../documents';
 import {documentWorker,extractedDocumentSchema} from '../document-processing';
 import type {RecordView,ReadReceipt} from './analysis';
+import {previousReview,reviewText,reviewReply,stageReply,type ReplyHistory} from './reviewed-reply';
 import type {Job} from './queue';
 
 const binding=z.object({
- workspace:z.uuid(),employee:z.string().min(1),lead:z.uuid(),emailRef:z.uuid(),
+ workspace:z.uuid(),employee:z.string().min(1),lead:z.uuid(),emailRef:z.uuid(),reviewRef:z.uuid().optional(),
  mailboxId:z.string().min(1),threadId:z.string().min(1),sha256:z.string().regex(/^[a-f0-9]{64}$/),
 }).strict();
 type Binding=z.infer<typeof binding>;
 type Revision={id:string;updatedAt:string};
-export type WorkScope={target:Binding;previousFile?:{id:string;hash:string};previousReply?:Revision};
+export type WorkScope={target:Binding;priorReview?:ReplyHistory;previousFile?:{id:string;hash:string};previousReply?:Revision};
 export type SavedWork={
+ reviewId?:string;
  file?:{id:string;hash:string;name:string};
  reply?:Revision&{to:string;subject:string;text:string};
 };
@@ -50,6 +52,10 @@ export async function workScope(db:PoolClient,p:Principal,thread:string,history:
  check(history.every(h=>digest(h.engine_state.brief.work?binding.parse(h.engine_state.brief.work.target):null)===digest(target??null)));
  if(!target)return;
  const work:WorkScope={target};
+ if(target.reviewRef){
+  if((await db.query('SELECT 1 FROM assistant_chat_turns WHERE thread_id=$1 AND grant_id IS DISTINCT FROM $2',[thread,p.grantId])).rowCount)throw Error('Assignment access changed');
+  work.priorReview=await previousReview(db,p,thread);
+ }
  const rows=await db.query(`SELECT r.evidence->'work' saved FROM assistant_meeting_runs r
   JOIN assistant_chat_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
   WHERE c.id=$1 AND c.user_id=$2 AND c.workspace_id=$3 AND t.status='completed' ORDER BY t.created_at DESC`,
@@ -59,40 +65,50 @@ export async function workScope(db:PoolClient,p:Principal,thread:string,history:
   if(saved?.file&&!work.previousFile)work.previousFile={id:saved.file.id,hash:saved.file.hash};
   if(saved?.reply&&!work.previousReply)work.previousReply={id:saved.reply.id,updatedAt:saved.reply.updatedAt};
  }
- await businessRecords(p,work);
+ await businessRecords(p,work,false,db);
  return work;
 }
 export function businessDigest(lead:{name:string;organization:string;description:string|null;nextAction:string|null;email:string|null},
  message:{id:string;subject:string;text:string;from:string}){
  return digest([lead.name,lead.organization,lead.description,lead.nextAction,lead.email,message.id,message.subject,message.text,message.from]);
 }
-async function context(p:Principal,target:Binding){
+async function context(p:Principal,target:Binding,receiptOnly=false){
  const scope=bindingFor(p);
  check(scope&&digest(scope)===digest(binding.parse(target)));
  const lead=await getLead(p.context,target.lead);
  const mailbox=await requireInboxMailbox(p.context,target.mailboxId);
  const mail=await getMailThread(p.context,target.mailboxId,target.threadId);
- const message=mail.messages.at(-1);
+ // Mail may append our own outgoing message before the receipt arrives.
+ // For history and receipt checks keep verifying the last inbound source.
+ // Never release the outgoing body or use this exception to stage a reply.
+ const message=target.reviewRef&&receiptOnly?mail.messages.findLast(m=>m.direction==='inbound'):mail.messages.at(-1);
  check(lead&&lead.email?.endsWith('@example.test')&&mailbox.email.endsWith('@example.test')&&
   mail.threadId===target.threadId&&message?.direction==='inbound'&&message.from===lead.email&&
   message.replyTargets.length===1&&message.replyTargets[0]===lead.email&&
   businessDigest(lead,message)===target.sha256);
  return {lead,message};
 }
-export async function businessRecords(p:Principal,work:WorkScope,display=false){
+export async function businessRecords(p:Principal,work:WorkScope,display=false,db?:PoolClient){
  return asAssistant(p,[...required],true,async fresh=>{
   const {target,previousFile,previousReply}=work;
-  const {lead,message}=await context(fresh,target);
+  const receiptOnly=!!work.priorReview&&['running','succeeded','outcome_unknown'].includes(work.priorReview.status);
+  const {lead,message}=await context(fresh,target,display||receiptOnly);
   const records:RecordView[]=[];
-  function add(kind:'lead'|'email'|'previous',id:string,title:string,lines:string[]){
+  function add(kind:'lead'|'email'|'previous'|'receipt',id:string,title:string,lines:string[]){
    check(lines.join('').length<=24000);
    records.push({id,title,lines,kind,partial:false,hash:digest(lines),revision:1});
   }
   add('lead',target.lead,'CRM lead',[lead.organization,lead.name,lead.email,lead.description,lead.nextAction].filter((v):v is string=>!!v));
   add('email',target.emailRef,'Latest incoming email',[message.subject,...message.text.split(/\r?\n/)].filter(Boolean));
+  if(target.reviewRef){
+   requireScopes(fresh,['mail:send'],true);
+   add('receipt',target.reviewRef,'Reply status',[work.priorReview?.label??'No prior email review in this chat']);
+   if(!display&&work.priorReview)add('previous',work.priorReview.id,'Prior email proposal',[await reviewText(fresh,work.priorReview,db)]);
+  }
   if(!display){
    const draft=await privateDraft(fresh.context,target.mailboxId,target.threadId);
-   check(previousReply?draft&&draft.id===previousReply.id&&draft.updatedAt===previousReply.updatedAt:!draft);
+   check(draft?previousReply&&draft.id===previousReply.id&&draft.updatedAt===previousReply.updatedAt:
+    !previousReply||work.priorReview?.status==='succeeded');
    if(previousFile){
     const lines:string[]=[];
     let offset=0;
@@ -121,6 +137,9 @@ export async function renderPrivateDocument(document:NonNullable<z.infer<typeof 
   if(!title.startsWith(heading))break;
   if(heading===title){body=lines.slice(index+1).join('\n').trim();break;}
  }
+ // The embedded PDF font lacks ballot boxes. Keep checked and unchecked
+ // list markers distinct, and verify the rendered text against the substitute.
+ if(document.format==='pdf')body=body.replace(/^([ \t]*)[☐□]/gm,'$1[ ]').replace(/^([ \t]*)[☑✓✔]/gm,'$1[x]');
  check(body);
  const rendered=await documentWorker({operation:'export',input:{...document,body,columns:[],rows:[],sources:[]}}) as
   {bytes:Uint8Array;extracted:unknown};
@@ -134,14 +153,21 @@ export async function prepareWork(job:Job,output:string,reads:ReadReceipt[]){
  const work=job.brief!.work!;
  const {document,reply}=proposal.parse(JSON.parse(output).deliverables);
  const {target}=work;
+ const review=target.reviewRef?reviewReply.nullable().parse(JSON.parse(output).replyReview):null;
  // Never accept a reply without a read of the actual thread or an edit without the prior version.
  const seen=new Set(reads.flatMap(r=>r.records.map(v=>v.id)));
+ if(review){
+  check(!document&&!reply&&seen.has(target.emailRef)&&seen.has(target.lead)&&
+   (!work.priorReview||seen.has(work.priorReview.id)&&seen.has(target.reviewRef!))&&
+   (!work.previousReply||seen.has(work.previousReply.id))&&
+   (!review.attachPreviousFile||work.previousFile&&seen.has(work.previousFile.id)));
+ }
  check(!reply||seen.has(target.emailRef)&&(!work.previousReply||seen.has(work.previousReply.id)));
  check(!document||!work.previousFile||seen.has(work.previousFile.id));
  const rendered=document?await renderPrivateDocument(document):null;
  const grant=await principal((await getDatabasePool().query('SELECT * FROM assistant_grants WHERE id=$1',[job.grant_id])).rows[0]);
  return asAssistant(grant,[...required],true,async p=>{
-  const {message}=await context(p,target);
+  const {message}=await context(p,target,!document&&!reply&&!review&&!!work.priorReview);
   const subject=/^re:/i.test(message.subject)?message.subject:'Re: '+message.subject;
   const persist=reply?await prepareDraftSave(p.context,{
    mailboxId:target.mailboxId,threadId:target.threadId,replyToMessageId:message.id,
@@ -155,6 +181,7 @@ export async function prepareWork(job:Job,output:string,reads:ReadReceipt[]){
     process.env.TA_AGENT_MEETING_STOP!=='true'&&job.expires_at>new Date()&&
     current.context.workspace.id===target.workspace&&current.context.user.id===target.employee);
    const saved:SavedWork={};
+   if(review)saved.reviewId=await stageReply(db,current,job.turn_id,work,message,review);
    if(document&&rendered){
     const file=await storeDocument(current.context,{idempotency:'managed:'+job.turn_id,
      name:document.title+'.'+document.format,bytes:rendered.bytes,generated:true,turnId:job.turn_id,extracted:rendered.extracted},db);

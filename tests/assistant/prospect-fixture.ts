@@ -19,14 +19,14 @@ const records=[
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
 const due=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
 const change={leadId:first,nextAction:'Prepare damaged-volume inventory',nextActionAt:due};
-function configure(database:'test'|'live',handoffs=false,bookings=false){
- const env={DATABASE_URL:(bookings?url.replace('ta_next_','ta_booking_'):handoffs?url.replace('ta_next_','ta_handoff_'):url)+database,TA_AGENT_BOOKINGS:'[]',TA_AGENT_HANDOFFS:'[]',DASHBOARD_AUTH_MODE:'password',BETTER_AUTH_URL:'http://localhost:3162',
+function configure(database:'test'|'live',suite:'next'|'handoff'|'booking'|'reply'='next'){
+ const env={DATABASE_URL:url.replace('ta_next_',`ta_${suite}_`)+database,TA_AGENT_BOOKINGS:'[]',TA_AGENT_HANDOFFS:'[]',DASHBOARD_AUTH_MODE:'password',BETTER_AUTH_URL:'http://localhost:3162',
   BETTER_AUTH_SECRET:'synthetic-prospect-test-employee-only',DASHBOARD_ALLOWED_EMAILS:owner.user.email,
   TA_AGENT_MEETING_ENABLED:'true',TA_AGENT_ANALYSIS_ENABLED:'true',TA_AGENT_MEETING_STOP:'false',TA_AGENT_PRIVATE_WORK:'',
   TA_AGENT_FOLLOW_UP:'',TA_AGENT_STYLE_PILOT:'',TA_AGENT_CALENDAR:'[]',ASSISTANT_CHAT_ENABLED:'true',
   OPERATIONS_ASSISTANT_ENABLED:'true',OPERATIONS_ASSISTANT_DIRECT_ENABLED:'true',OPERATIONS_ASSISTANT_WRITES_ENABLED:'true',
   TA_AGENT_MEETINGS:JSON.stringify([{workspace:ws,employee:uid,meeting,sha256:hash(transcript)}]),
-  TA_AGENT_PROSPECTS:JSON.stringify(records.map(([id,name,org,description])=>({workspace:ws,employee:uid,id,...(bookings?{descriptionLength:description.length}:{}),
+  TA_AGENT_PROSPECTS:JSON.stringify(records.map(([id,name,org,description])=>({workspace:ws,employee:uid,id,...(suite==='booking'?{descriptionLength:description.length}:{}),
    sha256:hash(JSON.stringify([name+' — '+org,description]))})))};
  for(const [k,v] of Object.entries(env))vi.stubEnv(k,v);
  return getDatabasePool();

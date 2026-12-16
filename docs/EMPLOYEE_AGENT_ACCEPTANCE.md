@@ -109,6 +109,12 @@ For A12, reviewed and direct next-step changes each produced one audit row under
 
 [Consultation booking](EMPLOYEE_AGENT_BOOKINGS.md) passed the scoped A12 calendar exercise. Six live sessions on fictional data covered a reviewed booking, a relative-time correction, a competing block before approval, an unavailable time in direct mode, explicit reuse of the freed time and a read-only status check. Home, CRM, calendar and audit readback agreed. Three changes persisted and no customer communication was queued. The local review cards fit mobile and desktop widths. Type checking and lint passed. The regression run passed 152 checks across 13 suites and skipped seven opt-in exercises. The six live turns ran separately. A13, broader A14 coverage, hosted business writes and employee acceptance remain open.
 
+## December 15 managed communication evidence
+
+[Reviewed replies](EMPLOYEE_AGENT_COMMUNICATIONS.md) passed the scoped email portion of A13. Seven live managed sessions included one failed file export. The replacement file, reviewed proposal, conversational correction and three status questions succeeded. One simulated submission survived a lost response and repeated approval. The model distinguished unconfirmed, accepted and delivered without claiming the message was read. No external transport was used.
+
+Type checking and lint passed. The Assistant regression run passed 157 checks across 15 suites and skipped eight opt-in exercises. Six Playwright checks passed across desktop and phone, including separate coverage for managed and ordinary reviews. A separate voice service run passed 53 checks with simulated providers, including blocked calls, employee confirmation before dialing and recovery without redialing. Real provider delivery, hosted managed communications and employee acceptance remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.

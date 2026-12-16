@@ -1,5 +1,6 @@
 import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {requireReplyOrigin} from './managed/reviewed-reply';
 import {assistantExecution} from './execution-context';
 import {emailSchema,emailEnvelopeIdentity,type AssistantEmail,type EmailEnvelope} from './email-contract';
 import {documentDownload} from './documents';
@@ -47,11 +48,12 @@ async function draftVersion(p:Principal,input:AssistantEmail){
 async function verifyReviewedDraft(p:Principal,input:AssistantEmail){
  if(!input.threadId)return;
  const action=assistantExecution.getStore()?.reviewedEmailActionId;
- const row=(await getDatabasePool().query(`SELECT review_context->'email'->>'draftVersion' revision FROM assistant_actions
+ const row=(await getDatabasePool().query(`SELECT idempotency_key,review_context->'email'->>'draftVersion' revision FROM assistant_actions
   WHERE id=$1 AND workspace_id=$2 AND user_id=$3 AND grant_id=$4 AND tool='send_email' AND status='running'`,
   [action,p.context.workspace.id,p.context.user.id,p.grantId])).rows[0];
  if(!row||(row.revision??undefined)!==await draftVersion(p,input))
   throw new AssistantError('email_changed','Your draft changed. Prepare a new review.',409);
+ await requireReplyOrigin(p,action!,row.idempotency_key);
 }
 export async function emailReview(p:Principal,raw:unknown){
  const input=emailSchema.parse(raw),details=await emailDetails(p,input);

@@ -7,6 +7,7 @@ import type {DashboardContext} from '@/lib/dashboard/data';
 import {hash,principal,type Principal} from './oauth';
 import {AssistantError,AssistantOutcomeError,isWriteScope,assistantOrigin} from './config';
 import {asAssistant,requireScopes} from './access';
+import {managedKey,requireReplyOrigin} from './managed/reviewed-reply';
 import {reviewContext} from './review-context';
 import {findChange} from './tools/changes';
 import {assistantExecution} from './execution-context';
@@ -19,10 +20,10 @@ export function canonical(value:unknown):string{
  return '{'+Object.entries(value).filter(([,v])=>v!==undefined).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>JSON.stringify(k)+':'+canonical(v)).join(',')+'}';
 }
 export const keySchema=z.string().min(8).max(120).regex(/^[a-zA-Z0-9_-]+$/);
-type ActionRow={id:string;grant_id:string;user_id:string;workspace_id:string;tool:string;execution_authority:'dashboard'|'delegated';input:Record<string,unknown>;input_hash:string;review_context:Record<string,unknown>;status:string;result:unknown;error_code:string|null;created_at:Date;updated_at:Date;expires_at:Date};
+type ActionRow={id:string;idempotency_key:string;grant_id:string;user_id:string;workspace_id:string;tool:string;execution_authority:'dashboard'|'delegated';input:Record<string,unknown>;input_hash:string;review_context:Record<string,unknown>;status:string;result:unknown;error_code:string|null;created_at:Date;updated_at:Date;expires_at:Date};
 function receipt(r:ActionRow){return {id:r.id,action:r.tool,executionAuthority:r.execution_authority,status:r.status,result:r.result,error:r.error_code,createdAt:r.created_at,updatedAt:r.updated_at,expiresAt:r.expires_at,reviewUrl:`${assistantOrigin()}/dashboard/assistant?action=${r.id}`,message:r.status==='awaiting_approval'?'Prepared only. The account owner must review this exact change in the Assistant dashboard.':r.status==='running'||r.status==='outcome_unknown'?'Check the affected record before taking any further action. Do not retry with a new key.':undefined};}
 export async function prepareAction(p:Principal,name:string,raw:unknown,key:string,transaction?:PoolClient){
- if(['set_prospect_next_step','share_prospect_handoff','schedule_prospect_consultation'].includes(name)&&!transaction)throw new AssistantError('unsupported_action','This action requires a verified assignment.',403);
+ if((managedKey(key)||['set_prospect_next_step','share_prospect_handoff','schedule_prospect_consultation'].includes(name))&&!transaction)throw new AssistantError('unsupported_action','This action requires a verified assignment.',403);
  const tool=findChange(name);if(!tool)throw new AssistantError('unsupported_action','This action is not available.');
  const input=tool.schema.parse(raw);keySchema.parse(key);const fingerprint=hash(canonical({name,input}));
  return asAssistant(p,tool.scopes,true,async fresh=>{
@@ -94,6 +95,7 @@ async function performAction(context:DashboardContext,id:string,decision:'approv
    if(canonical(await reviewContext(fresh,row.tool,row.input))!==canonical(row.review_context))throw new AssistantError('review_changed','The reviewed customer, teammate or record changed. Prepare a new proposal.',409);
    if(row.tool==='send_email'){
     if(delegateGrantId)throw new AssistantError('review_required','Email needs your exact review.',403);
+    await requireReplyOrigin(fresh,row.id,row.idempotency_key);
     return assistantExecution.run({...assistantExecution.getStore()!,reviewedEmailActionId:row.id},()=>tool.run(fresh,row.input));
    }
    return tool.run(fresh,row.input);

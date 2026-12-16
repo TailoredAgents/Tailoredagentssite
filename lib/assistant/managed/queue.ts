@@ -106,11 +106,11 @@ export async function checkpoint(job:Job,change:Change){
     WHERE id=$1 AND status='running'`,[job.turn_id,change.evidence?'completed':'failed',
      change.failure??'The original meeting is unavailable or has changed.']);
   }
-  if(job.brief?.prospects){
+  if(job.brief?.prospects||job.brief?.work?.target.reviewRef){
    // No external alert for a pilot action or its chat answer.
    await db.query(`UPDATE assistant_employee_notifications SET external_allowed=false
     WHERE (source_type='turn' AND source_id=$1) OR (source_type='action' AND source_id=$2)`,
-    [job.turn_id,change.evidence&&'prospect' in change.evidence?change.evidence.prospect?.id:null]);
+    [job.turn_id,change.evidence&&'references' in change.evidence?(change.evidence.prospect?.id??change.evidence.work?.reviewId):null]);
   }
   await db.query('COMMIT');
   job.stage=change.stage;

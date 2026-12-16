@@ -12,3 +12,17 @@ export const emailSchema=z.object({
 export type AssistantEmail=z.output<typeof emailSchema>;
 export type EmailEnvelope={to:string[];cc:string[];bcc:string[];replyMode:AssistantEmail['replyMode'];threadRevision:string|null;attachments:{id:string;name:string;mime:string;hash:string;bytes:number;content?:string}[]};
 export function emailEnvelopeIdentity(e:EmailEnvelope){return {to:e.to,cc:e.cc,bcc:e.bcc,replyMode:e.replyMode,threadRevision:e.threadRevision,attachments:e.attachments.map(file=>({id:file.id,name:file.name,mime:file.mime,hash:file.hash,bytes:file.bytes}))};}
+
+// Provider acceptance and delivery are distinct. Never interpret arbitrary gateway text as proof.
+export function emailOutcome(status:string,result:unknown){
+ const receipt=result as {state?:string;delivery?:string}|null;
+ if(status==='succeeded'){
+  if(receipt?.state==='accepted'&&receipt.delivery==='delivered')return 'Delivered';
+  if(receipt?.state==='accepted'&&['bounced','failed'].includes(receipt.delivery??''))return 'Delivery failed';
+  return 'Mail accepted · Delivery unconfirmed';
+ }
+ if(status==='outcome_unknown'||status==='running')return 'Send unconfirmed · Do not resend';
+ if(status==='awaiting_approval')return 'Needs your review';
+ if(status==='cancelled')return 'Cancelled';
+ return 'Not sent';
+}

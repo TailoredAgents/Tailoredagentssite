@@ -56,6 +56,12 @@ it.each(['Practice list','Practice\nlist'])('renders a supplied heading once whe
  const rendered=await renderPrivateDocument({title:'Practice list',body:heading+'\n\nCheck the lock.',format:'docx'});
  expect(rendered.extracted.chunks.map(c=>c.text)).toEqual(['Practice list','Check the lock.']);
 },30000);
+it('renders PDF checklist markers without losing their state',async()=>{
+ const result=await renderPrivateDocument({format:'pdf',title:'Checklist',body:'☐ Collect inventory\n✓ Verify owner'});
+ const text=result.extracted.chunks.map(c=>c.text).join(' ');
+ expect(text).toContain('[ ] Collect inventory');
+ expect(text).toContain('[x] Verify owner');
+},30000);
 const name=process.env.TA_PRIVATE_EXERCISE;
 it.skipIf(!name)('runs one authorized fictional private assignment',async()=>{
  const url='postgresql://postgres@127.0.0.1:55481/ta_agent_private_test';

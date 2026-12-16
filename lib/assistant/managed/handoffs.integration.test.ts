@@ -24,7 +24,7 @@ const live=process.env.TA_HANDOFF_TRIAL;
 const dueAt='2026-12-22T20:30:00.000Z';
 const privateNote='ORCHID-794';
 function open(name:'test'|'live'){
- const db=configure(name,true);
+ const db=configure(name,'handoff');
  vi.stubEnv('TA_AGENT_HANDOFFS',JSON.stringify(team));
  return db;
 }

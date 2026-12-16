@@ -48,6 +48,14 @@ The [test controller](../lib/assistant/managed/bookings.integration.test.ts) acc
 
 The closed live exercise used the separate loopback `ta_booking_live` database with `TA_BOOKING_DATABASE`, `TA_BOOKING_MAX_USD=4`, a six-turn allowlist and the worker-only credential. For a separately authorized rehearsal check cumulative spend first. Run setup on an empty database, then review, move, race, conflict, direct and status in order as separate trial values on the same date. Stop on any mismatch. Use reconcile for existing work without starting another assignment. Verify receipts, deletions and independent records before retiring the isolated database. The $4 ceiling is a sublimit of the existing allowance. Do not reset it by recreating a ledger.
 
+## Fictional reviewed replies
+
+The [A13 exercise](EMPLOYEE_AGENT_COMMUNICATIONS.md) adds an optional `reviewRef` UUID to a single approved `TA_AGENT_PRIVATE_WORK` binding. Use a distinct reference from all lead, email and meeting IDs. Require direct permission for private work, conversations access and a separate email grant. The managed model has no send tool. Approval uses the existing email service. **Keep this setting off employee services.** The fixture replaces the gateway inside Vitest. A binding by itself does not simulate Mail.
+
+Use the [isolated controller](../lib/assistant/managed/reviewed-reply.integration.test.ts) with `TA_REPLY_TEST=postgresql://postgres@127.0.0.1:55486/ta_reply_test` only for disposable offline testing. It resets that schema. Keep `TA_REPLY_TRIAL` unset. For the [browser checks](../tests/assistant/communications.spec.ts), use the reporting preview seed and the assistant communications Playwright config against a dedicated local reporting browser database.
+
+The closed live exercise used the separate loopback `ta_reply_live` database on port 55486, `TA_REPLY_DATABASE`, `TA_REPLY_MAX_USD=4` and a dedicated worker key. For any separately authorized rehearsal check remaining allowance first. Run setup on an empty database and then file, review, revise, unknown, accepted and delivery as individual trial values. The harness simulates human approval and transport. Inspect each result and stop on a discrepancy. Reconcile checks existing sessions without creating a turn. Only after a settled, deleted initial file failure with no saved document can replace-file use one additional turn in the same ledger. Preserve all costs across attempts. Verify session cleanup and retire disposable resources.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

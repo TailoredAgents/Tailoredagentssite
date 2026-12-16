@@ -212,7 +212,7 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
    return await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost,publish});
   }catch{
    return checkpoint(job,{stage:'cleaning',event:'work_rejected',cost,
-    failure:'Could not verify the private work. Check the sources and current draft before trying again.'});
+    failure:job.brief.work.target.reviewRef?'No new proposal or file was saved. Check the sources, existing review and send status before continuing.':'Could not verify the private work. Check the sources and current draft before trying again.'});
   }
  }
  try{

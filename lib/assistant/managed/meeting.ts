@@ -56,7 +56,7 @@ export async function pilotOption(p:Principal|null){
  const entry=allowed(p)[0];
  if(!entry||!await workerReady(getDatabasePool()))return;
  const source=await readMeeting(p,entry.meeting).catch(()=>null);
- if(source)return {id:source.id,title:source.title,prospects:prospectPilot(p)||undefined,style:enrolled(p)?true:undefined,followUp:enrollment(p)?true:undefined,privateWork:bindingFor(p)?true:undefined};
+ if(source)return {id:source.id,title:source.title,prospects:prospectPilot(p)||undefined,style:enrolled(p)?true:undefined,followUp:enrollment(p)?true:undefined,reviewReplies:bindingFor(p)?.reviewRef?true:undefined,privateWork:bindingFor(p)?true:undefined};
 }
 
 // Internal evaluation only. An API client cannot supply a collection or historical messages.
@@ -158,7 +158,7 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(run.evidence.references){
   const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
-  if((entry?.engine_state?.brief?.prospects||entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
+  if((entry?.engine_state?.brief?.work?.target?.reviewRef||entry?.engine_state?.brief?.prospects||entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
   const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);
   if(!records)return;
   const check=entry.engine_state.brief.followUp;
@@ -177,7 +177,15 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
    if(!await originVisible(p.context,turn.id))return;
    const work=await displayWork(p,entry.engine_state.brief.work,saved.work).catch(()=>null);
    if(!work)return;
-   turn.privateWork=work;
+   if(saved.work.reviewId){
+    const {readAction}=await import('../actions');
+    const {emailOutcome}=await import('../email-contract');
+    const action=await readAction(p,saved.work.reviewId).catch(()=>null);
+    if(!action)return;
+    turn.waiting_action_id=saved.work.reviewId;
+    turn.prospectStatus=emailOutcome(action.status,action.result);
+   }
+   if(work.file||work.reply)turn.privateWork=work;
   }
   turn.assistant_message=saved.answer;
   turn.citations=saved.references.flatMap(({id,line})=>{
