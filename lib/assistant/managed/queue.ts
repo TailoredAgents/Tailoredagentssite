@@ -1,5 +1,7 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
+import {principal} from '../oauth';
+import {requireScopes} from '../access';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import type {Source,verifyAnswer} from './meeting';
 import type {Brief,ReadReceipt,Analysis} from './analysis';
@@ -19,14 +21,16 @@ export async function claim(){
  const db=await getDatabasePool().connect();
  try{
   await db.query('BEGIN');
-  // Share the workspace lock with Responses. Never hold a database lock during a provider call.
+  // Serialize only the claim decision. Responses keeps workspace exclusivity.
+  // Separate managed threads can advance together, including during provider latency.
   await db.query('SELECT pg_advisory_xact_lock(8129130055)');
   const job=(await db.query<Job>(`SELECT r.*,t.status,t.grant_id,t.user_message,t.engine_state->'brief' brief FROM assistant_meeting_runs r
    JOIN assistant_chat_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
    WHERE r.stage NOT IN ('deleted','review') AND r.next_check<=now()
    AND (t.lease_until IS NULL OR t.lease_until<now())
    AND NOT EXISTS(SELECT 1 FROM assistant_chat_turns b JOIN assistant_chat_threads bc ON bc.id=b.thread_id
-    WHERE bc.workspace_id=c.workspace_id AND b.lease_until>now())
+    WHERE bc.workspace_id=c.workspace_id AND b.lease_until>now()
+    AND (b.thread_id=t.thread_id OR b.engine_state->>'runtime' IS DISTINCT FROM 'managed-meeting-v1'))
    ORDER BY r.next_check LIMIT 1 FOR UPDATE OF t SKIP LOCKED`)).rows[0];
   if(job){
    job.token=randomUUID();
@@ -50,6 +54,12 @@ export async function checkpoint(job:Job,change:Change){
   const locked=await db.query(`SELECT status FROM assistant_chat_turns WHERE id=$1 AND lease_token=$2
     AND lease_until>now() FOR UPDATE`,[job.turn_id,job.token]);
   if(!locked.rowCount||(change.active&&locked.rows[0].status!=='running'))throw Error('Lease lost');
+  if(change.evidence&&!job.brief?.style&&!job.brief?.followUp&&!change.publish){
+   const grant=(await db.query('SELECT * FROM assistant_grants WHERE id=$1 FOR SHARE',[job.grant_id])).rows[0];
+   const p=await principal(grant,db);
+   requireScopes(p,job.brief?.calendar?['meetings:read','operations:read']:['meetings:read']);
+   if(process.env.TA_AGENT_MEETING_STOP==='true'||process.env.ASSISTANT_CHAT_ENABLED==='false')throw Error('Stopped');
+  }
   if(job.brief?.style&&change.evidence){
    if(!change.style)throw Error('Missing preference decision');
    await commitStyle(db,job.grant_id,job.brief.style,change.style);
@@ -66,7 +76,7 @@ export async function checkpoint(job:Job,change:Change){
    change.evidence.work=await change.publish(db);
   }
   // Check the real clock after any transactional publication. The transaction timestamp is fixed.
-  if(change.evidence&&(job.brief?.style||job.brief?.followUp||change.publish)&&
+  if(change.evidence&&
     !(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
    throw Error('Lease lost');
   const updated=await db.query(`UPDATE assistant_meeting_runs SET stage=$2,session_id=COALESCE($3,session_id),

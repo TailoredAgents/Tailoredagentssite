@@ -10,6 +10,7 @@ import {asAssistant,requireScopes} from '../access';
 import {AssistantError} from '../config';
 import {principal,type Principal} from '../oauth';
 import {timezoneSchema} from '../routine-contract';
+import {commitment,type Commitment} from './commitments';
 import type {RecordView} from './analysis';
 
 const config=z.array(z.object({
@@ -21,6 +22,7 @@ const digest=(value:unknown)=>createHash('sha256').update(JSON.stringify(value))
 const scopes=['routines:write','meetings:read','conversations:read'] as const;
 
 export type FollowUp={
+ commitments?:Commitment[];
  binding:string;hash:string;timezone:string;asOf:string;deadline:string|null;
  trigger:'employee'|'change'|'deadline';revision:number;
 };
@@ -79,10 +81,11 @@ export async function readFollowUp(p:Principal,previous?:FollowUp,display=false)
 }
 
 // The caller already owns the chat thread lock. Every employee correction supersedes the old wake.
-export async function prepareFollowUp(db:PoolClient,p:Principal,thread:string,prior?:FollowUp,wake?:Wake):Promise<FollowUp|undefined>{
+export async function prepareFollowUp(db:PoolClient,p:Principal,thread:string,prior?:FollowUp,wake?:Wake,redirected=false):Promise<FollowUp|undefined>{
  if(!prior&&!wake&&!enrollment(p))return;
  const {target,binding}=authorize(p);
  const row=(await db.query('SELECT * FROM assistant_responsibilities WHERE thread_id=$1',[thread])).rows[0];
+ if(redirected&&(row?.state!=='checking'||row.revision!==prior?.revision))throw unavailable();
  if(!!row!==!!prior||prior&&prior.binding!==binding||row&&row.grant_id!==p.grantId||
    wake&&(wake.grant!==p.grantId||row?.revision!==wake.revision||row.state!=='waiting'))throw unavailable();
  const {hash}=await readFollowUp(p);
@@ -90,7 +93,11 @@ export async function prepareFollowUp(db:PoolClient,p:Principal,thread:string,pr
  const now=new Date();
  const due=row?.deadline&&row.deadline<=now;
  if(wake&&!due&&row.source_hash===hash)throw new Unchanged();
- return {binding,hash,timezone:target.timezone,asOf:now.toISOString(),deadline:row?.deadline?.toISOString()??null,
+ const previous=row?(await db.query(`SELECT r.evidence->'commitments' items FROM assistant_meeting_runs r
+  JOIN assistant_chat_turns t ON t.id=r.turn_id WHERE t.thread_id=$1 AND t.grant_id=$2 AND t.status='completed'
+  ORDER BY t.created_at DESC,t.id DESC LIMIT 1`,[thread,p.grantId])).rows[0]:null;
+ const commitments=z.array(commitment).max(20).parse(previous?.items??[]);
+ return {binding,hash,commitments,timezone:target.timezone,asOf:now.toISOString(),deadline:row?.deadline?.toISOString()??null,
   trigger:!wake?'employee':due?'deadline':'change',revision:(row?.revision??0)+1};
 }
 export async function registerCheck(db:PoolClient,p:Principal,thread:string,turn:string,f:FollowUp){

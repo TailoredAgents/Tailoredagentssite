@@ -1,5 +1,6 @@
 import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {verifyCommitments} from './commitments';
 import {styleChange} from './style';
 import {checkActive,verifyDecision,wakeResponsibility} from './responsibility';
 import {prepareWork} from './private-work';
@@ -75,6 +76,9 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
   if(!await source(job).catch(()=>null))
    return checkpoint(job,{stage:'deleted',event:'not_dispatched',failure:expired?stopped:denied,cost:noCharge});
   await checkpoint(job,{stage:'creating',event:'create_intent',active:true});
+  // A redirect or revocation may have landed while the intent was being persisted.
+  if(!await source(job).catch(()=>null))
+   return checkpoint(job,{stage:'deleted',event:'dispatch_withdrawn',failure:denied,cost:noCharge});
   // A crash after this checkpoint is ambiguous. Only look up the original request.
   const session=await provider.start(job.turn_id,job.user_message,job.brief);
   if(session.metadata?.ta_request!==job.turn_id||!session.id)throw new InvalidSession();
@@ -163,8 +167,13 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  catch{return checkpoint(job,{stage:'cleaning',event:'invalid_quotes',failure,cost});}
  if(job.brief?.followUp){
   try{
-   const decision=verifyDecision(JSON.parse(output).responsibility,job.brief.followUp);
+   const data=JSON.parse(output);
+   const follow=job.brief.followUp;
+   const decision=verifyDecision(data.responsibility,follow);
    if(!('references' in evidence)||!evidence.references.some(ref=>fresh.some(r=>r.id===ref.id&&r.kind==='email')))throw new InvalidSession();
+   const quotes=evidence.references.map(ref=>fresh.find(r=>r.id===ref.id)!.lines[ref.line]);
+   evidence.commitments=verifyCommitments(data.commitments,follow.commitments??[],
+    follow.trigger==='employee'?job.user_message:null,quotes,decision.state,follow.trigger==='deadline');
    return await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost,decision});
   }catch{
    return checkpoint(job,{stage:'cleaning',event:'follow_up_rejected',cost,
@@ -182,7 +191,11 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
     failure:'Could not verify the private work. Check the sources and current draft before trying again.'});
   }
  }
- await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost});
+ try{
+  await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost});
+ }catch{
+  await checkpoint(job,{stage:'cleaning',event:'publication_rejected',failure:denied,cost});
+ }
 }
 
 export async function announceMeetingWorker(){

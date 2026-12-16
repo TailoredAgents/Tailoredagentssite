@@ -45,12 +45,12 @@ export function managedProvider(key:string){
  return {
   async start(request:string,input:string,brief?:analysis.Brief){
    if(brief)return sessions.create({metadata:{ta_request:request},environment:{type:'none'},
-    input:brief.followUp?JSON.stringify({prior_employee_requests:brief.prior,
+    input:brief.calendar?JSON.stringify({prior_requests:brief.prior,current_request:input,as_of:new Date().toISOString(),timezone:'America/New_York'}):brief.followUp?JSON.stringify({prior_employee_requests:brief.prior,existing_commitments:brief.followUp.commitments??[],
      employee_request:brief.followUp.trigger==='employee'?input:null,trigger:brief.followUp.trigger,
      as_of:brief.followUp.asOf,timezone:brief.followUp.timezone,existing_deadline:brief.followUp.deadline}):brief.prior.length?JSON.stringify({prior_requests:brief.prior,current_request:input}):input,
     prompt_cache_options:{ttl:'30m'},spend_control:{limit:limitCents},agent:{
      instructions:brief.style?analysis.styleInstructions:brief.followUp?analysis.followInstructions:brief.work?analysis.workInstructions:analysis.instructions,model:analysis.analyst.model,reasoning:{effort:analysis.analyst.effort},
-     multi_agent:{enabled:false},service_tier:'default',tools:brief.style?analysis.styleTools:brief.followUp?analysis.followTools:brief.work?[...analysis.tools,...analysis.workTools]:analysis.tools,
+     multi_agent:{enabled:false},service_tier:'default',tools:brief.calendar?analysis.calendarTools:brief.style?analysis.styleTools:brief.followUp?analysis.followTools:brief.work?[...analysis.tools,...analysis.workTools]:analysis.tools,
      text:{format:{type:'json_schema',schema:brief.style?analysis.styleSchema:brief.followUp?analysis.followSchema:brief.work?analysis.workSchema:analysis.schema}},
     }});
    return sessions.create({metadata:{ta_request:request},input,environment:{type:'none'},

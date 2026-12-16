@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {calendarScope,readCalendar} from './calendar';
 import {styleVersion,styleRecord,enrolled} from './style';
 import {enrollment,prepareFollowUp,readFollowUp,type Wake} from './responsibility';
 import {originVisible} from './origin';
@@ -64,7 +65,7 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
   JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE c.id=$1 AND c.workspace_id=$2 AND c.user_id=$3
   ORDER BY t.created_at DESC,t.id DESC LIMIT 21`,[thread,p.context.workspace.id,p.context.user.id])).rows;
  const prior=history[0]?.engine_state?.brief?.followUp;
- if((history[0]?.id??null)!==parent||history.length>20||history.some(t=>!t.engine_state?.brief||!prior&&t.status!=='completed'))throw unavailable();
+ if((history[0]?.id??null)!==parent||history.length>20||history.some(t=>!t.engine_state?.brief||!prior&&t.status!=='completed'&&!t.engine_state.redirected))throw unavailable();
  const sources:Source[]=[];
  for(const entry of allowed(p)){
   const record=await readMeeting(p,entry.meeting);
@@ -75,16 +76,20 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
  if(prior&&JSON.stringify(history[0].engine_state.brief.sources.map((s:Source)=>[s.meeting_id,s.revision,s.transcript_hash]))!==
     JSON.stringify(sources.map(s=>[s.meeting_id,s.revision,s.transcript_hash])))throw unavailable();
  const work=await workScope(db,p,thread,history);
- const followUp=await prepareFollowUp(db,p,thread,prior,wake);
+ const followUp=await prepareFollowUp(db,p,thread,prior,wake,!!history[0]?.engine_state?.redirected&&!!prior);
  if(followUp&&(work||history.some(t=>!t.engine_state.brief.followUp)))throw unavailable();
  const style=await styleVersion(p,db);
+ const calendar=calendarScope(p);
+ if(calendar&&(work||followUp||style))throw unavailable();
+ if(calendar)await readCalendar(p,calendar);
  if(style&&(work||followUp)||history.some(t=>!!t.engine_state.brief.style!==!!style))throw unavailable();
  // The preference cohort uses fresh requests. Do not replay forgotten preferences from old instructions.
- return {sources,work,followUp,style,prior:style?[]:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&t.status==='completed').map(t=>t.user_message)};
+ return {sources,calendar,work,followUp,style,prior:style?[]:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&(t.status==='completed'||t.engine_state.redirected)).map(t=>t.user_message)};
 }
 export async function readCollection(p:Principal,brief:Brief,display=false){
  const records:RecordView[]=[];
  for(const ref of brief.sources)records.push(await readMeeting(p,ref.meeting_id,ref));
+ if(brief.calendar)records.push(...await readCalendar(p,brief.calendar));
  if(brief.style&&!display)records.push(await styleRecord(p,brief.style));
  if(brief.followUp)records.push(await readFollowUp(p,brief.followUp,display));
  if(brief.work)records.push(...await businessRecords(p,brief.work,display));
@@ -141,12 +146,13 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(run.evidence.references){
   const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
-  if((entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
+  if((entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
   const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);
   if(!records)return;
   const check=entry.engine_state.brief.followUp;
   if(check?.trigger==='deadline'&&check.deadline)turn.checkTime={asOf:check.asOf,deadline:check.deadline,timezone:check.timezone};
   const saved=run.evidence as Analysis;
+  if(saved.commitments?.length)turn.commitments=saved.commitments;
   if(saved.work){
    if(!await originVisible(p.context,turn.id))return;
    const work=await displayWork(p,entry.engine_state.brief.work,saved.work).catch(()=>null);

@@ -16,6 +16,8 @@ The [Phase 3 responsibility pilot](EMPLOYEE_AGENT_RESPONSIBILITIES.md) adds a se
 
 The [deadline and memory runbook](EMPLOYEE_AGENT_DEADLINE_MEMORY.md) records the closed hosted follow-up trial with migration 0090 and the separate local writing preference trial with migration 0091. Keep both enrollments off in production. The current spending total supersedes the earlier trial snapshots.
 
+The [concurrent work exercise](EMPLOYEE_AGENT_CONCURRENT_WORK.md) covers private deadline commitments, corrections, a limited calendar read and cancellation. The managed worker runs three polling loops except in one-step mode. Keep `TA_AGENT_CALENDAR` unset in production. This seven-session trial is closed.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

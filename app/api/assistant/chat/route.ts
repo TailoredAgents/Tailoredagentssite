@@ -40,7 +40,7 @@ export async function POST(request:Request){return endpoint(async()=>{
  if(v.operation==='send'){
   await cardRateLimit('assistant:chat',context.user.id,6,60);
   const p=await nativePrincipal(context,sessionId);
-  if(await beginChatTurn(p,v.threadId,v.requestId,v.message,v.maxCostDollars,v.fileIds,v.maxCostDollars===undefined,v.meetingId,v.analysisParent===undefined?undefined:{parent:v.analysisParent})&&!v.meetingId)after(()=>runAssistantWorker(v.requestId,30).then(()=>undefined));
+  if(await beginChatTurn(p,v.threadId,v.requestId,v.message,v.maxCostDollars,v.fileIds,v.maxCostDollars===undefined,v.meetingId,v.analysisParent===undefined?undefined:{parent:v.analysisParent,redirect:v.redirect})&&!v.meetingId)after(()=>runAssistantWorker(v.requestId,30).then(()=>undefined));
  }
  return json(await chatState(context,sessionId,'threadId' in v?v.threadId:undefined));
 });}

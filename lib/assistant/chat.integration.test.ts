@@ -616,7 +616,8 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
    await expect(send(randomUUID(),null)).rejects.toThrow('unavailable');
    const reply=randomUUID();
    await send(reply,id);
-   expect((await chatState(owner,'chat-session',thread)).analysisContext).toBeUndefined();
+   expect((await chatState(owner,'chat-session',thread)).analysisContext).toMatchObject({redirect:true,parent:reply,meetingId:meeting});
+   await expect(send(randomUUID(),reply)).rejects.toThrow('Wait for the current reply');
    expect((await pool.query('SELECT engine_state FROM assistant_chat_turns WHERE id=$1',[reply])).rows[0].engine_state.brief.prior).toEqual([question]);
    await pool.query('UPDATE meetings SET revision=revision+1 WHERE id=$1',[meeting]);
    const changed=await chatState(owner,'chat-session',thread);

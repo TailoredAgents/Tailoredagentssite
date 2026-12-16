@@ -60,10 +60,18 @@ test('meeting pilot survives closing chat and restarting the worker between ever
    const second=(await db.query('SELECT engine_state FROM assistant_chat_turns WHERE thread_id=$1 AND id<>$2',[thread,id])).rows[0];
    expect(second.engine_state.parent).toBe(id);
    expect(second.engine_state.brief.prior).toEqual(['What did Lena promise?']);
+   await reopened.getByLabel('Message your assistant').fill('Actually, limit this to the training suggestion.');
+   await reopened.getByRole('button',{name:'Update instructions',exact:true}).click();
+   await expect(reopened.getByText('Superseded by your new instructions.',{exact:true})).toBeVisible();
+   const changed=await db.query("SELECT user_message,engine_state FROM assistant_chat_turns WHERE thread_id=$1 AND status='queued'",[thread]);
+   expect(changed.rowCount).toBe(1);
+   expect(changed.rows[0].user_message).toBe('Actually, limit this to the training suggestion.');
+   expect(changed.rows[0].engine_state.brief.prior).toEqual(['What did Lena promise?','And what was just a suggestion?']);
    await reopened.getByRole('button',{name:'Stop',exact:true}).click();
-   await expect(reopened.getByText('Interrupted',{exact:true}).first()).toBeVisible();
+   await expect(reopened.getByText('Interrupted',{exact:true})).toHaveCount(2);
+   // Reconcile both the superseded and stopped requests before the next browser project.
    await db.query("UPDATE assistant_meeting_runs SET next_check=now() WHERE stage='queued'");
-   await promisify(execFile)(process.execPath,['--conditions=react-server','--require','./tests/assistant/meeting-provider.cjs',
+   for(let i=0;i<2;i++)await promisify(execFile)(process.execPath,['--conditions=react-server','--require','./tests/assistant/meeting-provider.cjs',
     '--import','tsx','scripts/run-meeting-agent.ts','--once'],{env:{...process.env,DATABASE_URL:url,
      TA_AGENT_OPENAI_KEY:'fake-meeting',TA_AGENT_MEETINGS:JSON.stringify([entry])}});
   }

@@ -93,15 +93,18 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  // Turns are loaded newest first and reversed only for presentation.
  const last=turns[0];
  const responsibility=threadId?await responsibilityState(c,threadId):undefined;
- const pilot=!threadId||(last?.analysis&&(last.status==='completed'||responsibility&&!['queued','running'].includes(last.status)))?await pilotOption(connection):undefined;
- const analysisContext=pilot&&process.env.TA_AGENT_ANALYSIS_ENABLED==='true'?{style:pilot.style,followUp:pilot.followUp,privateWork:pilot.privateWork,meetingId:pilot.id,parent:last?.id??null}:undefined;
+ const redirect=!!(last?.analysis&&connection&&['queued','running'].includes(last.status)&&
+  (!responsibility||responsibility.state==='checking')&&(await db.query(`SELECT 1 FROM assistant_chat_turns
+  WHERE id=$1 AND grant_id=$2 AND engine_state->'brief'->'style' IS NULL`,[last.id,connection.grantId])).rowCount);
+ const pilot=!threadId||redirect||(last?.analysis&&(last.status==='completed'||responsibility&&!['queued','running'].includes(last.status)))?await pilotOption(connection):undefined;
+ const analysisContext=pilot&&process.env.TA_AGENT_ANALYSIS_ENABLED==='true'?{redirect:redirect||undefined,style:pilot.style,followUp:pilot.followUp,privateWork:pilot.privateWork,meetingId:pilot.id,parent:last?.id??null}:undefined;
  return {analysisContext,responsibility,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
   backgroundAvailable:process.env.ASSISTANT_BACKGROUND_ENABLED==='true',dictationAvailable:process.env.ASSISTANT_DICTATION_ENABLED!=='false',
   connection:connection?{background:connection.authority==='background',expiresAt:connection.expiresAt.toISOString(),mode:connection.directActions?'direct':connection.scopes.includes('operations:write')?'review':'read',paused:connection.writesPaused,conversations:connection.scopes.includes('conversations:read'),meetings:connection.scopes.includes('meetings:read'),research:connection.scopes.includes('research:use'),sms:connection.scopes.includes('conversations:send'),email:connection.scopes.includes('mail:send'),calls:connection.scopes.includes('voice:send'),routines:connection.scopes.includes('routines:write'),notificationNumberId}:null,
   configured:(!!analysisContext||!!last?.managed||!!process.env.OPENAI_API_KEY?.trim())&&process.env.ASSISTANT_CHAT_ENABLED!=='false'&&process.env.OPERATIONS_ASSISTANT_ENABLED!=='false',
   monthlyLimit:Number(settings.rows[0]?.monthly_limit_micros??0)/1000000,monthlyUsed:Number(settings.rows[0]?.used??0)/1000000,canManageBudget:['owner','admin'].includes(c.role),viewer:c.role==='viewer'};
 }
-export async function beginChatTurn(p:Principal,threadId:string,id:string,message:string,maxCostDollars=1,fileIds:string[]=[],budgetManaged=false,meetingId?:string,analysis?:{parent:string|null;wake?:Wake}){
+export async function beginChatTurn(p:Principal,threadId:string,id:string,message:string,maxCostDollars=1,fileIds:string[]=[],budgetManaged=false,meetingId?:string,analysis?:{parent:string|null;wake?:Wake;redirect?:boolean}){
  workCostSchema.parse(maxCostDollars);
  return asAssistant(p,[],false,async fresh=>{
   const db=await getDatabasePool().connect();
@@ -111,6 +114,19 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
    if(!(await db.query('SELECT id FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3 FOR UPDATE',[...owner(fresh.context),threadId])).rowCount)throw unavailable();
    const existing=(await db.query('SELECT thread_id,user_message,max_cost_micros,file_ids,budget_managed,engine_state FROM assistant_chat_turns WHERE id=$1',[id])).rows[0];
    if(existing){if(existing.engine_state?.parent!==analysis?.parent||existing.engine_state?.meetingId!==meetingId||existing.budget_managed!==budgetManaged||JSON.stringify(existing.file_ids)!==JSON.stringify(fileIds)||existing.thread_id!==threadId||existing.user_message!==message||Number(existing.max_cost_micros)!==Math.round(maxCostDollars*1000000))throw new AssistantError('conflict','This request identifier already belongs to another message.',409);await db.query('COMMIT');return false;}
+   if(analysis?.redirect){
+    if(!meetingId||!analysis.parent||analysis.wake)throw unavailable();
+    // A correction and its replacement reservation commit together. Preserve the old provider journal for cleanup.
+    const old=await db.query(`UPDATE assistant_chat_turns SET status='interrupted',finished_at=now(),
+     assistant_message='Superseded by your new instructions.',engine_state=engine_state||'{"redirected":true}'::jsonb
+     WHERE id=$1 AND thread_id=$2 AND grant_id=$3 AND status IN ('queued','running')
+      AND engine_state->>'runtime'=$4 AND engine_state->>'meetingId'=$5
+      AND engine_state ? 'brief' AND engine_state->'brief'->'style' IS NULL
+      AND (engine_state->'brief'->'followUp' IS NULL OR EXISTS(
+       SELECT 1 FROM assistant_responsibilities WHERE turn_id=$1 AND state='checking'))`,
+     [analysis.parent,threadId,fresh.grantId,runtimeName,meetingId]);
+    if(!old.rowCount)throw new AssistantError('stale_correction','This assignment changed. Refresh before updating it.',409);
+   }
    if((await db.query("SELECT id FROM assistant_chat_turns WHERE thread_id=$1 AND status IN ('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown')",[threadId])).rowCount)throw new AssistantError('busy','Wait for the current reply, resume it, or stop it first.',409);
    if(analysis&&!meetingId)throw unavailable();
    const brief=analysis?await buildBrief(db,fresh,threadId,analysis.parent,analysis.wake):undefined;

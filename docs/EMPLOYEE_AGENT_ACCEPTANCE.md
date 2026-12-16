@@ -87,6 +87,10 @@ The [local A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed fictional content
 
 [Hosted and local results](EMPLOYEE_AGENT_DEADLINE_MEMORY.md) extend A8, A9 and A11. A deliberate worker exit delayed the reminder by about 110 seconds. A fresh browser saw exactly one correct in-app reminder. The separate live writing trial verified a saved preference, temporary override, correction, use in another session, forgetting and subsequent absence. No physical devices, external notifications or real mail were tested. The rest of A9, competing assignments in A10 and active permission changes remain open.
 
+## December 15 concurrent work evidence
+
+[Live local results](EMPLOYEE_AGENT_CONCURRENT_WORK.md) cover the action-versus-decision case in A9, the A10 competing requests and a mid-run grant withdrawal in A11. The original worker lease was deliberately held. A calendar question and a colleague’s follow-up completed independently. Only the corrected report published. A text reported by the employee left a decision outstanding until a later affirmative email. Revocation stopped a live pending tool request before source submission. Browser checks used a simulated provider. Hosted concurrency, reconnecting with changed authority and real employee acceptance remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.
