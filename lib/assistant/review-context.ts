@@ -1,4 +1,6 @@
 import 'server-only';
+import {easternInputValue} from '@/lib/time';
+import {eligibleSlots} from '@/lib/booking/calendar';
 import {stripeCustomerMappingReview} from '@/lib/billing/customer-mapping';
 import {stripeRecurringReview} from '@/lib/billing/recurring-setups';
 import {stripeInvoiceActionReview} from '@/lib/billing/invoice-actions';
@@ -109,6 +111,22 @@ export async function reviewContext(p:Principal,tool:string,input:Record<string,
  if(typeof input.leadId==='string'){
   const record=await getLead(context,input.leadId);
   if(!record)throw new AssistantError('not_found','This lead is unavailable.',404);
+  if(tool==='schedule_prospect_consultation'){
+   await cardAccess(context,true);
+   const day=easternInputValue(String(input.startsAt)).slice(0,10);
+   const slots=await eligibleSlots(getDatabasePool(),String(input.profile),day);
+   if(!slots.some(s=>s.id===input.slotId&&s.version===input.slotVersion&&s.starts_at.toISOString()===input.startsAt&&s.ends_at.toISOString()===input.endsAt))
+    throw new AssistantError('calendar_changed','The selected time changed. Check availability again.',409);
+   if(typeof input.previousSlotId==='string'){
+    const entry=await getCalendarEntry(context,input.previousSlotId);
+    if(entry?.leadId!==input.leadId||entry.status!=='booked'||entry.startsAt!==input.previousStart||entry.endsAt!==input.previousEnd)
+     throw new AssistantError('calendar_changed','The previous appointment changed. Check the calendar again.',409);
+    result.bookingRevision=entry.updatedAt;
+   }
+   result.revision=record.updatedAt;
+   result.name=record.name;
+   result.notice='This change sends no customer message.';
+  }
   if(tool==='share_prospect_handoff'){
    result.revision=record.updatedAt;
    result.notice='Visible to the team on Home and the relationship. No ownership transfer or customer contact.';

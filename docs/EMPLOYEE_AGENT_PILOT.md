@@ -40,6 +40,14 @@ The [local controller](../lib/assistant/managed/handoffs.integration.test.ts) us
 
 The closed live evaluation used `ta_handoff_live`, five fixed turn IDs and a $4 sublimit inside the cumulative allowance. For an independently authorized rehearsal use the controller's setup, worker and check modes with `TA_HANDOFF_DATABASE` and `TA_HANDOFF_MAX_USD`. Configure the local password-auth web service at `http://127.0.0.1:3162` with the [fictional fixture](../tests/assistant/prospect-fixture.ts), both recipient emails, the sender and the matching team roster. Start the [browser exercise](../tests/assistant/handoffs.mjs) after worker heartbeat. Limit the OpenAI credential to the worker and deletion checks. Reconcile pending work, remove the disposable database and clear the test settings after verification. Never reset a ledger to renew an allowance.
 
+## Fictional consultation bookings
+
+Leave `TA_AGENT_BOOKINGS` unset on employee services. The [A12 exercise](EMPLOYEE_AGENT_BOOKINGS.md) extends the fictional prospect pilot separately from handoffs. Use a single array entry per enrolled employee with `workspace`, `employee`, `profile`, `host`, `day` and a unique `ref` UUID. The profile must be published with the employee's login email and matching fictional display name. The date is YYYY-MM-DD in US Eastern time. Only an owner or admin may participate. Include `descriptionLength` for each prospect, measured in JavaScript string units before any calendar notes. Hash only the approved prefix with the existing name and organization line. The full record revision still protects changes.
+
+The [test controller](../lib/assistant/managed/bookings.integration.test.ts) accepts `TA_BOOKING_TEST=postgresql://postgres@127.0.0.1:55486/ta_booking_test` for disposable regression only. This resets the test schema. Leave `TA_BOOKING_TRIAL` absent for offline tests.
+
+The closed live exercise used the separate loopback `ta_booking_live` database with `TA_BOOKING_DATABASE`, `TA_BOOKING_MAX_USD=4`, a six-turn allowlist and the worker-only credential. For a separately authorized rehearsal check cumulative spend first. Run setup on an empty database, then review, move, race, conflict, direct and status in order as separate trial values on the same date. Stop on any mismatch. Use reconcile for existing work without starting another assignment. Verify receipts, deletions and independent records before retiring the isolated database. The $4 ceiling is a sublimit of the existing allowance. Do not reset it by recreating a ledger.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

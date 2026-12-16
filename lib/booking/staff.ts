@@ -22,10 +22,17 @@ export async function getCalendarEntry(context:DashboardContext,id:string){
 // Both staff and public bookings take the same workspace calendar lock and use
 // the same availability query. No email, SMS, research or paid build is started.
 export async function bookConsultation(context:DashboardContext,raw:unknown,move=false,afterSave?:BookingAfterSave){
- const input=move?moveConsultationSchema.parse(raw):bookConsultationSchema.parse(raw);
  const db=await getDatabasePool().connect();
  try{
-  await db.query('BEGIN');await lockCalendar(db,context.workspace.id);await cardAccess(context,true,db);
+  await db.query('BEGIN');
+  const saved=await bookConsultationInTransaction(db,context,raw,move,afterSave);
+  await db.query('COMMIT');
+  return saved;
+ }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
+}
+export async function bookConsultationInTransaction(db:PoolClient,context:DashboardContext,raw:unknown,move=false,afterSave?:BookingAfterSave,actionId?:string){
+  const input=move?moveConsultationSchema.parse(raw):bookConsultationSchema.parse(raw);
+  await lockCalendar(db,context.workspace.id);await cardAccess(context,true,db);
   let leadId:string,previousId:string|undefined;
   if('bookingId' in input){
    const previous=(await db.query<{lead_id:string|null;updated_at:Date;status:string}>('SELECT lead_id,updated_at,status FROM booking_slots WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[context.workspace.id,input.bookingId])).rows[0];
@@ -43,8 +50,7 @@ export async function bookConsultation(context:DashboardContext,raw:unknown,move
   if(previousId)await db.query("UPDATE booking_slots SET lead_id=NULL,status=CASE WHEN status='booked' THEN 'open' ELSE status END,updated_at=now() WHERE workspace_id=$1 AND id=$2",[context.workspace.id,previousId]);
   await db.query("UPDATE booking_slots SET status='booked',lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2",[context.workspace.id,slot.id,leadId]);
   await db.query("UPDATE leads SET description=COALESCE(description,'')||$3,updated_at=now() WHERE workspace_id=$1 AND id=$2",[context.workspace.id,leadId,`\n\nCalendar update: phone consultation ${move?'rescheduled':'booked'} for ${formatEasternTime(slot.startsAt)} to ${formatEasternTime(slot.endsAt)}. ${afterSave?'Customer text notification queued.':'No visitor notification was sent by this action.'}`]);
-  await insertAuditLog(db,{workspaceId:context.workspace.id,actorUserId:context.user.id,action:move?'appointment.rescheduled':'appointment.staff_booked',targetType:'booking_slot',targetId:slot.id,metadata:{leadId,previousSlotId:previousId??null,profile:input.profile,notificationSent:false}});
+  await insertAuditLog(db,{workspaceId:context.workspace.id,actorUserId:context.user.id,action:move?'appointment.rescheduled':'appointment.staff_booked',targetType:'booking_slot',targetId:slot.id,metadata:{...(actionId?{actionId}:{}),leadId,previousSlotId:previousId??null,profile:input.profile,notificationSent:false}});
   const notification=afterSave?await afterSave(db,slot.id):{};
-  await db.query('COMMIT');return {...slot,leadId,previousSlotId:previousId??null,notificationSent:false,...notification};
- }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
+  return {...slot,leadId,previousSlotId:previousId??null,notificationSent:false,...notification};
 }

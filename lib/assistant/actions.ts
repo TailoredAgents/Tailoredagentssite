@@ -22,7 +22,7 @@ export const keySchema=z.string().min(8).max(120).regex(/^[a-zA-Z0-9_-]+$/);
 type ActionRow={id:string;grant_id:string;user_id:string;workspace_id:string;tool:string;execution_authority:'dashboard'|'delegated';input:Record<string,unknown>;input_hash:string;review_context:Record<string,unknown>;status:string;result:unknown;error_code:string|null;created_at:Date;updated_at:Date;expires_at:Date};
 function receipt(r:ActionRow){return {id:r.id,action:r.tool,executionAuthority:r.execution_authority,status:r.status,result:r.result,error:r.error_code,createdAt:r.created_at,updatedAt:r.updated_at,expiresAt:r.expires_at,reviewUrl:`${assistantOrigin()}/dashboard/assistant?action=${r.id}`,message:r.status==='awaiting_approval'?'Prepared only. The account owner must review this exact change in the Assistant dashboard.':r.status==='running'||r.status==='outcome_unknown'?'Check the affected record before taking any further action. Do not retry with a new key.':undefined};}
 export async function prepareAction(p:Principal,name:string,raw:unknown,key:string,transaction?:PoolClient){
- if(['set_prospect_next_step','share_prospect_handoff'].includes(name)&&!transaction)throw new AssistantError('unsupported_action','This action requires a verified assignment.',403);
+ if(['set_prospect_next_step','share_prospect_handoff','schedule_prospect_consultation'].includes(name)&&!transaction)throw new AssistantError('unsupported_action','This action requires a verified assignment.',403);
  const tool=findChange(name);if(!tool)throw new AssistantError('unsupported_action','This action is not available.');
  const input=tool.schema.parse(raw);keySchema.parse(key);const fingerprint=hash(canonical({name,input}));
  return asAssistant(p,tool.scopes,true,async fresh=>{
@@ -65,7 +65,7 @@ export async function dispatchProspectStep(turn:string){
  const row=(await db.query(`SELECT a.id,a.grant_id FROM assistant_meeting_runs r JOIN assistant_chat_turns t ON t.id=r.turn_id
   JOIN assistant_actions a ON a.id::text=r.evidence#>>'{prospect,id}' AND a.grant_id=t.grant_id
   WHERE r.turn_id=$1 AND r.stage='cleaning' AND r.expires_at>now() AND t.status='completed'
-  AND r.evidence#>>'{prospect,direct}'='true' AND a.status='awaiting_approval' AND a.tool='set_prospect_next_step'`,[turn])).rows[0];
+  AND r.evidence#>>'{prospect,direct}'='true' AND a.status='awaiting_approval' AND a.tool IN ('set_prospect_next_step','schedule_prospect_consultation')`,[turn])).rows[0];
  if(!row)return;
  const p=await principal((await db.query('SELECT * FROM assistant_grants WHERE id=$1',[row.grant_id])).rows[0]);
  return performAction(p.context,row.id,'approve',p.grantId);

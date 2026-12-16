@@ -3,6 +3,8 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {booking,bookingInput,bookingRecords,bookingScope,saveBooking,selection,verifiedBooking,type BookingScope,type BookingProposal} from './bookings';
+import {lockCalendar} from '@/lib/booking/calendar';
 import {handoff,handoffInput,teamScope,teamRecords,publishHandoff,verifyHandoff,type TeamScope,type HandoffProposal} from './handoffs';
 import {getHandoff} from '@/lib/relationships/handoffs';
 import {getLead} from '@/lib/operations/data';
@@ -14,15 +16,15 @@ import type {ChangeTool} from '../tools/changes';
 import type {Brief,RecordView,Analysis} from './analysis';
 import type {Job} from './queue';
 
-const pins=z.array(z.object({workspace:z.uuid(),employee:z.string(),id:z.uuid(),sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(40);
+const pins=z.array(z.object({workspace:z.uuid(),employee:z.string(),id:z.uuid(),descriptionLength:z.number().int().positive().max(3000).optional(),sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(40);
 const scopes=['operations:read','operations:write','meetings:read'] as const;
 const unavailable=()=>new AssistantError('prospect_changed','The prospect, source or permission changed. Check the record before continuing.',409);
 const digest=(lines:string[])=>createHash('sha256').update(JSON.stringify(lines)).digest('hex');
 type Ref={id:string;hash:string;version:string};
-export type ProspectScope={team?:TeamScope;refs:Ref[];direct:boolean};
-export type ProspectReceipt={handoffId?:string;id:string;leadId:string;direct:boolean};
+export type ProspectScope={booking?:BookingScope;team?:TeamScope;refs:Ref[];direct:boolean};
+export type ProspectReceipt={slotId?:string;handoffId?:string;id:string;leadId:string;direct:boolean};
 export const step=z.object({leadId:z.uuid(),nextAction:z.string().trim().min(2).max(300),nextActionAt:z.iso.date()}).strict();
-export type Step=z.infer<typeof step>|HandoffProposal;
+export type Step=z.infer<typeof step>|HandoffProposal|BookingProposal;
 
 function enrollment(p:Principal){
  if(!process.env.TA_AGENT_PROSPECTS)return [];
@@ -45,7 +47,9 @@ async function snapshot(p:Principal,db:Pick<PoolClient,'query'>=getDatabasePool(
    FROM leads WHERE workspace_id=$1 AND id=$2 AND anonymized_at IS NULL AND status NOT IN ('won','lost','archived')`,
    [p.context.workspace.id,pin.id])).rows[0];
   if(!row)throw unavailable();
-  const lines=[row.name+' — '+row.organization,...(row.description||'').split(/\r?\n/).filter(Boolean)];
+  // The calendar appends notes after every save. Only the approved text
+  // prefix participates in this pilot, and its digest still has to match.
+  const lines=[row.name+' — '+row.organization,...(row.description||'').slice(0,pin.descriptionLength).split(/\r?\n/).filter(Boolean)];
   const hash=digest(lines);
   if(hash!==pin.sha256||lines.join('').length>3000)throw unavailable();
   refs.push({id:pin.id,hash,version:row.version});
@@ -55,14 +59,19 @@ async function snapshot(p:Principal,db:Pick<PoolClient,'query'>=getDatabasePool(
 }
 export async function prospectScope(p:Principal,thread:string,db:PoolClient){
  if(!prospectPilot(p))return;
- return {refs:(await snapshot(p,db)).refs,direct:p.directActions,team:await teamScope(p,thread,db)};
+ const {refs}=await snapshot(p,db);
+ const team=await teamScope(p,thread,db);
+ const booking=await bookingScope(p,db,refs.map(r=>r.id));
+ if(booking&&(team||enrollment(p).some(pin=>!pin.descriptionLength)))throw unavailable();
+ return {refs,direct:p.directActions,team,booking};
 }
-export async function prospectRecords(p:Principal,scope:ProspectScope,display=false,db?:PoolClient){
+export async function prospectRecords(p:Principal,scope:ProspectScope,display=false,db?:PoolClient,committing=false){
  const {refs,records}=await snapshot(p,db);
  if(refs.length!==scope.refs.length||refs.some(({id,hash,version},i)=>{
   const prior=scope.refs[i];
   return prior.id!==id||prior.hash!==hash||!display&&prior.version!==version;
  }))throw unavailable();
+ if(scope.booking)records.push(...await bookingRecords(p,scope.booking,records,display||committing,db));
  if(scope.team)records.push(...await teamRecords(p,scope.team,records,display,db));
  return records;
 }
@@ -73,7 +82,12 @@ export function proposedStep(text:string,evidence:Analysis,scope:ProspectScope){
  const update=step.nullable().parse(data.nextStep);
  if(proposal&&(update||!scope.team?.members.some(m=>m.ref===proposal.recipientRef)||
     !evidence.references.some(r=>r.id===proposal.recipientRef)))throw unavailable();
- const change=proposal??update;
+ const appointment=scope.booking?booking.nullable().parse(data.booking):null;
+ if(appointment){
+  if(!scope.booking||proposal||update)throw unavailable();
+  selection(scope.booking,appointment,evidence);
+ }
+ const change=appointment??proposal??update;
  if(!change)return;
  if(!scope.refs.some(r=>r.id===change.leadId)||!evidence.references.some(r=>r.id===change.leadId))throw unavailable();
  return change;
@@ -87,6 +101,12 @@ export async function stageStep(db:PoolClient,p:Principal,job:Job,change:Step){
  const ref=scope.refs.find(r=>r.id===change.leadId);
  if(!ref||scope.direct!==p.directActions)throw unavailable();
  const {prepareAction}=await import('../actions');
+ if('slotId' in change){
+  if(!scope.booking)throw unavailable();
+  const action=await prepareAction(p,bookingChange.name,{...change,...selection(scope.booking,change),
+   turnId:job.turn_id,version:ref.version},'prospect-'+job.turn_id,db);
+  return {id:action.id,leadId:ref.id,slotId:change.slotId,direct:scope.direct};
+ }
  if('recipientRef' in change){
   const member=scope.team?.members.find(m=>m.ref===change.recipientRef);
   if(!member)throw unavailable();
@@ -111,7 +131,13 @@ export const handoffChange:ChangeTool={
  reviewRequired:true,scopes:[...scopes],schema:handoffInput,
  run:(p,raw)=>commitChange(p,handoffInput.parse(raw)),
 };
-async function commitChange(p:Principal,v:z.infer<typeof input>|z.infer<typeof handoffInput>){
+export const bookingChange:ChangeTool={
+ name:'schedule_prospect_consultation',title:'Schedule phone consultation',description:'Book or move one consultation without sending a message.',
+ scopes:[...scopes],schema:bookingInput,
+ run:(p,raw)=>commitChange(p,bookingInput.parse(raw)),
+};
+async function commitChange(p:Principal,v:z.infer<typeof input>|z.infer<typeof handoffInput>|z.infer<typeof bookingInput>){
+  let actionId:string;
   const db=await getDatabasePool().connect();
   let result;
   try{
@@ -131,12 +157,17 @@ async function commitChange(p:Principal,v:z.infer<typeof input>|z.infer<typeof h
     ORDER BY created_at DESC,id DESC LIMIT 1`,[v.turnId]);
    if(latest.rows[0]?.id!==v.turnId)throw unavailable();
    await db.query('SELECT id FROM meetings WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE',[brief.sources.map(s=>s.meeting_id)]);
+   actionId=row.action_id;
+   if('slotId' in v)await lockCalendar(db,fresh.context.workspace.id);
    await db.query('SELECT id FROM leads WHERE workspace_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR UPDATE',
     [fresh.context.workspace.id,brief.prospects.refs.map(r=>r.id)]);
    const {readMeeting}=await import('./meeting');
    for(const ref of brief.sources)await readMeeting(fresh,ref.meeting_id,ref);
-   await prospectRecords(fresh,brief.prospects,false,db);
-   if('requestId' in v){
+   await prospectRecords(fresh,brief.prospects,false,db,true);
+   if('slotId' in v){
+    if(!brief.prospects.booking||row.tool!==bookingChange.name||row.receipt.slotId!==v.slotId)throw unavailable();
+    result=await saveBooking(db,fresh,brief.prospects.booking,v,actionId);
+   }else if('requestId' in v){
     if(delegated||row.tool!==handoffChange.name||!brief.prospects.team||row.receipt.handoffId!==v.requestId)throw unavailable();
     result=await publishHandoff(db,fresh,brief.prospects.team,v);
    }else{
@@ -149,6 +180,10 @@ async function commitChange(p:Principal,v:z.infer<typeof input>|z.infer<typeof h
   finally{db.release();}
   // Verify the committed state outside the write transaction, even with no
   // open browser. A missing readback is uncertain and must never be replayed.
+  if('slotId' in v){
+   if(!await verifiedBooking(p,actionId))throw Error('Check the calendar and audit trail before retrying.');
+   return result;
+  }
   if('requestId' in v){
    await verifyHandoff(p,v);
    return result;
@@ -171,6 +206,7 @@ export async function stepStatus(p:Principal,receipt:ProspectReceipt){
  if(action.status==='awaiting_approval')return action.expiresAt<=new Date()?'Expired':'Needs your review';
  if(action.status==='failed'||action.status==='cancelled')return 'Not applied';
  if(action.status!=='succeeded')return 'Check the outcome';
+ if(receipt.slotId)return await verifiedBooking(p,receipt.id)??'Booking changed';
  if(receipt.handoffId){
   const item=await getHandoff(p.context,receipt.handoffId);
   if(item.target_id!==receipt.leadId||item.created_by!==p.context.user.id)throw unavailable();

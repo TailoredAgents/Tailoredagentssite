@@ -105,6 +105,10 @@ For A12, reviewed and direct next-step changes each produced one audit row under
 
 [Reviewed handoffs](EMPLOYEE_AGENT_HANDOFFS.md) advances A12 and the sharing portion of A14. A live managed Agent clarified the intended recipient, prepared a limited handoff and distinguished pending, accepted and completed states. A separate recipient login could use the approved Home record and could not read the sender’s conversation. Local tests covered races, rejection of stale transitions and cancellation. The regression run passed 151 checks across 12 suites, skipping six opt-in exercises. The five live sessions ran separately. Type checking and lint passed. Appointment booking, communication uncertainty and the other cross-team scenarios remain open.
 
+## December 15 managed appointment evidence
+
+[Consultation booking](EMPLOYEE_AGENT_BOOKINGS.md) passed the scoped A12 calendar exercise. Six live sessions on fictional data covered a reviewed booking, a relative-time correction, a competing block before approval, an unavailable time in direct mode, explicit reuse of the freed time and a read-only status check. Home, CRM, calendar and audit readback agreed. Three changes persisted and no customer communication was queued. The local review cards fit mobile and desktop widths. Type checking and lint passed. The regression run passed 152 checks across 13 suites and skipped seven opt-in exercises. The six live turns ran separately. A13, broader A14 coverage, hosted business writes and employee acceptance remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.
