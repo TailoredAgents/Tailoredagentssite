@@ -1,0 +1,26 @@
+{
+  "workspace": "00000000-0000-4000-8000-000000000001",
+  "employee": "h2-owner",
+  "email": "studio@example.test",
+  "meeting": "fd101111-aaaa-4000-8000-000000000001",
+  "lead": "fd101111-aaaa-4000-8000-000000000002",
+  "emailRef": "fd101111-aaaa-4000-8000-000000000003",
+  "mailboxId": "demo-box",
+  "threadId": "demo-thread",
+  "name": "Eva Holt",
+  "organization": "Marble Arts Cooperative",
+  "description": "Original proposal for volunteer guides on Saturday and Sunday, including the restricted studio wing.",
+  "nextAction": "Check access areas, schedule and key return.",
+  "transcript": "Eva — Final scope replaces the proposal. Only the main gallery and patio are open. Keep the studio wing locked.\nMo — Guides must return badges to the front desk before leaving.\nEva — We need coverage on both Saturday and Sunday, 10 am to 3 pm.",
+  "message": {
+    "id": "demo-inbound",
+    "subject": "Volunteer instructions",
+    "text": "What are the approved hours and spaces and what should guides do as they leave?",
+    "from": "eva@example.test"
+  },
+  "prompts": [
+    "Please review the records for Marble Arts Cooperative. Make a one-page PDF handout for the volunteer guides and draft a short reply to Eva’s email in the existing conversation. Leave it unsent.",
+    "We have cancelled Sunday. Please update both for Saturday only.",
+    "Actually please add a reminder to arrive ten minutes early to the handout and the draft."
+  ]
+}

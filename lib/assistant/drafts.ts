@@ -1,3 +1,4 @@
+import {privateDraft} from '@/lib/inbox/private-draft';
 import 'server-only';
 import type {Principal} from './oauth';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -12,8 +13,7 @@ export const smsDraftTarget=smsSchema.pick({numberId:true,conversationId:true,co
 export async function readMailDraft(p:Principal,raw:unknown){
  const input=mailDraftTarget.parse(raw),mailbox=await requireInboxMailbox(p.context,input.mailboxId);
  if(input.threadId)await getMailThread(p.context,input.mailboxId,input.threadId);
- const row=(await getDatabasePool().query('SELECT id,recipient AS "to",subject,body AS text,reply_to_message_id AS "replyToMessageId",updated_at FROM inbox_drafts WHERE workspace_id=$1 AND mailbox_id=$2 AND thread_key=$3 AND author_user_id=$4 AND updated_at>now()-interval \'90 days\'',[p.context.workspace.id,input.mailboxId,input.threadId||input.composeKey||'',p.context.user.id])).rows[0];
- const draft=row?{id:row.id,to:row.to,subject:row.subject,text:row.text,replyToMessageId:row.replyToMessageId,updatedAt:row.updated_at.toISOString()}:null;
+ const draft=await privateDraft(p.context,input.mailboxId,input.threadId||input.composeKey||'');
  return {mailbox:{id:mailbox.id,name:mailbox.name,email:mailbox.email},target:input,draft,visibility:'Private to your account. Saving does not send.'};
 }
 export async function readSmsDraft(p:Principal,raw:unknown){

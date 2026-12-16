@@ -3,6 +3,8 @@ import {createHash} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getLead} from '@/lib/operations/data';
+import {requireInboxMailbox} from '@/lib/inbox/data';
+import {privateDraft} from '@/lib/inbox/private-draft';
 import {getMailThread} from '@/lib/inbox/mail-provider';
 import {prepareDraftSave} from '@/lib/inbox/service';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -34,7 +36,7 @@ function check(ok:unknown):asserts ok{if(!ok)throw Error('Private assignment cha
 function digest(value:unknown){return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
 
 // Only the operator can enroll a fictional owner, CRM record and reply thread. No model-supplied addresses.
-function bindingFor(p:Principal){
+export function bindingFor(p:Principal){
  const raw=process.env.TA_AGENT_PRIVATE_WORK;
  if(!raw)return;
  const entries=z.array(binding).max(20).parse(JSON.parse(raw)).filter(b=>
@@ -68,19 +70,19 @@ async function context(p:Principal,target:Binding){
  const scope=bindingFor(p);
  check(scope&&digest(scope)===digest(binding.parse(target)));
  const lead=await getLead(p.context,target.lead);
- const {mailbox,draft}=await readMailDraft(p,{mailboxId:target.mailboxId,threadId:target.threadId});
+ const mailbox=await requireInboxMailbox(p.context,target.mailboxId);
  const mail=await getMailThread(p.context,target.mailboxId,target.threadId);
  const message=mail.messages.at(-1);
  check(lead&&lead.email?.endsWith('@example.test')&&mailbox.email.endsWith('@example.test')&&
   mail.threadId===target.threadId&&message?.direction==='inbound'&&message.from===lead.email&&
   message.replyTargets.length===1&&message.replyTargets[0]===lead.email&&
   businessDigest(lead,message)===target.sha256);
- return {lead,message,draft};
+ return {lead,message};
 }
 export async function businessRecords(p:Principal,work:WorkScope,display=false){
  return asAssistant(p,[...required],true,async fresh=>{
   const {target,previousFile,previousReply}=work;
-  const {lead,message,draft}=await context(fresh,target);
+  const {lead,message}=await context(fresh,target);
   const records:RecordView[]=[];
   function add(kind:'lead'|'email'|'previous',id:string,title:string,lines:string[]){
    check(lines.join('').length<=24000);
@@ -89,6 +91,7 @@ export async function businessRecords(p:Principal,work:WorkScope,display=false){
   add('lead',target.lead,'CRM lead',[lead.organization,lead.name,lead.email,lead.description,lead.nextAction].filter((v):v is string=>!!v));
   add('email',target.emailRef,'Latest incoming email',[message.subject,...message.text.split(/\r?\n/)].filter(Boolean));
   if(!display){
+   const draft=await privateDraft(fresh.context,target.mailboxId,target.threadId);
    check(previousReply?draft&&draft.id===previousReply.id&&draft.updatedAt===previousReply.updatedAt:!draft);
    if(previousFile){
     const lines:string[]=[];
@@ -151,12 +154,14 @@ export async function prepareWork(job:Job,output:string,reads:ReadReceipt[]){
      name:document.title+'.'+document.format,bytes:rendered.bytes,generated:true,turnId:job.turn_id,extracted:rendered.extracted},db);
     check(file.status==='ready'&&file.audience==='private'&&file.owned&&
      file.hash===createHash('sha256').update(rendered.bytes).digest('hex'));
+    await db.query("UPDATE assistant_documents SET routine_sources=routine_sources||$2::jsonb WHERE id=$1",
+     [file.id,JSON.stringify([{kind:'managed',id:job.turn_id}])]);
     saved.file={id:file.id,hash:file.hash,name:file.name};
    }
    if(reply&&persist){
     const result=await persist(db);
-    const draft=(await db.query(`SELECT * FROM inbox_drafts WHERE id=$1 AND workspace_id=$2 AND author_user_id=$3
-     AND mailbox_id=$4 AND thread_key=$5`,[result.id,target.workspace,target.employee,target.mailboxId,target.threadId])).rows[0];
+    const draft=(await db.query(`UPDATE inbox_drafts SET managed_turn_id=$6 WHERE id=$1 AND workspace_id=$2 AND author_user_id=$3
+     AND mailbox_id=$4 AND thread_key=$5 RETURNING *`,[result.id,target.workspace,target.employee,target.mailboxId,target.threadId,job.turn_id])).rows[0];
     check(draft&&draft.recipient===message.from&&draft.body===reply.text&&draft.subject===subject&&
      draft.reply_to_message_id===message.id&&draft.updated_at.toISOString()===result.updatedAt);
     saved.reply={id:result.id,updatedAt:result.updatedAt,to:message.from,subject,text:reply.text};

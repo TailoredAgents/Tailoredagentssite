@@ -1,5 +1,6 @@
 import { leadOptionLabel } from "@/lib/operations/format";
 import "server-only";
+import {privateDraft as getPrivateInboxDraft} from './private-draft';
 import type { DashboardContext } from "@/lib/dashboard/data";
 import { getDatabasePool } from "@/lib/dashboard/db";
 import {
@@ -10,7 +11,6 @@ import {
 } from "./mail-provider";
 import type {
   InboxConversation,
-  InboxDraft,
   InboxFilters,
   InboxMailbox,
   InboxRecord,
@@ -80,24 +80,6 @@ function conversation(
     businessId: row?.business_id ?? null,
     leadId: row?.lead_id ?? null,
   };
-}
-async function getPrivateInboxDraft(
-  context: DashboardContext,
-  mailboxId: string,
-  threadId = "",
-): Promise<InboxDraft | null> {
-  // Callers must have just verified live Mail access; this helper is not an action.
-  const found = await getDatabasePool().query<{
-    id: string;
-    text: string;
-    to: string;
-    subject: string;
-    replyToMessageId: string | null;
-  }>(
-    `SELECT id,body AS text,recipient AS "to",subject,reply_to_message_id AS "replyToMessageId" FROM inbox_drafts WHERE workspace_id=$1 AND mailbox_id=$2 AND thread_key=$3 AND author_user_id=$4 AND updated_at>now()-interval '90 days'`,
-    [context.workspace.id, mailboxId, threadId, context.user.id],
-  );
-  return found.rows[0] ?? null;
 }
 export async function listInboxWorkspace(
   context: DashboardContext,

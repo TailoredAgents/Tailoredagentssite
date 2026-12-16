@@ -3,7 +3,8 @@ import {createHash} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
-import {businessRecords,workScope,displayWork} from './private-work';
+import {originVisible} from './origin';
+import {businessRecords,workScope,displayWork,bindingFor} from './private-work';
 import {getMeeting} from '@/lib/meetings/access';
 import {UNRECOGNIZED_AUDIO_SECTION} from '@/lib/meetings/grouping';
 import {asAssistant} from '../access';
@@ -51,7 +52,7 @@ export async function pilotOption(p:Principal|null){
  const entry=allowed(p)[0];
  if(!entry||!await workerReady(getDatabasePool()))return;
  const source=await readMeeting(p,entry.meeting).catch(()=>null);
- if(source)return {id:source.id,title:source.title};
+ if(source)return {id:source.id,title:source.title,privateWork:bindingFor(p)?true:undefined};
 }
 
 // Internal evaluation only. An API client cannot supply a collection or historical messages.
@@ -132,6 +133,7 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
   if(!records)return;
   const saved=run.evidence as Analysis;
   if(saved.work){
+   if(!await originVisible(p.context,turn.id))return;
    const work=await displayWork(p,entry.engine_state.brief.work,saved.work).catch(()=>null);
    if(!work)return;
    turn.privateWork=work;

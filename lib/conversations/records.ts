@@ -1,3 +1,4 @@
+import {privateDraft} from '@/lib/inbox/private-draft';
 import "server-only";
 import type { DashboardContext } from "@/lib/dashboard/data";
 import { getDatabasePool } from "@/lib/dashboard/db";
@@ -88,16 +89,7 @@ export async function hydrateSource(
         `SELECT n.id,n.body,COALESCE(u.name,'Former teammate') AS "authorName",n.created_at AS "createdAt" FROM inbox_notes n JOIN inbox_conversations c ON c.id=n.conversation_id AND c.workspace_id=n.workspace_id LEFT JOIN "user" u ON u.id=n.author_user_id WHERE c.workspace_id=$1 AND c.mailbox_id=$2 AND c.thread_id=$3 AND n.created_at>now()-interval '24 months' ORDER BY n.created_at DESC LIMIT 200`,
         [context.workspace.id, mailbox.id, s.thread_id],
       ),
-      pool.query<{
-        id: string;
-        text: string;
-        to: string;
-        subject: string;
-        replyToMessageId: string | null;
-      }>(
-        `SELECT id,body AS text,recipient AS "to",subject,reply_to_message_id AS "replyToMessageId" FROM inbox_drafts WHERE workspace_id=$1 AND mailbox_id=$2 AND thread_key=$3 AND author_user_id=$4 AND updated_at>now()-interval '90 days'`,
-        [context.workspace.id, mailbox.id, s.thread_id, context.user.id],
-      ),
+      privateDraft(context, mailbox.id, s.thread_id!),
     ]);
     const latest = page.messages.at(-1);
     const record: InboxRecord = {
@@ -123,7 +115,7 @@ export async function hydrateSource(
       notes: notes.rows
         .reverse()
         .map((n) => ({ ...n, createdAt: n.createdAt.toISOString() })),
-      draft: draft.rows[0] ?? null,
+      draft,
     };
     source = {
       ...source,
