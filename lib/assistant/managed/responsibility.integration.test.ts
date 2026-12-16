@@ -172,6 +172,7 @@ it.skipIf(process.env.TA_FOLLOW_TEST!==url+'ta_responsibility_test')('checks lea
   await Promise.all([wakeResponsibility(),wakeResponsibility()]);
   expect(await count()).toBe(2);
   const auto=await finish();
+  expect((await db.query('SELECT * FROM assistant_employee_notifications WHERE thread_id=$1',[thread])).rowCount).toBe(0);
   expect(auto.brief?.followUp?.trigger).toBe('change');
   expect(auto.brief?.prior).toEqual([initial.user_message]);
   const history=await chatState(owner,user,thread);
@@ -198,6 +199,9 @@ it.skipIf(process.env.TA_FOLLOW_TEST!==url+'ta_responsibility_test')('checks lea
   await due(db);
   await Promise.all([wakeResponsibility(),wakeResponsibility()]);
   const expired=await finish(false);
+  const alerts=await db.query('SELECT * FROM assistant_employee_notifications WHERE thread_id=$1',[thread]);
+  expect(alerts.rowCount).toBe(1);
+  expect(alerts.rows[0]).toMatchObject({category:'reminder',source_id:expired.turn_id,external_allowed:false,resolved_at:null});
   expect(expired.brief?.followUp?.trigger).toBe('deadline');
   expect(expired.brief?.prior).toEqual([initial.user_message,'Resume with the current conditions.']);
   expect(await count()).toBe(4);

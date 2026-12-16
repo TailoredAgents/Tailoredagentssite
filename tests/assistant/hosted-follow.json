@@ -1,0 +1,17 @@
+{
+  "workspace": "00000000-0000-4000-8000-000000000001",
+  "employee": "h3-festival",
+  "email": "festival@example.test",
+  "meeting": "fa001111-aaaa-4000-8000-000000000001",
+  "emailRef": "fa001111-aaaa-4000-8000-000000000002",
+  "mailboxId": "demo-box",
+  "threadId": "demo-thread",
+  "name": "Kim Lowe",
+  "transcript": "Rae — Before publishing the tour program, we need final approvals from both the choir and the orchestra.\nKim — Provisional schedules are not approvals. The choir has approved its listing already.",
+  "message": {
+    "id": "festival-update",
+    "subject": "Tour program",
+    "text": "The choir confirmed in writing. The orchestra sent a tentative schedule and will confirm separately.",
+    "from": "kim@example.test"
+  }
+}
