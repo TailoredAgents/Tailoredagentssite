@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import type {Source,verifyAnswer} from './meeting';
 import type {Brief,ReadReceipt,Analysis} from './analysis';
+import type {prepareWork} from './private-work';
 import type {charge} from './provider';
 
 type Stage='queued'|'creating'|'observing'|'submitting'|'cleaning'|'deleted'|'review';
@@ -37,7 +38,7 @@ export async function claim(){
 
 type Change={
  stage:Stage;event:string;session?:string;turn?:string;call?:string;
- calls?:ReadReceipt[];evidence?:ReturnType<typeof verifyAnswer>|Analysis;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
+ publish?:Awaited<ReturnType<typeof prepareWork>>;calls?:ReadReceipt[];evidence?:ReturnType<typeof verifyAnswer>|Analysis;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
 };
 export async function checkpoint(job:Job,change:Change){
  const db=await getDatabasePool().connect();
@@ -46,6 +47,11 @@ export async function checkpoint(job:Job,change:Change){
   const locked=await db.query(`SELECT status FROM assistant_chat_turns WHERE id=$1 AND lease_token=$2
     AND lease_until>now() FOR UPDATE`,[job.turn_id,job.token]);
   if(!locked.rowCount||(change.active&&locked.rows[0].status!=='running'))throw Error('Lease lost');
+  if(change.publish&&change.evidence&&'references' in change.evidence){
+   change.evidence.work=await change.publish(db);
+   if(!(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
+    throw Error('Lease lost');
+  }
   const updated=await db.query(`UPDATE assistant_meeting_runs SET stage=$2,session_id=COALESCE($3,session_id),
    provider_turn=COALESCE($4,provider_turn),call_id=COALESCE($5,call_id),evidence=COALESCE($6,evidence),
    events=events||jsonb_strip_nulls(jsonb_build_object('at',now(),'event',$7::text,'calls',$9::jsonb)),updated_at=now()

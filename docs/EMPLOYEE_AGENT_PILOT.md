@@ -6,6 +6,10 @@ December 15, 2026 · Phase 0 comparison and Phase 1 local and hosted pilots · D
 
 The [local live evaluation](EMPLOYEE_AGENT_LIVE.md) and [hosted results](EMPLOYEE_AGENT_HOSTED.md) supersede the simulation-only status below. The first mode remains available as a control. The second uses ordinary conversation in an explicitly configured fictional cohort.
 
+## Private work extension
+
+The [Phase 2 exercise and controls](EMPLOYEE_AGENT_PRIVATE.md) add an operator-only fictional binding for a CRM lead and one incoming thread. The ordinary single-meeting and multi-record pilots retain read-only behavior without that binding. Direct authority is required for the private extension. Do not configure the binding on production.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

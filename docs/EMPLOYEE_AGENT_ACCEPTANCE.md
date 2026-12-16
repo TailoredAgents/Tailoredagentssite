@@ -73,7 +73,11 @@ Use these as **initial decision targets**. Adjust quality and latency targets ag
 
 ## December 15 hosted evidence
 
-The [fictional Render trial](EMPLOYEE_AGENT_HOSTED.md) covers part of A3 and A4. It verified pending-call recovery, duplicate intake, correct first-pass arithmetic after a changed assumption, loss of access during a read, earlier answer suppression and source isolation. It did not exercise a live browser during the restart, a lost creation or submission response on the hosted worker, or every downstream surface. The [earlier comparison](EMPLOYEE_AGENT_LIVE.md) remains the baseline. Proceed with fictional A5–A7. Employee rollout remains closed.
+The [fictional Render trial](EMPLOYEE_AGENT_HOSTED.md) covers part of A3 and A4. It verified pending-call recovery, duplicate intake, correct first-pass arithmetic after a changed assumption, loss of access during a read, earlier answer suppression and source isolation. It did not exercise a live browser during the restart, a lost creation or submission response on the hosted worker, or every downstream surface. The [earlier comparison](EMPLOYEE_AGENT_LIVE.md) remains the baseline. Employee rollout remains closed.
+
+## December 15 private work evidence
+
+The [A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed the live-model fictional content and correction checks using real local storage and simulated Mail. The first DOCX had a repeated heading. Replaying its content through the repaired renderer passed. An independent review rejected a missing draft. Database tests rejected a stale approval and rolled back competing work. Hosted publication, browser and device continuity, downstream withdrawal and employee acceptance remain open.
 
 ## Record each run
 

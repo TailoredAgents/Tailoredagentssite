@@ -104,6 +104,8 @@ The architecture follows the [December 15 Liftoff review](EMPLOYEE_AGENT_LIVE.md
 
 The [first controlled evaluation](EMPLOYEE_AGENT_LIVE.md) exercised meeting questions, independent tool selection, verified sources, a change of objective and recovery in the existing chat stack. The original Assistant also reached the correct initial dispatch decision. One managed correction failed despite accurate quotes. Keep the default unchanged.
 
-The [hosted trial](EMPLOYEE_AGENT_HOSTED.md) supports starting Phase 2 with fictional data. Use A5–A7 to connect authorized reads, a private file and an unsent draft to the current conversation. Reopen both results through existing services, apply a correction once, preserve earlier versions and invalidate stale approval. Prove the same behavior on an unrelated objective. Keep the default Assistant and existing send permissions unchanged.
+The [hosted trial](EMPLOYEE_AGENT_HOSTED.md) demonstrated recovery during pending calls. The [first Phase 2 exercise](EMPLOYEE_AGENT_PRIVATE.md) produced and revised a private PDF and an unsent Inbox reply and handled an unrelated Word checklist. The managed model was live. Mail was fictional and the worker ran locally.
+
+Next, test private results on a hosted synthetic account. Reopen them through the browser, interrupt publication, race an employee edit and exercise withdrawal across standalone files and drafts. Preserve current approvals. Advance to ongoing responsibilities once the functional handoff passes. Keep employee rollout gated separately.
 
 Track the remaining Phase 1 gaps separately. Live coverage of a pending-call restart does not establish every interruption in A3 or every disclosure surface in A4. Reconcile open reservations and verify the storage, withdrawal and deletion policy before any employee-data cohort. See the [acceptance scorecard](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard).

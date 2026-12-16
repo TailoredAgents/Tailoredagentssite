@@ -47,9 +47,9 @@ export function managedProvider(key:string){
    if(brief)return sessions.create({metadata:{ta_request:request},environment:{type:'none'},
     input:brief.prior.length?JSON.stringify({prior_requests:brief.prior,current_request:input}):input,
     prompt_cache_options:{ttl:'30m'},spend_control:{limit:limitCents},agent:{
-     instructions:analysis.instructions,model:analysis.analyst.model,reasoning:{effort:analysis.analyst.effort},
-     multi_agent:{enabled:false},service_tier:'default',tools:analysis.tools,
-     text:{format:{type:'json_schema',schema:analysis.schema}},
+     instructions:brief.work?analysis.workInstructions:analysis.instructions,model:analysis.analyst.model,reasoning:{effort:analysis.analyst.effort},
+     multi_agent:{enabled:false},service_tier:'default',tools:brief.work?[...analysis.tools,...analysis.workTools]:analysis.tools,
+     text:{format:{type:'json_schema',schema:brief.work?analysis.workSchema:analysis.schema}},
     }});
    return sessions.create({metadata:{ta_request:request},input,environment:{type:'none'},
     spend_control:{limit:limitCents},agent:{

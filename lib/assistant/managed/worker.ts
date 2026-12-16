@@ -1,5 +1,6 @@
 import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {prepareWork} from './private-work';
 import {principal} from '../oauth';
 import {assertTurnActive} from '../chat-store';
 import {chatLease} from '../chat-lease';
@@ -140,6 +141,17 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  let evidence;
  try{evidence=job.brief?verifyAnalysis(output,fresh,reads):verifyAnswer(output,fresh[0].lines);}
  catch{return checkpoint(job,{stage:'cleaning',event:'invalid_quotes',failure,cost});}
+ if(job.brief?.work){
+  try{
+   const publish=await prepareWork(job,output,reads);
+   const latest=await source(job);
+   if(!latest||JSON.stringify(latest)!==JSON.stringify(fresh))throw Error('Changed evidence');
+   return await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost,publish});
+  }catch{
+   return checkpoint(job,{stage:'cleaning',event:'work_rejected',cost,
+    failure:'Could not verify the private work. Check the sources and current draft before trying again.'});
+  }
+ }
  await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost});
 }
 

@@ -3,13 +3,14 @@ import {createHash} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {businessRecords,workScope,displayWork} from './private-work';
 import {getMeeting} from '@/lib/meetings/access';
 import {UNRECOGNIZED_AUDIO_SECTION} from '@/lib/meetings/grouping';
 import {asAssistant} from '../access';
 import {AssistantError} from '../config';
 import type {Principal} from '../oauth';
 import type {ChatTurn} from '../chat-contract';
-import {analyst,type Brief,type Analysis} from './analysis';
+import {analyst,type Brief,type Analysis,type RecordView} from './analysis';
 import {DEFAULT_PROFILE} from '../model-policy';
 
 export const runtimeName='managed-meeting-v1';
@@ -67,11 +68,14 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
  }
  if(!sources.length||sources.length>10)throw unavailable();
  if(history.some(t=>t.engine_state.brief.sources.some((s:Source)=>!sources.some(n=>n.meeting_id===s.meeting_id))))throw unavailable();
- return {sources,prior:history.reverse().map(t=>t.user_message)};
+ const work=await workScope(db,p,thread,history);
+ return {sources,work,prior:history.reverse().map(t=>t.user_message)};
 }
-export async function readCollection(p:Principal,brief:Brief){
- const records=[];
+export async function readCollection(p:Principal,brief:Brief,display=false){
+ const records:RecordView[]=[];
  for(const ref of brief.sources)records.push(await readMeeting(p,ref.meeting_id,ref));
+ if(brief.work)records.push(...await businessRecords(p,brief.work,display));
+ if(new Set(records.map(r=>r.id)).size!==records.length)throw unavailable();
  return records;
 }
 
@@ -124,11 +128,16 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(run.evidence.references){
   const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
-  const records=await readCollection(p,entry?.engine_state?.brief).catch(()=>null);
+  const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);
   if(!records)return;
   const saved=run.evidence as Analysis;
+  if(saved.work){
+   const work=await displayWork(p,entry.engine_state.brief.work,saved.work).catch(()=>null);
+   if(!work)return;
+   turn.privateWork=work;
+  }
   turn.assistant_message=saved.answer;
-  turn.citations=saved.references.map(({id,line})=>({id,quote:records.find(r=>r.id===id)!.lines[line]}));
+  turn.citations=saved.references.map(({id,line})=>({id,kind:records.find(r=>r.id===id)!.kind,quote:records.find(r=>r.id===id)!.lines[line]}));
   return;
  }
  const source=await readMeeting(p,run.meeting_id,run).catch(()=>null);
