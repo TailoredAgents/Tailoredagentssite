@@ -79,6 +79,10 @@ The [fictional Render trial](EMPLOYEE_AGENT_HOSTED.md) covers part of A3 and A4.
 
 The [local A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed fictional content and correction checks with live reasoning and simulated Mail. An independent review rejected a missing draft. Database tests rejected a stale approval. The [hosted follow-up](EMPLOYEE_AGENT_HOSTED_PRIVATE.md) passed interruption during publication, a second browser session, a conflicting employee edit and withdrawal from chat, Inbox and file routes. Single-line and wrapped repeated heading fixes passed locally. Advance to A8–A11. Physical device coverage, real Mail, retention approval and everyday employee acceptance remain open.
 
+## December 15 responsibility evidence
+
+[First Phase 3 pilot](EMPLOYEE_AGENT_RESPONSIBILITIES.md) covers part of A8 and A11. Live reasoning retained a corrected deadline after session removal, resisted misleading email instructions, distinguished provisional evidence and closed early. Local tests covered duplicate scans, interrupted Mail access, a deadline check after recovery, cross-employee denial, pause, cancellation and credential invalidation. Hosted verification, real attachment inspection, notifications, daylight saving transitions, A9 and A10 remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.

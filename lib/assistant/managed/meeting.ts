@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {enrollment,prepareFollowUp,readFollowUp,type Wake} from './responsibility';
 import {originVisible} from './origin';
 import {businessRecords,workScope,displayWork,bindingFor} from './private-work';
 import {getMeeting} from '@/lib/meetings/access';
@@ -52,16 +53,17 @@ export async function pilotOption(p:Principal|null){
  const entry=allowed(p)[0];
  if(!entry||!await workerReady(getDatabasePool()))return;
  const source=await readMeeting(p,entry.meeting).catch(()=>null);
- if(source)return {id:source.id,title:source.title,privateWork:bindingFor(p)?true:undefined};
+ if(source)return {id:source.id,title:source.title,followUp:enrollment(p)?true:undefined,privateWork:bindingFor(p)?true:undefined};
 }
 
 // Internal evaluation only. An API client cannot supply a collection or historical messages.
-export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:string|null):Promise<Brief>{
+export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:string|null,wake?:Wake):Promise<Brief>{
  if(process.env.TA_AGENT_ANALYSIS_ENABLED!=='true')throw unavailable();
  const history=(await db.query(`SELECT t.id,t.user_message,t.status,t.engine_state FROM assistant_chat_turns t
   JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE c.id=$1 AND c.workspace_id=$2 AND c.user_id=$3
   ORDER BY t.created_at DESC,t.id DESC LIMIT 21`,[thread,p.context.workspace.id,p.context.user.id])).rows;
- if((history[0]?.id??null)!==parent||history.length>20||history.some(t=>t.status!=='completed'||!t.engine_state?.brief))throw unavailable();
+ const prior=history[0]?.engine_state?.brief?.followUp;
+ if((history[0]?.id??null)!==parent||history.length>20||history.some(t=>!t.engine_state?.brief||!prior&&t.status!=='completed'))throw unavailable();
  const sources:Source[]=[];
  for(const entry of allowed(p)){
   const record=await readMeeting(p,entry.meeting);
@@ -69,12 +71,17 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
  }
  if(!sources.length||sources.length>10)throw unavailable();
  if(history.some(t=>t.engine_state.brief.sources.some((s:Source)=>!sources.some(n=>n.meeting_id===s.meeting_id))))throw unavailable();
+ if(prior&&JSON.stringify(history[0].engine_state.brief.sources.map((s:Source)=>[s.meeting_id,s.revision,s.transcript_hash]))!==
+    JSON.stringify(sources.map(s=>[s.meeting_id,s.revision,s.transcript_hash])))throw unavailable();
  const work=await workScope(db,p,thread,history);
- return {sources,work,prior:history.reverse().map(t=>t.user_message)};
+ const followUp=await prepareFollowUp(db,p,thread,prior,wake);
+ if(followUp&&(work||history.some(t=>!t.engine_state.brief.followUp)))throw unavailable();
+ return {sources,work,followUp,prior:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&t.status==='completed').map(t=>t.user_message)};
 }
 export async function readCollection(p:Principal,brief:Brief,display=false){
  const records:RecordView[]=[];
  for(const ref of brief.sources)records.push(await readMeeting(p,ref.meeting_id,ref));
+ if(brief.followUp)records.push(await readFollowUp(p,brief.followUp,display));
  if(brief.work)records.push(...await businessRecords(p,brief.work,display));
  if(new Set(records.map(r=>r.id)).size!==records.length)throw unavailable();
  return records;
@@ -129,6 +136,7 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(run.evidence.references){
   const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
+  if(entry?.engine_state?.brief?.followUp&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
   const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);
   if(!records)return;
   const saved=run.evidence as Analysis;

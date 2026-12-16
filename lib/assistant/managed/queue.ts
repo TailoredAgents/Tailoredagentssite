@@ -4,6 +4,7 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import type {Source,verifyAnswer} from './meeting';
 import type {Brief,ReadReceipt,Analysis} from './analysis';
 import type {prepareWork} from './private-work';
+import {publishDecision,type Decision} from './responsibility';
 import type {charge} from './provider';
 
 type Stage='queued'|'creating'|'observing'|'submitting'|'cleaning'|'deleted'|'review';
@@ -37,6 +38,7 @@ export async function claim(){
 }
 
 type Change={
+ decision?:Decision;
  stage:Stage;event:string;session?:string;turn?:string;call?:string;
  publish?:Awaited<ReturnType<typeof prepareWork>>;calls?:ReadReceipt[];evidence?:ReturnType<typeof verifyAnswer>|Analysis;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
 };
@@ -47,6 +49,16 @@ export async function checkpoint(job:Job,change:Change){
   const locked=await db.query(`SELECT status FROM assistant_chat_turns WHERE id=$1 AND lease_token=$2
     AND lease_until>now() FOR UPDATE`,[job.turn_id,job.token]);
   if(!locked.rowCount||(change.active&&locked.rows[0].status!=='running'))throw Error('Lease lost');
+  if(job.brief?.followUp){
+   if(change.evidence){
+    if(!change.decision)throw Error('Missing responsibility decision');
+    await publishDecision(db,job.turn_id,job.grant_id,job.brief.followUp,change.decision);
+    if(!(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
+     throw Error('Lease lost');
+   }else if(change.failure||locked.rows[0].status==='interrupted'){
+    await db.query("UPDATE assistant_responsibilities SET state='blocked',inconclusive=true,updated_at=now() WHERE turn_id=$1 AND state='checking'",[job.turn_id]);
+   }
+  }
   if(change.publish&&change.evidence&&'references' in change.evidence){
    change.evidence.work=await change.publish(db);
    if(!(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)

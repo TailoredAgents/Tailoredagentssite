@@ -1,5 +1,6 @@
 import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {checkActive,verifyDecision,wakeResponsibility} from './responsibility';
 import {prepareWork} from './private-work';
 import {principal} from '../oauth';
 import {assertTurnActive} from '../chat-store';
@@ -16,12 +17,13 @@ const denied='The meeting or your access changed. No answer was saved.';
 const stopped='The meeting question was stopped or timed out.';
 const noCharge={micros:0,input_tokens:0,output_tokens:0,cents:0};
 
-async function source(job:Job){
+async function source(job:Job):Promise<RecordView[]|null>{
  if(process.env.TA_AGENT_MEETING_STOP==='true'||job.expires_at<=new Date())return null;
  const grant=(await getDatabasePool().query('SELECT * FROM assistant_grants WHERE id=$1',[job.grant_id])).rows[0];
  if(!grant)return null;
  const p=await principal(grant);
  await assertTurnActive(p,job.turn_id);
+ if(job.brief?.followUp)await checkActive(job.turn_id,job.brief.followUp);
  if(job.brief)return readCollection(p,job.brief);
  return [await readMeeting(p,job.meeting_id,job)];
 }
@@ -141,6 +143,16 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  let evidence;
  try{evidence=job.brief?verifyAnalysis(output,fresh,reads):verifyAnswer(output,fresh[0].lines);}
  catch{return checkpoint(job,{stage:'cleaning',event:'invalid_quotes',failure,cost});}
+ if(job.brief?.followUp){
+  try{
+   const decision=verifyDecision(JSON.parse(output).responsibility,job.brief.followUp);
+   if(!('references' in evidence)||!evidence.references.some(ref=>fresh.some(r=>r.id===ref.id&&r.kind==='email')))throw new InvalidSession();
+   return await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost,decision});
+  }catch{
+   return checkpoint(job,{stage:'cleaning',event:'follow_up_rejected',cost,
+    failure:'I could not verify this follow-up. Check the deadline, current instructions and background access.'});
+  }
+ }
  if(job.brief?.work){
   try{
    const publish=await prepareWork(job,output,reads);
@@ -165,7 +177,7 @@ export async function runMeetingStep(){
  const key=process.env.TA_AGENT_OPENAI_KEY?.trim();
  if(!key)throw Error('Dedicated meeting project key required');
  const job=await claim();
- if(!job)return false;
+ if(!job)return wakeResponsibility();
  let delay=2;
  try{
   await chatLease.run({turnId:job.turn_id,token:job.token},()=>advance(job,managedProvider(key)));

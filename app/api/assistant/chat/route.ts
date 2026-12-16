@@ -5,6 +5,7 @@ import {getOptionalDashboardContext} from '@/lib/dashboard/data';
 import {getDashboardAuth} from '@/lib/dashboard/auth';
 import {AssistantError,json} from '@/lib/assistant/config';
 import {body,checkOrigin,endpoint} from '@/lib/assistant/http';
+import {stopResponsibility} from '@/lib/assistant/managed/responsibility';
 import {chatRequestSchema} from '@/lib/assistant/chat-contract';
 import {chatState,connectNative,nativePrincipal,saveChatBudget,stopChatTurn,beginChatTurn} from '@/lib/assistant/chat-store';
 import {runAssistantWorker} from '@/lib/assistant/chat-worker';
@@ -31,6 +32,7 @@ export async function POST(request:Request){return endpoint(async()=>{
  const {context,sessionId}=await identity();const v=chatRequestSchema.parse(await body(request,40000));
  if(v.operation==='connect')await connectNative(context,sessionId,v.mode,v.conversations,v);
  if(v.operation==='budget')await saveChatBudget(context,v.dollars,v.uncapped);
+ if(v.operation==='responsibility')await stopResponsibility(context,v.threadId,v.revision,v.action);
  if(v.operation==='stop')await stopChatTurn(context,v.threadId,v.requestId);
  if(v.operation==='assignment'){await controlAssignment(context,v);if(v.action==='resume')after(()=>runAssistantWorker(v.id,30).then(()=>undefined));}
  if(v.operation==='forget')await forgetMemory(await nativePrincipal(context,sessionId),v.id,v.revision);

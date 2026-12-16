@@ -1,6 +1,6 @@
 # Ask about this meeting
 
-December 15, 2026 · Phase 0 comparison and Phase 1–2 local and hosted pilots · Disabled by default
+December 15, 2026 · Phase 0 comparison and Phase 1–3 pilot controls · Disabled by default
 
 [Plan](EMPLOYEE_AGENT_PLAN.md) · [Architecture](EMPLOYEE_AGENT_ENGINEERING.md) · [Acceptance](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
@@ -11,6 +11,8 @@ The [local live evaluation](EMPLOYEE_AGENT_LIVE.md) and [hosted results](EMPLOYE
 The [Phase 2 exercise and controls](EMPLOYEE_AGENT_PRIVATE.md) add an operator-only fictional binding for a CRM lead and one incoming thread. The ordinary single-meeting and multi-record pilots retain read-only behavior without that binding. Direct authority is required for the private extension. Do not configure the binding on production.
 
 The [hosted private work runbook and costs](EMPLOYEE_AGENT_HOSTED_PRIVATE.md) cover the closed Phase 2 follow-up. Use migration 0088 for draft origins. Keep provider credentials on the isolated worker. The web service can present an active managed analysis without a Responses key. Leave all managed switches off in production.
+
+The [Phase 3 responsibility pilot](EMPLOYEE_AGENT_RESPONSIBILITIES.md) adds a separate synthetic follow-up cohort. It requires migration 0089, explicit background access and the current worker. Leave `TA_AGENT_FOLLOW_UP` unset on employee services. The first five-request trial is closed.
 
 ## Hosted controller and retirement
 
