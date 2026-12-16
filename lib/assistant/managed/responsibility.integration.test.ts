@@ -7,11 +7,13 @@ import {beginChatTurn,chatState,connectNative,nativePrincipal,saveChatBudget} fr
 import {announceMeetingWorker,runMeetingStep} from './worker';
 import {managedProvider} from './provider';
 import {claim,checkpoint,release} from './queue';
-import {responsibilityState,stopResponsibility,wakeResponsibility,verifyDecision} from './responsibility';
+import {MailProviderError} from '@/lib/inbox/mail-provider';
+import {readFollowUp,reauthorizeResponsibility,responsibilityState,stopResponsibility,wakeResponsibility,verifyDecision} from './responsibility';
 vi.mock('server-only',()=>({}));
+const attachment=vi.hoisted(()=>vi.fn());
 const mail=vi.hoisted(()=>vi.fn());
 vi.mock('@/lib/inbox/mail-provider',async original=>({
- ...await original<typeof import('@/lib/inbox/mail-provider')>(),getMailThread:mail,
+ ...await original<typeof import('@/lib/inbox/mail-provider')>(),getMailThread:mail,downloadMailAttachment:attachment,
  listMailboxes:async()=>[{id:'practice',name:'Practice',email:'desk@example.test',canSend:false,addresses:[]}],
 }));
 const ws='00000000-0000-4000-8000-000000000001',meeting='fe101111-aaaa-4000-8000-000000000001';
@@ -154,7 +156,13 @@ it.skipIf(process.env.TA_FOLLOW_TEST!==url+'ta_responsibility_test')('checks lea
   await expect(send('Watch this thread.')).rejects.toThrow('background access');
   await connectNative(owner,user,'direct',true,{meetings:true,routines:true,background:true});
   await send('Watch this thread.');
+  mail.mockRejectedValueOnce(new MailProviderError('unavailable','temporary outage'));
+  await runMeetingStep();
+  expect(await state()).toMatchObject({state:'checking',inconclusive:true});
+  expect((await db.query('SELECT stage,session_id FROM assistant_meeting_runs')).rows[0]).toEqual({stage:'queued',session_id:null});
+  await db.query('UPDATE assistant_meeting_runs SET next_check=now()');
   const initial=await finish();
+  expect(await state()).toMatchObject({inconclusive:false});
   expect((await chatState(owner,user,thread)).turns[0].assistant_message).toBe('Synthetic result');
   expect(await responsibilityState(other,thread)).toBeUndefined();
   await expect(stopResponsibility(other,thread,1,'paused')).rejects.toThrow();
@@ -225,6 +233,46 @@ it.skipIf(process.env.TA_FOLLOW_TEST!==url+'ta_responsibility_test')('checks lea
   expect(await state()).toMatchObject({state:'blocked',inconclusive:true});
   expect((await chatState(owner,user,thread)).turns.every(t=>!t.citations)).toBe(true);
   expect(await count()).toBe(6);
+  const {revision}=await state();
+  await connectNative(owner,user,'read',true,{meetings:true});
+  await expect(reauthorizeResponsibility(await nativePrincipal(owner,user),thread,revision)).rejects.toThrow();
+  await connectNative(owner,user,'direct',true,{meetings:true,routines:true,background:true});
+  const current=await nativePrincipal(owner,user);
+  expect((await chatState(owner,user,thread)).responsibility?.canReauthorize).toBe(true);
+  expect(await wakeResponsibility()).toBe(false);
+  incoming(1);
+  await expect(reauthorizeResponsibility(current,thread,revision)).rejects.toThrow();
+  incoming(2);
+  await reauthorizeResponsibility(current,thread,revision);
+  await expect(reauthorizeResponsibility(current,thread,revision)).rejects.toThrow();
+  expect(await wakeResponsibility()).toBe(true);
+  expect(await state()).toMatchObject({state:'waiting',revision:revision+1});
+  expect(await count()).toBe(6);
+  expect((await chatState(owner,user,thread)).turns.every(t=>!t.citations)).toBe(true);
+  mail.mockRejectedValue(new MailProviderError('grant_required','Withdrawn'));
+  await due(db);
+  await wakeResponsibility();
+  expect(await state()).toMatchObject({state:'blocked',inconclusive:true});
+  await stopResponsibility(owner,thread,revision+1,'cancelled');
+  await connectNative(owner,user,'direct',true,{meetings:true,routines:true,background:true});
+  const p=await nativePrincipal(owner,user);
+  await expect(reauthorizeResponsibility(p,thread,revision+2)).rejects.toThrow();
+
+  const [target]=JSON.parse(process.env.TA_AGENT_FOLLOW_UP!);
+  const text='Cedar still pending.';
+  const file={id:'a',filename:'signed.txt',size:Buffer.byteLength(text),contentType:'text/plain'};
+  const lines=[from+' — '+subject,messages[0],'Attachment signed.txt — '+text];
+  mail.mockResolvedValue({threadId:'installation',messages:[{text:messages[0],id:'0',direction:'inbound',from,subject,attachments:[file]}]});
+  await expect(readFollowUp(p)).rejects.toThrow();
+  expect(attachment).not.toHaveBeenCalled();
+  vi.stubEnv('TA_AGENT_FOLLOW_UP',JSON.stringify([{...target,attachments:[{messageId:'0',attachmentId:'a',sha256:hash(text)}],
+   snapshots:[hash(JSON.stringify([[['0',2,['a']]],lines]))]}]));
+  for(const bad of [text+'x',text.slice(1),'X'+text.slice(1)]){
+   attachment.mockResolvedValueOnce(new Response(bad));
+   await expect(readFollowUp(p)).rejects.toThrow();
+  }
+  attachment.mockResolvedValueOnce(new Response(text));
+  expect((await readFollowUp(p)).lines).toEqual(lines);
   expect(fetch).not.toHaveBeenCalled();
  }finally{await db.end();vi.unstubAllGlobals();vi.unstubAllEnvs();}
 },60000);

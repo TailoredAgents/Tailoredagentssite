@@ -68,6 +68,8 @@ export async function checkpoint(job:Job,change:Change){
    if(change.evidence){
     if(!change.decision)throw Error('Missing responsibility decision');
     await publishDecision(db,job.turn_id,job.grant_id,job.brief.followUp,change.decision);
+   }else if(change.event==='mail_unavailable'){
+    await db.query("UPDATE assistant_responsibilities SET inconclusive=true,updated_at=now() WHERE turn_id=$1 AND state='checking'",[job.turn_id]);
    }else if(change.failure||locked.rows[0].status==='interrupted'){
     await db.query("UPDATE assistant_responsibilities SET state='blocked',inconclusive=true,updated_at=now() WHERE turn_id=$1 AND state='checking'",[job.turn_id]);
    }

@@ -8,6 +8,7 @@ vi.mock('./apns',async original=>({...await original<typeof import('./apns')>(),
 vi.mock('@/lib/twilio/provider',async original=>({...await original<typeof import('@/lib/twilio/provider')>(),createSms:gateway.sms}));
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {registerPushDevice,confirmPushDevice,pushDeviceStatus,revokePushInstallation,openPushNotification,removeOwnedPushDevice} from './push-devices';
+import {deliveryTimeAllowed,outsideQuietHours} from './notification-time';
 import {runEmployeeNotificationWorker} from './notification-worker';
 import {apnsAuthorization,apnsConfiguration} from './apns';
 import {pushRequestSchema} from './push-contract';
@@ -45,6 +46,30 @@ describe.skipIf(!url)('Private native push and SMS fallback',()=>{
   gateway.push.mockReset().mockResolvedValue({status:'accepted'});gateway.sms.mockReset().mockResolvedValue({sid:'SM'+'b'.repeat(32),accountSid:account,from:sender,to:phone,status:'queued'});vi.stubGlobal('fetch',vi.fn().mockRejectedValue(Error('No real network calls in tests')));
  });
  afterAll(async()=>{await db?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ it('respects local quiet hours at exact boundaries and both daylight saving transitions',async()=>{
+  for(const [start,end,instant,allowed] of [
+   ['22:00','07:00','2026-12-16T02:59:59Z',true],['22:00','07:00','2026-12-16T03:00Z',false],
+   ['22:00','07:00','2026-12-16T12:00Z',true],['09:00','10:00','2026-12-16T14:00Z',false],
+   ['09:00','10:00','2026-12-16T15:00Z',true],['00:00','00:00','2026-12-16T05:00Z',true],
+   ['01:00','02:00','2026-11-01T05:30Z',false],['01:00','02:00','2026-11-01T06:30Z',false],
+   ['01:00','03:00','2026-03-08T06:59Z',false],['01:00','03:00','2026-03-08T07:00Z',true],
+  ]){
+   const result=await db.query(`SELECT ${outsideQuietHours.replaceAll('statement_timestamp()','$1::timestamptz')} allowed
+    FROM (SELECT $2::time quiet_start,$3::time quiet_end,'America/New_York' timezone) p`,[instant,start,end]);
+   expect(result.rows[0].allowed).toBe(allowed);
+  }
+ });
+ it('releases a pending dispatch when quiet hours begin and retries when permitted',async()=>{
+  const {device}=await enabled(),id=await event(),attempt=randomUUID();
+  await db.query("INSERT INTO assistant_notification_deliveries(id,notification_id,device_id,channel,status,recipient) VALUES($1,$2,$3::uuid,'push','sending',$3::text)",[attempt,id,device.id]);
+  await db.query("UPDATE assistant_notification_preferences SET quiet_start='00:00',quiet_end='24:00'");
+  expect(await deliveryTimeAllowed(db,attempt)).toBe(false);
+  expect((await db.query('SELECT 1 FROM assistant_notification_deliveries WHERE id=$1',[attempt])).rowCount).toBe(0);
+  await db.query("UPDATE assistant_notification_preferences SET quiet_end=quiet_start");
+  await runEmployeeNotificationWorker();
+  expect(gateway.push).toHaveBeenCalledTimes(1);
+  expect(gateway.sms).not.toHaveBeenCalled();
+ });
  it('requires the verification push, installation secret and signed-in owner before enabling push',async()=>{
   const v=registration(),r=await registerPushDevice(employee,v),code=gateway.push.mock.calls[0][0].payload.ta_verify;
   expect(r.verified).toBe(false);const raw=(await db.query('SELECT * FROM assistant_push_devices')).rows[0];expect(raw.token_encrypted).not.toContain(v.token);expect(raw.binding_secret_hash).not.toContain(v.secret);

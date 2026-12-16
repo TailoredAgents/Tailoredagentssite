@@ -1,4 +1,5 @@
 import 'server-only';
+import {outsideQuietHours,deliveryTimeAllowed} from './notification-time';
 import {clientSuccessRemindersEnabled,clientSuccessNotificationAllowed} from '@/lib/client-success/notifications';
 import {randomUUID} from 'node:crypto';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -31,7 +32,7 @@ export async function runEmployeeNotificationWorker(limit=3){
     AND (n.category<>'review' OR n.created_at<now()-interval '30 seconds')
     AND ($2::boolean OR NOT p.push_enabled OR NOT EXISTS(SELECT 1 FROM assistant_push_devices d WHERE d.workspace_id=n.workspace_id AND d.user_id=n.user_id AND d.enabled AND d.revoked_at IS NULL AND d.verified_at IS NOT NULL AND n.created_at>d.verified_at AND d.permission IN ('authorized','provisional') AND d.environment=$3) OR EXISTS(SELECT 1 FROM assistant_notification_deliveries d WHERE d.notification_id=n.id AND d.channel='push' AND d.status='failed'))
     AND (n.category<>'completed' OR p.completions) AND p.phone<>$1
-    AND (p.quiet_start=p.quiet_end OR NOT(CASE WHEN p.quiet_start<p.quiet_end THEN (now() AT TIME ZONE p.timezone)::time>=p.quiet_start AND (now() AT TIME ZONE p.timezone)::time<p.quiet_end ELSE (now() AT TIME ZONE p.timezone)::time>=p.quiet_start OR (now() AT TIME ZONE p.timezone)::time<p.quiet_end END))
+    AND ${outsideQuietHours}
     AND NOT EXISTS(SELECT 1 FROM crm_channel_preferences c WHERE c.workspace_id=n.workspace_id AND c.channel='sms' AND c.normalized_address=p.phone AND c.status='blocked')
     AND NOT EXISTS(SELECT 1 FROM assistant_notification_deliveries d WHERE d.notification_id=n.id AND (d.channel='sms' OR d.status<>'failed'))
     AND NOT EXISTS(SELECT 1 FROM assistant_notification_deliveries d JOIN assistant_employee_notifications prior ON prior.id=d.notification_id WHERE prior.workspace_id=n.workspace_id AND prior.user_id=n.user_id AND d.created_at>now()-interval '5 minutes' AND d.status<>'suppressed' AND (d.channel='sms' OR d.status<>'failed'))
@@ -47,6 +48,7 @@ export async function runEmployeeNotificationWorker(limit=3){
   if(allowed&&job.source_type==='client_task')allowed=await clientSuccessNotificationAllowed(job.id);
   if(allowed&&job.grant_id){try{const p=await principal((await pool.query('SELECT * FROM assistant_grants WHERE id=$1',[job.grant_id])).rows[0]);allowed=p.context.user.id===job.user_id&&p.context.workspace.id===job.workspace_id&&await routineNotificationAllowed(p,job.id);}catch{allowed=false;}}
   if(!allowed){await pool.query("UPDATE assistant_notification_deliveries SET status='suppressed',updated_at=now() WHERE id=$1",[attempt]);continue;}
+  if(!await deliveryTimeAllowed(pool,attempt))continue;
   checked++;
   try{
    // One generic alert opens the durable feed, which groups additional outstanding work.

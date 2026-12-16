@@ -92,7 +92,7 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  const modelUsage=['owner','admin'].includes(c.role)?(await db.query(`SELECT model,count(*)::int requests,count(*) FILTER(WHERE status='completed')::int completed,COALESCE(sum(amount_micros) FILTER(WHERE status='completed'),0)::float8/1000000 estimated,COALESCE(sum(amount_micros) FILTER(WHERE status='reserved'),0)::float8/1000000 reserved FROM assistant_chat_requests WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date GROUP BY model ORDER BY model`,[c.workspace.id])).rows:[];
  // Turns are loaded newest first and reversed only for presentation.
  const last=turns[0];
- const responsibility=threadId?await responsibilityState(c,threadId):undefined;
+ const responsibility=threadId?await responsibilityState(c,threadId,connection):undefined;
  const redirect=!!(last?.analysis&&connection&&['queued','running'].includes(last.status)&&
   (!responsibility||responsibility.state==='checking')&&(await db.query(`SELECT 1 FROM assistant_chat_turns
   WHERE id=$1 AND grant_id=$2 AND engine_state->'brief'->'style' IS NULL`,[last.id,connection.grantId])).rowCount);

@@ -2,7 +2,7 @@ import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {verifyCommitments} from './commitments';
 import {styleChange} from './style';
-import {checkActive,verifyDecision,wakeResponsibility} from './responsibility';
+import {MailUnavailable,checkActive,verifyDecision,wakeResponsibility} from './responsibility';
 import {prepareWork} from './private-work';
 import {principal} from '../oauth';
 import {assertTurnActive} from '../chat-store';
@@ -28,6 +28,13 @@ async function source(job:Job):Promise<RecordView[]|null>{
  if(job.brief?.followUp)await checkActive(job.turn_id,job.brief.followUp);
  if(job.brief)return readCollection(p,job.brief);
  return [await readMeeting(p,job.meeting_id,job)];
+}
+
+function guardedSource(job:Job){
+ return source(job).catch(error=>{
+  if(error instanceof MailUnavailable)throw error;
+  return null;
+ });
 }
 
 function priorReads(job:Job){
@@ -59,7 +66,7 @@ async function supplyReads(job:Job,session:AgentSession,provider:ReturnType<type
  if(intents.length)await checkpoint(job,{stage:'submitting',event:'read_intent',active:true,
   turn,call:job.call_id??intents[0].id,calls:intents});
  // Recheck authority after journaling and immediately before releasing evidence.
- const fresh=await source(job).catch(()=>null);
+ const fresh=await guardedSource(job);
  if(!fresh||JSON.stringify(fresh)!==JSON.stringify(records))return;
  await provider.submitReads(session.id,turn,pending.map(r=>({call_id:r.receipt.id,output:r.output})));
  await checkpoint(job,{stage:'observing',event:'submitted',calls:pending.map(r=>r.receipt)});
@@ -73,11 +80,11 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
   return checkpoint(job,{stage:'deleted',event:'session_deleted'});
  }
  if(job.stage==='queued'){
-  if(!await source(job).catch(()=>null))
+  if(!await guardedSource(job))
    return checkpoint(job,{stage:'deleted',event:'not_dispatched',failure:expired?stopped:denied,cost:noCharge});
   await checkpoint(job,{stage:'creating',event:'create_intent',active:true});
   // A redirect or revocation may have landed while the intent was being persisted.
-  if(!await source(job).catch(()=>null))
+  if(!await guardedSource(job))
    return checkpoint(job,{stage:'deleted',event:'dispatch_withdrawn',failure:denied,cost:noCharge});
   // A crash after this checkpoint is ambiguous. Only look up the original request.
   const session=await provider.start(job.turn_id,job.user_message,job.brief);
@@ -98,7 +105,7 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  const session=await provider.observe(id);
  if(session.id!==id||session.metadata?.ta_request!==job.turn_id)throw new InvalidSession();
  const active=job.status==='running'&&!expired;
- const current=active?await source(job).catch(()=>null):null;
+ const current=active?await guardedSource(job):null;
  const valid=session.agent.model===(job.brief?analyst:DEFAULT_PROFILE).model&&session.environment.type==='none'&&
   session.spend_control.limit===limitCents&&!session.agent.multi_agent.enabled;
  const running=session.status==='in_progress'||session.status==='requires_action';
@@ -124,7 +131,7 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
    await checkpoint(job,{stage:'submitting',event:'read_intent',turn:call.turn_id,call:call.call_id,active:true});
   }
   // A lost acknowledgement is reconciled from required_actions on the next poll.
-  const fresh=await source(job).catch(()=>null);
+  const fresh=await guardedSource(job);
   if(!fresh)return;
   await provider.submit(id,call.turn_id,call.call_id,fresh[0].lines,fresh[0].partial);
   return checkpoint(job,{stage:'observing',event:'submitted'});
@@ -143,7 +150,7 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
   return checkpoint(job,{stage:'cleaning',event:'incomplete',failure,cost});
  const reads=priorReads(job);
  const output=await provider.result(id,job.provider_turn,job.call_id,job.brief?reads.map(r=>r.id):undefined);
- const fresh=await source(job).catch(()=>null);
+ const fresh=await guardedSource(job);
  if(!fresh)return checkpoint(job,{stage:'cleaning',event:'source_changed',failure:denied,cost});
  if(job.brief?.style){
   try{
@@ -215,7 +222,12 @@ export async function runMeetingStep(){
  }catch(e){
   delay=15;
   const abandoned=Date.now()-job.expires_at.getTime()>15*60_000;
-  if(abandoned||e instanceof InvalidSession){
+  if(e instanceof MailUnavailable&&job.brief?.followUp&&job.expires_at>new Date()){
+   // The only mailbox check in creating happens before provider.start.
+   // Once a session exists, retry the same read with the original call receipts.
+   if(job.events.at(-1)?.event!=='mail_unavailable')
+    await checkpoint(job,{stage:job.stage==='creating'?'queued':job.stage,event:'mail_unavailable',active:true});
+  }else if(abandoned||e instanceof InvalidSession){
    const review=abandoned||!job.session_id||job.status==='failed';
    await checkpoint(job,{stage:review?'review':job.stage,event:'reconcile',failure});
   }else if(job.expires_at<=new Date()&&job.status==='running'){

@@ -13,9 +13,15 @@ function inject(path,needle,text){
  assert.equal(source.split(needle).length,2);
  writeFileSync(path,source.replace(needle,text+needle));
 }
-inject('lib/inbox/mail-provider.ts','  const config = inboxConfiguration();',
+if(env.TA_RECOVERY_TRIAL==='true'){
+ assert.ok(env.TA_AGENT_FOLLOW_UP&&!env.TA_AGENT_PRIVATE_WORK);
+ inject('lib/inbox/mail-provider.ts','  const config = inboxConfiguration();',
+  "  if(process.env.RENDER==='true')return (await import('../../tests/assistant/hosted-recovery-mail')).hostedMail(context.user.id,body);\n");
+}else{
+ inject('lib/inbox/mail-provider.ts','  const config = inboxConfiguration();',
  "  if(process.env.RENDER==='true')return (await import('../../tests/assistant/hosted-mail')).hostedMail(context.user.id,body);\n");
-if(env.TA_AGENT_FOLLOW_UP){
+}
+if(env.TA_AGENT_FOLLOW_UP&&env.TA_RECOVERY_TRIAL!=='true'){
  assert.ok(!env.TA_AGENT_PRIVATE_WORK);
  const mail='tests/assistant/hosted-mail.ts';
  writeFileSync(mail,readFileSync(mail,'utf8').replace('hosted-private.json','hosted-follow.json'));
@@ -27,7 +33,7 @@ if(env.TA_AGENT_FOLLOW_UP){
    }
 `);
  }
-}else if(env.RENDER_SERVICE_NAME==='ta-agent-rehearsal-1215'){
+}else if(!env.TA_AGENT_FOLLOW_UP&&env.RENDER_SERVICE_NAME==='ta-agent-rehearsal-1215'){
  // Sequence advancement survives a rollback. Exit during the first publication only,
  // after the encrypted file insert and before the private Inbox write.
  inject('lib/assistant/managed/private-work.ts','   if(reply&&persist){',`

@@ -5,7 +5,8 @@ import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import type {DashboardContext} from '@/lib/dashboard/data';
 import {InboxAccessError,requireInboxMailbox} from '@/lib/inbox/data';
-import {getMailThread} from '@/lib/inbox/mail-provider';
+import {extractDocument} from '../document-processing';
+import {downloadMailAttachment,getMailThread,MailProviderError} from '@/lib/inbox/mail-provider';
 import {asAssistant,requireScopes} from '../access';
 import {AssistantError} from '../config';
 import {principal,type Principal} from '../oauth';
@@ -15,6 +16,8 @@ import type {RecordView} from './analysis';
 
 const config=z.array(z.object({
  workspace:z.uuid(),employee:z.string(),timezone:timezoneSchema,mailbox:z.string().min(1),thread:z.string().min(1),
+ attachments:z.array(z.object({messageId:z.string().min(1),attachmentId:z.string().min(1),
+  sha256:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(4).default([]),
  emailRef:z.uuid(),snapshots:z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1),
 }).strict()).max(20);
 const unavailable=()=>new AssistantError('follow_up_unavailable','Check background access and the authorized sources for this responsibility.',409);
@@ -46,32 +49,70 @@ function authorize(p:Principal){
 }
 export class MailUnavailable extends Error {}
 class Unchanged extends Error {}
+function mailFailure(error:unknown):never{
+ if(error instanceof InboxAccessError||error instanceof MailProviderError&&error.state!=='unavailable')throw unavailable();
+ throw new MailUnavailable();
+}
+
+async function inspectAttachment(c:DashboardContext,mailboxId:string,messageId:string,
+ file:{id:string;size:number;filename:string;contentType:string},sha256:string){
+ const extension=/^[^/\\\r\n]{1,120}\.(txt|md)$/i.exec(file.filename)?.[1].toLowerCase();
+ if(!extension||!/^text\/(plain|markdown)(;|$)/i.test(file.contentType)||file.size<1||file.size>96_000)throw unavailable();
+ const response=await downloadMailAttachment(c,{mailboxId,messageId,attachmentId:file.id}).catch(mailFailure);
+ if(!response.ok||!response.body)throw unavailable();
+ const reader=response.body.getReader();
+ const bytes=Buffer.alloc(file.size);
+ let offset=0;
+ try{
+  while(true){
+   const {value,done}=await reader.read().catch(mailFailure);
+   if(done)break;
+   if(offset+value.length>file.size)throw unavailable();
+   bytes.set(value,offset);
+   offset+=value.length;
+  }
+ }finally{await reader.cancel().catch(()=>{});}
+ if(offset!==file.size||createHash('sha256').update(bytes).digest('hex')!==sha256)throw unavailable();
+ const parsed=await extractDocument(bytes,extension);
+ if(parsed.warnings.length||!parsed.chunks.length)throw unavailable();
+ return parsed.chunks.map(chunk=>'Attachment '+file.filename+' — '+chunk.text);
+}
 export async function readFollowUp(p:Principal,previous?:FollowUp,display=false):Promise<RecordView>{
  return asAssistant(p,[...scopes],true,async fresh=>{
   const {target,binding}=authorize(fresh);
   if(previous&&previous.binding!==binding)throw unavailable();
-  const box=await requireInboxMailbox(fresh.context,target.mailbox).catch(e=>{
-   if(e instanceof InboxAccessError)throw e;
-   throw new MailUnavailable();
-  });
+  const box=await requireInboxMailbox(fresh.context,target.mailbox).catch(mailFailure);
   if(!box.email.endsWith('@example.test'))throw unavailable();
-  const mail=await getMailThread(fresh.context,target.mailbox,target.thread).catch(()=>{throw new MailUnavailable();});
+  const mail=await getMailThread(fresh.context,target.mailbox,target.thread).catch(mailFailure);
   if(mail.threadId!==target.thread||!mail.messages.length)throw unavailable();
-  const messages=mail.messages.map(m=>{
-   if(m.direction!=='inbound'||!m.from.endsWith('@example.test')||m.attachments.length)throw unavailable();
-   return [m.from+' — '+m.subject,...m.text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)];
-  });
+  const messages:string[][]=[];
+  const boundaries:unknown[]=[];
+  const remaining=new Set(target.attachments);
+  for(const m of mail.messages){
+   if(m.direction!=='inbound'||!m.from.endsWith('@example.test'))throw unavailable();
+   const content=[m.from+' — '+m.subject,...m.text.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)];
+   boundaries.push([m.id,content.length,m.attachments.map(a=>a.id)]);
+   for(const file of m.attachments){
+    const pin=target.attachments.find(a=>a.messageId===m.id&&a.attachmentId===file.id);
+    if(!pin||!remaining.delete(pin))throw unavailable();
+    content.push(...await inspectAttachment(fresh.context,target.mailbox,m.id,file,pin.sha256));
+   }
+   messages.push(content);
+  }
   const lines=messages.flat();
-  const hash=digest(lines);
+  // Bind file-bearing snapshots to their message and file boundaries. A pasted
+  // copy of an attachment in a cover note cannot replace the original file.
+  const snapshot=(text:string[],count:number)=>digest(target.attachments.length?[boundaries.slice(0,count),text]:text);
+  const hash=snapshot(lines,messages.length);
   if(lines.join('').length>24000||!target.snapshots.includes(hash))throw unavailable();
   if(previous&&previous.hash!==hash){
    // A new inbound message may extend the thread. Only show an earlier answer if its
    // exact evidence still exists at the same message boundaries and is still allowed.
    if(!display||!target.snapshots.includes(previous.hash))throw unavailable();
    const prefix:string[]=[];
-   for(const message of messages){
+   for(const [index,message] of messages.entries()){
     prefix.push(...message);
-    if(digest(prefix)===previous.hash)return {id:target.emailRef,title:'Incoming thread',kind:'email' as const,
+    if(snapshot(prefix,index+1)===previous.hash)return {id:target.emailRef,title:'Incoming thread',kind:'email' as const,
      lines:prefix,hash:previous.hash,revision:1,partial:false};
    }
    throw unavailable();
@@ -94,8 +135,8 @@ export async function prepareFollowUp(db:PoolClient,p:Principal,thread:string,pr
  const due=row?.deadline&&row.deadline<=now;
  if(wake&&!due&&row.source_hash===hash)throw new Unchanged();
  const previous=row?(await db.query(`SELECT r.evidence->'commitments' items FROM assistant_meeting_runs r
-  JOIN assistant_chat_turns t ON t.id=r.turn_id WHERE t.thread_id=$1 AND t.grant_id=$2 AND t.status='completed'
-  ORDER BY t.created_at DESC,t.id DESC LIMIT 1`,[thread,p.grantId])).rows[0]:null;
+  JOIN assistant_chat_turns t ON t.id=r.turn_id WHERE t.thread_id=$1 AND (t.grant_id=$2 OR t.id=$3) AND t.status='completed'
+  ORDER BY t.created_at DESC,t.id DESC LIMIT 1`,[thread,p.grantId,row.turn_id])).rows[0]:null;
  const commitments=z.array(commitment).max(20).parse(previous?.items??[]);
  return {binding,hash,commitments,timezone:target.timezone,asOf:now.toISOString(),deadline:row?.deadline?.toISOString()??null,
   trigger:!wake?'employee':due?'deadline':'change',revision:(row?.revision??0)+1};
@@ -127,15 +168,54 @@ export function verifyDecision(value:unknown,f:FollowUp){
 export async function publishDecision(db:PoolClient,turn:string,grant:string,f:FollowUp,d:Decision){
  const p=await principal((await db.query('SELECT * FROM assistant_grants WHERE id=$1 FOR SHARE',[grant])).rows[0],db);
  if(authorize(p).binding!==f.binding||d.deadline&&Date.parse(d.deadline)>=p.expiresAt.getTime())throw unavailable();
- const result=await db.query(`UPDATE assistant_responsibilities SET state=$3,deadline=CASE WHEN $3='paused' THEN deadline ELSE $4 END,
+ const result=await db.query(`UPDATE assistant_responsibilities SET state=$3,inconclusive=false,deadline=CASE WHEN $3='paused' THEN deadline ELSE $4 END,
   scan_at=CASE WHEN $3='waiting' THEN least(now()+interval '5 minutes',$4::timestamptz) END,updated_at=now()
   WHERE turn_id=$1 AND revision=$2 AND state='checking' AND grant_id=$5`,[turn,f.revision,d.state,d.deadline,grant]);
  if(!result.rowCount)throw unavailable();
 }
-export async function responsibilityState(c:DashboardContext,thread:string){
- return (await getDatabasePool().query(`SELECT r.revision,r.state,r.timezone,r.deadline,r.inconclusive FROM assistant_responsibilities r
-  JOIN assistant_chat_threads t ON t.id=r.thread_id WHERE t.workspace_id=$1 AND t.user_id=$2 AND t.id=$3`,
-  [c.workspace.id,c.user.id,thread])).rows[0];
+// Only an unfinished, previously verified instruction may transfer to a new connection.
+const renewable=`r.state IN ('waiting','blocked') AND r.deadline IS NOT NULL
+ AND (g.revoked_at IS NOT NULL OR g.expires_at<=now()) AND last_turn.status='completed'
+ AND last_turn.thread_id=r.thread_id AND last_turn.id=(SELECT id FROM assistant_chat_turns
+ WHERE thread_id=r.thread_id ORDER BY created_at DESC,id DESC LIMIT 1)`;
+const owned=`FROM assistant_responsibilities r JOIN assistant_chat_threads t ON t.id=r.thread_id
+ JOIN assistant_grants g ON g.id=r.grant_id JOIN assistant_chat_turns last_turn ON last_turn.id=r.turn_id
+ WHERE t.workspace_id=$1 AND t.user_id=$2 AND t.id=$3`;
+export async function responsibilityState(c:DashboardContext,thread:string,p?:Principal|null){
+ const row=(await getDatabasePool().query(`SELECT r.revision,r.state,r.timezone,r.deadline,r.inconclusive,
+  (${renewable}) AS "canReauthorize" ${owned}`,[c.workspace.id,c.user.id,thread])).rows[0];
+ if(row?.canReauthorize){
+  try{if(!p||row.deadline>=p.expiresAt)throw unavailable();authorize(p);}
+  catch{row.canReauthorize=false;}
+ }
+ return row;
+}
+
+export async function reauthorizeResponsibility(p:Principal,thread:string,revision:number){
+ return asAssistant(p,[...scopes],true,async fresh=>{
+  const {binding}=authorize(fresh);
+  const args=[fresh.context.workspace.id,fresh.context.user.id,thread,revision];
+  const row=(await getDatabasePool().query(`SELECT last_turn.engine_state,r.grant_id ${owned}
+   AND r.revision=$4 AND ${renewable}`,args)).rows[0];
+  const brief=row?.engine_state?.brief;
+  if(brief?.followUp?.binding!==binding)throw unavailable();
+  const {readCollection}=await import('./meeting');
+  await readCollection(fresh,brief,true);
+  const db=await getDatabasePool().connect();
+  try{
+   await db.query('BEGIN');
+   const current=await principal((await db.query('SELECT * FROM assistant_grants WHERE id=$1 FOR SHARE',[fresh.grantId])).rows[0],db);
+   if(authorize(current).binding!==binding)throw unavailable();
+   const result=await db.query(`UPDATE assistant_responsibilities SET grant_id=$5,revision=revision+1,
+    scan_at=now(),state='waiting',inconclusive=false,updated_at=now()
+    WHERE thread_id=$3 AND revision=$4 AND grant_id=$6 AND deadline<$7
+    AND state IN ('waiting','blocked') AND EXISTS(SELECT 1 ${owned} AND ${renewable})`,
+    [...args,current.grantId,row.grant_id,current.expiresAt]);
+   if(!result.rowCount)throw unavailable();
+   await db.query('COMMIT');
+  }catch(e){await db.query('ROLLBACK');throw e;}
+  finally{db.release();}
+ },true);
 }
 
 // Stopping requires only the account owner, even if the original delegation has expired.

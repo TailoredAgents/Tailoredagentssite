@@ -126,6 +126,7 @@ export function AssistantChat({firstName='there',section='chat',onNavigate,workC
        <span>Follow-up · {responsibility.state}{responsibility.inconclusive?' · Unable to confirm the latest information.':''}
         {responsibility.state==='waiting'&&responsibility.deadline?' · Due '+new Date(responsibility.deadline).toLocaleString(undefined,{timeZone:responsibility.timezone,timeZoneName:'short'}):''}
         {responsibility.state==='paused'?' · Tell me when to resume.':''}</span>
+       {responsibility.canReauthorize&&<button type="button" disabled={busy} onClick={()=>void control({operation:'responsibility',threadId:thread,revision:responsibility.revision,action:'reauthorize'})}>Resume with current access</button>}
        {['checking','waiting'].includes(responsibility.state)&&<button type="button" disabled={busy} onClick={()=>void control({operation:'responsibility',threadId:thread,revision:responsibility.revision,action:'paused'})}>Pause</button>}
        {!['cancelled','completed'].includes(responsibility.state)&&<button type="button" disabled={busy} onClick={()=>void control({operation:'responsibility',threadId:thread,revision:responsibility.revision,action:'cancelled'})}>Cancel follow-up</button>}
       </div>}

@@ -1,4 +1,5 @@
 import 'server-only';
+import {outsideQuietHours,deliveryTimeAllowed} from './notification-time';
 import {clientSuccessRemindersEnabled,clientSuccessNotificationAllowed} from '@/lib/client-success/notifications';
 import {randomUUID} from 'node:crypto';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -21,7 +22,7 @@ export async function runPushNotificationWorker(limit=3){
     WHERE n.created_at>d.verified_at AND n.expires_at>now() AND n.read_at IS NULL AND n.resolved_at IS NULL AND n.external_allowed AND (n.category<>'completed' OR p.completions)
     AND (n.source_type<>'client_task' OR ($2::boolean AND p.client_success_enabled))
     AND (n.category<>'review' OR (n.created_at<now()-interval '30 seconds' AND EXISTS(SELECT 1 FROM assistant_actions a WHERE a.id=n.source_id AND a.status='awaiting_approval' AND a.expires_at>now())))
-    AND (p.quiet_start=p.quiet_end OR NOT(CASE WHEN p.quiet_start<p.quiet_end THEN (now() AT TIME ZONE p.timezone)::time>=p.quiet_start AND (now() AT TIME ZONE p.timezone)::time<p.quiet_end ELSE (now() AT TIME ZONE p.timezone)::time>=p.quiet_start OR (now() AT TIME ZONE p.timezone)::time<p.quiet_end END))
+    AND ${outsideQuietHours}
     AND NOT EXISTS(SELECT 1 FROM assistant_notification_deliveries prior WHERE prior.notification_id=n.id)
     AND NOT EXISTS(SELECT 1 FROM assistant_notification_deliveries a JOIN assistant_employee_notifications b ON b.id=a.notification_id WHERE b.workspace_id=n.workspace_id AND b.user_id=n.user_id AND a.created_at>now()-interval '5 minutes' AND a.status NOT IN ('suppressed','failed'))
     AND (SELECT count(*) FROM assistant_notification_deliveries a JOIN assistant_employee_notifications b ON b.id=a.notification_id WHERE b.workspace_id=n.workspace_id AND b.user_id=n.user_id AND a.channel='push' AND a.created_at>now()-interval '24 hours' AND a.status<>'suppressed')<10
@@ -34,6 +35,7 @@ export async function runPushNotificationWorker(limit=3){
   if(allowed&&job.source_type==='client_task')allowed=await clientSuccessNotificationAllowed(job.id);
   if(allowed&&job.grant_id){try{const p=await principal((await pool.query('SELECT * FROM assistant_grants WHERE id=$1',[job.grant_id])).rows[0]);allowed=p.context.user.id===job.user_id&&p.context.workspace.id===job.workspace_id&&await routineNotificationAllowed(p,job.id);}catch{allowed=false;}}
   if(!allowed){await pool.query("UPDATE assistant_notification_deliveries SET status='suppressed',updated_at=now() WHERE id=$1",[attempt]);continue;}
+  if(!await deliveryTimeAllowed(pool,attempt))continue;
   checked++;let result:PushResult;
   let token:string|undefined;try{token=decryptCredential(job.token_encrypted,pushKey());}catch{result={status:'failed',reason:'device_unavailable',invalidDevice:true};}
   if(token){try{result=await sendPush({token,environment:job.environment,id:attempt,expiresAt:job.expires_at,collapseId:'assistant-work',payload:{aps:{alert:{title:'Tailored Agents',body:'Your assistant has an update. Open your private work list.'},sound:'default'},ta_notification:job.id,ta_device:job.device_id}});}catch{result={status:'unknown',reason:'push_outcome_unknown'};}}
