@@ -77,7 +77,7 @@ The [fictional Render trial](EMPLOYEE_AGENT_HOSTED.md) covers part of A3 and A4.
 
 ## December 15 private work evidence
 
-The [A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed the live-model fictional content and correction checks using real local storage and simulated Mail. The first DOCX had a repeated heading. Replaying its content through the repaired renderer passed. An independent review rejected a missing draft. Database tests rejected a stale approval and rolled back competing work. Hosted publication, browser and device continuity, downstream withdrawal and employee acceptance remain open.
+The [local A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed fictional content and correction checks with live reasoning and simulated Mail. An independent review rejected a missing draft. Database tests rejected a stale approval. The [hosted follow-up](EMPLOYEE_AGENT_HOSTED_PRIVATE.md) passed interruption during publication, a second browser session, a conflicting employee edit and withdrawal from chat, Inbox and file routes. Single-line and wrapped repeated heading fixes passed locally. Advance to A8–A11. Physical device coverage, real Mail, retention approval and everyday employee acceptance remain open.
 
 ## Record each run
 

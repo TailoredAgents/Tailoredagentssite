@@ -7,6 +7,7 @@ const mail=vi.hoisted(()=>({send:vi.fn(),reply:vi.fn(),status:vi.fn(),capabiliti
 vi.mock('@/lib/inbox/data',async original=>({...await original<typeof import('@/lib/inbox/data')>(),requireInboxMailbox:mail.mailbox}));
 vi.mock('@/lib/inbox/mail-provider',async original=>({...await original<typeof import('@/lib/inbox/mail-provider')>(),sendMail:mail.send,getMailReplyContext:mail.reply,getMailSendStatus:mail.status,getMailComposeCapabilities:mail.capabilities,getMailThread:async()=>({messages:[{id:'message',replyTargets:['customer@example.test']}]})}));
 import {prepareDraftSave,saveDraft} from '@/lib/inbox/service';
+import {privateDraft} from '@/lib/inbox/private-draft';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {connectNative,nativePrincipal,beginChatTurn} from './chat-store';
 import {prepareAction,executeAction,reviewAction} from './actions';
@@ -33,6 +34,14 @@ describe.skipIf(!url)('Chat communication review and delivery',()=>{
  afterAll(async()=>{await db?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
  it('requires human review even in direct mode and sends only once under concurrent approval',async()=>{
   const action=await executeAction(p,'send_email',input(),'communication-1');expect(action.status).toBe('awaiting_approval');expect(mail.send).not.toHaveBeenCalled();const v=await inlineReview(owner,action.id);await expect(inlineReview(other,action.id)).rejects.toThrow('unavailable');await expect(reviewAction(owner,action.id,'approve','f'.repeat(64))).rejects.toThrow('changed');await Promise.all([reviewAction(owner,action.id,'approve',v.inputHash),reviewAction(owner,action.id,'approve',v.inputHash)]);expect(mail.send).toHaveBeenCalledTimes(1);expect((await inlineReview(owner,action.id)).status).toBe('succeeded');
+ });
+ it('hides a private draft if the originating managed turn is missing',async()=>{
+  const threadId='withdrawn-draft';
+  const draft=await saveDraft(owner,{mailboxId:'sales',threadId,to:'customer@example.test',subject:'Discovery',text:'Private reply'});
+  expect((await privateDraft(owner,'sales',threadId))?.text).toBe('Private reply');
+  expect(await privateDraft(other,'sales',threadId)).toBeNull();
+  await db.query('UPDATE inbox_drafts SET managed_turn_id=$1 WHERE id=$2',[randomUUID(),draft.id]);
+  expect(await privateDraft(owner,'sales',threadId)).toBeNull();
  });
  it('rolls back a private file if an employee edits the draft before publication',async()=>{
   const threadId='private-race';

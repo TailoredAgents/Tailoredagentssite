@@ -113,8 +113,14 @@ export async function businessRecords(p:Principal,work:WorkScope,display=false){
 
 export async function renderPrivateDocument(document:NonNullable<z.infer<typeof proposal>['document']>){
  // The exporter supplies a title paragraph. Some models repeat it at the top of the body.
- const [first,...rest]=document.body.split(/\r?\n/);
- const body=first.trim()===document.title?rest.join('\n').trim():document.body;
+ const lines=document.body.split(/\r?\n/);
+ const title=document.title.trim().replace(/\s+/g,' ');
+ let heading='',body=document.body;
+ for(const [index,line] of lines.entries()){
+  heading=(heading+' '+line).trim().replace(/\s+/g,' ');
+  if(!title.startsWith(heading))break;
+  if(heading===title){body=lines.slice(index+1).join('\n').trim();break;}
+ }
  check(body);
  const rendered=await documentWorker({operation:'export',input:{...document,body,columns:[],rows:[],sources:[]}}) as
   {bytes:Uint8Array;extracted:unknown};

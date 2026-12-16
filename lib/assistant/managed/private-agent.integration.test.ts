@@ -52,8 +52,8 @@ it('rejects a partial receipt when a plan omits the requested reply',()=>{
  const partial={file:{id:'only-file'},answer:'Everything is ready',plan:['Prepare file']};
  expect(()=>checkPair(partial)).toThrow('Missing a required output');
 });
-it('renders a supplied heading once when the model repeats the title',async()=>{
- const rendered=await renderPrivateDocument({title:'Practice list',body:'Practice list\n\nCheck the lock.',format:'docx'});
+it.each(['Practice list','Practice\nlist'])('renders a supplied heading once when the model repeats %s',async heading=>{
+ const rendered=await renderPrivateDocument({title:'Practice list',body:heading+'\n\nCheck the lock.',format:'docx'});
  expect(rendered.extracted.chunks.map(c=>c.text)).toEqual(['Practice list','Check the lock.']);
 },30000);
 const name=process.env.TA_PRIVATE_EXERCISE;
