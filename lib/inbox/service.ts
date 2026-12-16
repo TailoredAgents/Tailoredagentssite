@@ -21,10 +21,11 @@ export class InboxInputError extends Error {}
 async function transaction<T>(
   context: DashboardContext,
   work: (db: PoolClient) => Promise<T>,
+  existing?: PoolClient,
 ) {
-  const db = await getDatabasePool().connect();
+  const db = existing ?? await getDatabasePool().connect();
   try {
-    await db.query("BEGIN");
+    if (!existing) await db.query("BEGIN");
     await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
       `agency-inbox:${context.workspace.id}`,
     ]);
@@ -37,13 +38,13 @@ async function transaction<T>(
         "Your workspace access no longer allows changes.",
       );
     const result = await work(db);
-    await db.query("COMMIT");
+    if (!existing) await db.query("COMMIT");
     return result;
   } catch (error) {
-    await db.query("ROLLBACK");
+    if (!existing) await db.query("ROLLBACK");
     throw error;
   } finally {
-    db.release();
+    if (!existing) db.release();
   }
 }
 async function ensureConversation(
@@ -165,12 +166,18 @@ export async function addInboxNote(context: DashboardContext, raw: unknown) {
   });
 }
 export async function saveDraft(context: DashboardContext, raw: unknown) {
+  const persist = await prepareDraftSave(context, raw);
+  return persist();
+}
+
+// Check Mail before opening the caller's transaction. The revision and membership are checked under lock.
+export async function prepareDraftSave(context: DashboardContext, raw: unknown) {
   const input = draftSchema.parse(raw);
   await authorizeInbox(context, true);
   await requireInboxMailbox(context, input.mailboxId);
   if (input.threadId)
     await getMailThread(context, input.mailboxId, input.threadId);
-  return transaction(context, async (db) => {
+  return (existing?: PoolClient) => transaction(context, async (db) => {
     if(input.expectedDraft!==undefined){
       const current=(await db.query<{id:string;updated_at:Date}>("SELECT id,updated_at FROM inbox_drafts WHERE workspace_id=$1 AND mailbox_id=$2 AND thread_key=$3 AND author_user_id=$4 AND updated_at>now()-interval '90 days' FOR UPDATE",[context.workspace.id,input.mailboxId,input.threadId||input.composeKey||'',context.user.id])).rows[0];
       if(!draftRevisionMatches(current,input.expectedDraft))throw new InboxInputError('Your private draft changed. Read it again before saving.');
@@ -190,7 +197,7 @@ export async function saveDraft(context: DashboardContext, raw: unknown) {
       ],
     );
     return {id:saved.rows[0].id,updatedAt:saved.rows[0].updated_at.toISOString(),sent:false};
-  });
+  }, existing);
 }
 export async function markInboxRead(context: DashboardContext, raw: unknown) {
   const input = threadSchema.parse(raw);

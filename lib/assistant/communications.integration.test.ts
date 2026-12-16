@@ -6,6 +6,7 @@ vi.mock('server-only',()=>({}));
 const mail=vi.hoisted(()=>({send:vi.fn(),reply:vi.fn(),status:vi.fn(),capabilities:vi.fn(),mailbox:vi.fn()}));
 vi.mock('@/lib/inbox/data',async original=>({...await original<typeof import('@/lib/inbox/data')>(),requireInboxMailbox:mail.mailbox}));
 vi.mock('@/lib/inbox/mail-provider',async original=>({...await original<typeof import('@/lib/inbox/mail-provider')>(),sendMail:mail.send,getMailReplyContext:mail.reply,getMailSendStatus:mail.status,getMailComposeCapabilities:mail.capabilities,getMailThread:async()=>({messages:[{id:'message',replyTargets:['customer@example.test']}]})}));
+import {prepareDraftSave,saveDraft} from '@/lib/inbox/service';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {connectNative,nativePrincipal,beginChatTurn} from './chat-store';
 import {prepareAction,executeAction,reviewAction} from './actions';
@@ -32,6 +33,41 @@ describe.skipIf(!url)('Chat communication review and delivery',()=>{
  afterAll(async()=>{await db?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
  it('requires human review even in direct mode and sends only once under concurrent approval',async()=>{
   const action=await executeAction(p,'send_email',input(),'communication-1');expect(action.status).toBe('awaiting_approval');expect(mail.send).not.toHaveBeenCalled();const v=await inlineReview(owner,action.id);await expect(inlineReview(other,action.id)).rejects.toThrow('unavailable');await expect(reviewAction(owner,action.id,'approve','f'.repeat(64))).rejects.toThrow('changed');await Promise.all([reviewAction(owner,action.id,'approve',v.inputHash),reviewAction(owner,action.id,'approve',v.inputHash)]);expect(mail.send).toHaveBeenCalledTimes(1);expect((await inlineReview(owner,action.id)).status).toBe('succeeded');
+ });
+ it('rolls back a private file if an employee edits the draft before publication',async()=>{
+  const threadId='private-race';
+  const target={mailboxId:'sales',threadId,to:'customer@example.test',subject:'Discovery'};
+  const first=await saveDraft(owner,{...target,text:'First version'});
+  const persist=await prepareDraftSave(owner,{...target,text:'Stale model output',expectedDraft:{id:first.id,updatedAt:first.updatedAt}});
+  await db.query("UPDATE inbox_drafts SET body='New employee edit',updated_at=updated_at+interval '1 second' WHERE id=$1",[first.id]);
+  const tx=await db.connect(),key=randomUUID();
+  try{
+   await tx.query('BEGIN');
+   await storeDocument(owner,{idempotency:key,name:'private.txt',bytes:Buffer.from('Draft')},tx);
+   expect((await tx.query('SELECT 1 FROM assistant_documents WHERE request_key=$1',[key])).rowCount).toBe(1);
+   await expect(persist(tx)).rejects.toThrow('draft changed');
+  }finally{await tx.query('ROLLBACK');tx.release();}
+  expect((await db.query('SELECT 1 FROM assistant_documents WHERE request_key=$1',[key])).rowCount).toBe(0);
+  expect((await db.query('DELETE FROM inbox_drafts WHERE id=$1 RETURNING body',[first.id])).rows[0].body).toBe('New employee edit');
+  expect(mail.send).not.toHaveBeenCalled();
+ });
+ it('still allows a current reply after exact human review',async()=>{
+  const proposal=await prepareAction(p,'send_email',{...input(),subject:'Re: Discovery',threadId:'thread',replyToMessageId:'message',replyMode:'reply',threadRevision:'a'.repeat(64)},'current-approval');
+  expect((await reviewAction(owner,proposal.id,'approve')).status).toBe('succeeded');
+  expect(mail.send).toHaveBeenCalledTimes(1);
+ });
+ it('invalidates an email approval when only the local private draft changes',async()=>{
+  const reply={...input(),subject:'Re: Discovery',threadId:'thread',replyToMessageId:'message',replyMode:'reply',threadRevision:'a'.repeat(64)};
+  const id=randomUUID();
+  await db.query(`INSERT INTO inbox_drafts(id,workspace_id,mailbox_id,thread_key,author_user_id,recipient,subject,body)
+   VALUES($1,$2,'sales','thread',$3,$4,$5,$6)`,[id,ws,owner.user.id,reply.to,reply.subject,reply.text]);
+  const action=await prepareAction(p,'send_email',reply,'local-draft-change');
+  expect((await inlineReview(owner,action.id)).stale).toBe(false);
+  await db.query("UPDATE inbox_drafts SET body='Revised scope',updated_at=updated_at+interval '1 second' WHERE id=$1",[id]);
+  expect((await inlineReview(owner,action.id)).stale).toBe(true);
+  expect((await reviewAction(owner,action.id,'approve')).status).toBe('failed');
+  expect(mail.send).not.toHaveBeenCalled();
+  await db.query('DELETE FROM inbox_drafts WHERE id=$1',[id]);
  });
  it('replaces an edited email so the old review cannot authorize new content',async()=>{
   const action=await prepareAction(p,'send_email',input(),'communication-edit'),v=await inlineReview(owner,action.id);const thread=randomUUID(),turn=randomUUID();await beginChatTurn(p,thread,turn,'Prepare a follow-up');await db.query("UPDATE assistant_chat_turns SET status='waiting',waiting_action_id=$2::uuid,activity=jsonb_build_array(jsonb_build_object('label','Email','status','awaiting_approval','reviewUrl','/dashboard/assistant?action='||$2::text)) WHERE id=$1",[turn,action.id]);

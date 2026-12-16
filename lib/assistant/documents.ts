@@ -54,15 +54,15 @@ export async function validateDocumentAttachments(c:DashboardContext,ids:string[
  if(ids.length>5||new Set(ids).size!==ids.length)throw new AssistantError('document_limit','Choose up to five different files.');
  for(const id of ids){const row=await documentRecord(c,id,db);if(row.status!=='ready')throw new AssistantError('document_processing','Wait for every selected file to finish processing.',409);}
 }
-export async function storeDocument(c:DashboardContext,input:{idempotency:string;name:string;bytes:Uint8Array;generated?:boolean;sources?:{id:string;chunk:string}[];turnId?:string;extracted?:ExtractedDocument}){
+export async function storeDocument(c:DashboardContext,input:{idempotency:string;name:string;bytes:Uint8Array;generated?:boolean;sources?:{id:string;chunk:string}[];turnId?:string;extracted?:ExtractedDocument},transaction?:PoolClient){
  if(c.role==='viewer')throw new AssistantError('read_only','Your account can read shared documents but cannot upload or create them.',403);
  if(!input.bytes.length||input.bytes.length>DOCUMENT_MAX_BYTES)throw new AssistantError('document_size','Choose a file up to 10 MB.',413);
  // eslint-disable-next-line no-control-regex -- Remove filename control characters and path separators.
  const name=input.name.replace(/[/\\\u0000-\u001f\u007f]/g,'_').trim().slice(0,180),extension=name.split('.').at(-1)?.toLowerCase();if(!extension||!documentExtensions.includes(extension as typeof documentExtensions[number]))throw new AssistantError('document_type','Supported: PDF, DOCX, TXT, Markdown, CSV, XLSX, PNG and JPEG.');
- const hash=createHash('sha256').update(input.bytes).digest('hex'),db=await getDatabasePool().connect();let id=randomUUID();
- try{await db.query('BEGIN');await active(c,db);await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[c.workspace.id+':assistant-documents']);
+ const hash=createHash('sha256').update(input.bytes).digest('hex'),db=transaction??await getDatabasePool().connect();let id=randomUUID();
+ try{if(!transaction)await db.query('BEGIN');await active(c,db);await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[c.workspace.id+':assistant-documents']);
   const prior=(await db.query('SELECT * FROM assistant_documents WHERE workspace_id=$1 AND user_id=$2 AND request_key=$3',[...owner(c),input.idempotency])).rows[0];
-  if(prior){if(prior.content_hash!==hash||prior.name!==name||prior.deleted_at)throw new AssistantError('document_conflict','This upload identifier has already been used. Refresh and choose the file again.',409);await db.query('COMMIT');return summary(prior,c);}
+  if(prior){if(prior.content_hash!==hash||prior.name!==name||prior.deleted_at)throw new AssistantError('document_conflict','This upload identifier has already been used. Refresh and choose the file again.',409);if(!transaction)await db.query('COMMIT');return summary(prior,c);}
   const usage=(await db.query('SELECT count(*)::int total_files,count(*) FILTER(WHERE user_id=$2)::int personal_files,COALESCE(sum(byte_count),0) total,COALESCE(sum(byte_count) FILTER(WHERE user_id=$2),0) personal FROM assistant_documents WHERE workspace_id=$1 AND deleted_at IS NULL',owner(c))).rows[0];
   if(usage.total_files>=1000||usage.personal_files>=200)throw new AssistantError('document_quota','Document storage allows 200 files per employee and 1,000 company-wide. Delete unused files first.',409);
   if(Number(usage.total)+input.bytes.length>250_000_000||Number(usage.personal)+input.bytes.length>50_000_000)throw new AssistantError('document_quota','Document storage is full (50 MB per employee, 250 MB company-wide). Delete unused files before uploading.',409);
@@ -72,8 +72,8 @@ export async function storeDocument(c:DashboardContext,input:{idempotency:string
   const uniqueRoutineSources=[...new Map(routineSources.map(s=>[s.kind+':'+s.id,s])).values()];if(!await routineDocumentVisible(c,uniqueRoutineSources))throw missing();
   const row=(await db.query(`INSERT INTO assistant_documents(id,workspace_id,user_id,request_key,name,extension,content_hash,byte_count,bytes_encrypted,generated,source_ids,source_refs,knowledge_ids,routine_sources) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14::jsonb) RETURNING *`,[id,...owner(c),input.idempotency,name,extension,hash,input.bytes.length,encrypt(input.bytes),!!input.generated,sources,JSON.stringify(input.sources??[]),knowledgeIds,JSON.stringify(uniqueRoutineSources)])).rows[0];id=row.id;
   if(input.generated&&input.extracted){const extracted=extractedDocumentSchema.parse(input.extracted);await db.query("UPDATE assistant_documents SET status='ready',kind=$2,mime=$3,warnings=$4::jsonb WHERE id=$1",[id,extracted.kind,extracted.mime,JSON.stringify(extracted.warnings)]);await db.query(`INSERT INTO assistant_document_chunks(document_id,key,location,content) SELECT $1,x.key,x.location,x.text FROM jsonb_to_recordset($2::jsonb) x(key text,location text,text text)`,[id,JSON.stringify(extracted.chunks)]);Object.assign(row,{status:'ready',kind:extracted.kind,mime:extracted.mime,warnings:extracted.warnings});}
-  if(input.turnId)await db.query('INSERT INTO assistant_document_uses(document_id,turn_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[id,input.turnId]);await db.query('COMMIT');return summary(row,c);
- }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
+  if(input.turnId)await db.query('INSERT INTO assistant_document_uses(document_id,turn_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[id,input.turnId]);if(!transaction)await db.query('COMMIT');return summary(row,c);
+ }catch(e){if(!transaction)await db.query('ROLLBACK');throw e;}finally{if(!transaction)db.release();}
 }
 async function saveExtraction(id:string,token:string,value:ExtractedDocument){
  const db=await getDatabasePool().connect();try{await db.query('BEGIN');

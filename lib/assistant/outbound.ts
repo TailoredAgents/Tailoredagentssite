@@ -1,4 +1,6 @@
 import 'server-only';
+import {getDatabasePool} from '@/lib/dashboard/db';
+import {assistantExecution} from './execution-context';
 import {emailSchema,emailEnvelopeIdentity,type AssistantEmail,type EmailEnvelope} from './email-contract';
 import {documentDownload} from './documents';
 import {getMailReplyContext,getMailComposeCapabilities} from '@/lib/inbox/mail-provider';
@@ -34,16 +36,34 @@ async function emailDetails(p:Principal,input:AssistantEmail,withBytes=false){
  }
  return {sender,envelope};
 }
+// A private reply can change without changing the upstream Mail thread revision.
+async function draftVersion(p:Principal,input:AssistantEmail){
+ if(!input.threadId)return;
+ const draft=(await getDatabasePool().query(`SELECT id::text||'/'||extract(epoch FROM updated_at)::text AS revision
+  FROM inbox_drafts WHERE workspace_id=$1 AND author_user_id=$2 AND mailbox_id=$3 AND thread_key=$4
+   AND updated_at>now()-interval '90 days'`,[p.context.workspace.id,p.context.user.id,input.mailboxId,input.threadId])).rows[0];
+ return draft?.revision as string|undefined;
+}
+async function verifyReviewedDraft(p:Principal,input:AssistantEmail){
+ if(!input.threadId)return;
+ const action=assistantExecution.getStore()?.reviewedEmailActionId;
+ const row=(await getDatabasePool().query(`SELECT review_context->'email'->>'draftVersion' revision FROM assistant_actions
+  WHERE id=$1 AND workspace_id=$2 AND user_id=$3 AND grant_id=$4 AND tool='send_email' AND status='running'`,
+  [action,p.context.workspace.id,p.context.user.id,p.grantId])).rows[0];
+ if(!row||(row.revision??undefined)!==await draftVersion(p,input))
+  throw new AssistantError('email_changed','Your draft changed. Prepare a new review.',409);
+}
 export async function emailReview(p:Principal,raw:unknown){
  const input=emailSchema.parse(raw),details=await emailDetails(p,input);
  // Keep the simple new-email transport compatible with the existing Mail release.
  if(!extended(input))return {sender:details.sender,recipient:input.to,subject:input.subject,text:input.text,notice:'Sends this exact new email after your review. Provider acceptance is not proof of delivery.'};
- return {sender:details.sender,envelope:emailEnvelopeIdentity(details.envelope),subject:input.subject,text:input.text,threadId:input.threadId,replyToMessageId:input.replyToMessageId,notice:'Review the exact recipients, message and files. Acceptance is not proof of delivery. Attachments leave the private workspace when sent.'};
+ const revision=await draftVersion(p,input);
+ return {...(revision?{draftVersion:revision}:{}),sender:details.sender,envelope:emailEnvelopeIdentity(details.envelope),subject:input.subject,text:input.text,threadId:input.threadId,replyToMessageId:input.replyToMessageId,notice:'Review the exact recipients, message and files. Acceptance is not proof of delivery. Attachments leave the private workspace when sent.'};
 }
 export async function executeEmail(p:Principal,raw:unknown){
  try{
   const input=emailSchema.parse(raw),details=extended(input)?await emailDetails(p,input,true):null;
-  const result=await sendInboxMessage(p.context,{...input,threadId:input.threadId??undefined,replyToMessageId:input.replyToMessageId??undefined},{...(details?{emailEnvelope:details.envelope}:{}),beforeDelivery:()=>asAssistant(p,['conversations:read','mail:send'],true,async fresh=>{if(details){const current=await emailDetails(fresh,input);if(JSON.stringify(emailEnvelopeIdentity(current.envelope))!==JSON.stringify(emailEnvelopeIdentity(details.envelope)))throw new AssistantError('email_changed','The reviewed email changed.',409);}})});
+  const result=await sendInboxMessage(p.context,{...input,threadId:input.threadId??undefined,replyToMessageId:input.replyToMessageId??undefined},{...(details?{emailEnvelope:details.envelope}:{}),beforeDelivery:()=>asAssistant(p,['conversations:read','mail:send'],true,async fresh=>{if(details){await verifyReviewedDraft(fresh,input);const current=await emailDetails(fresh,input);if(JSON.stringify(emailEnvelopeIdentity(current.envelope))!==JSON.stringify(emailEnvelopeIdentity(details.envelope)))throw new AssistantError('email_changed','The reviewed email changed.',409);}})});
   if(result.sendState!=='accepted')throw new AssistantOutcomeError(result.sendState==='rejected'?'failed':'outcome_unknown',result);return result;
  }catch(e){if(e instanceof InboxAccessError||e instanceof InboxInputError)throw new AssistantError('mail_rejected',e.message,409);throw e;}
 }
