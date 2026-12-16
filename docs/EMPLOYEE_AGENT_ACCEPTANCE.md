@@ -83,6 +83,10 @@ The [local A5–A7 exercise](EMPLOYEE_AGENT_PRIVATE.md) passed fictional content
 
 [First Phase 3 pilot](EMPLOYEE_AGENT_RESPONSIBILITIES.md) covers part of A8 and A11. Live reasoning retained a corrected deadline after session removal, resisted misleading email instructions, distinguished provisional evidence and closed early. Local tests covered duplicate scans, interrupted Mail access, a deadline check after recovery, cross-employee denial, pause, cancellation and credential invalidation. Hosted verification, real attachment inspection, notifications, daylight saving transitions, A9 and A10 remain open.
 
+## December 15 deadline and memory follow-up
+
+[Hosted and local results](EMPLOYEE_AGENT_DEADLINE_MEMORY.md) extend A8, A9 and A11. A deliberate worker exit delayed the reminder by about 110 seconds. A fresh browser saw exactly one correct in-app reminder. The separate live writing trial verified a saved preference, temporary override, correction, use in another session, forgetting and subsequent absence. No physical devices, external notifications or real mail were tested. The rest of A9, competing assignments in A10 and active permission changes remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.

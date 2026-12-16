@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {styleVersion,styleRecord,enrolled} from './style';
 import {enrollment,prepareFollowUp,readFollowUp,type Wake} from './responsibility';
 import {originVisible} from './origin';
 import {businessRecords,workScope,displayWork,bindingFor} from './private-work';
@@ -53,7 +54,7 @@ export async function pilotOption(p:Principal|null){
  const entry=allowed(p)[0];
  if(!entry||!await workerReady(getDatabasePool()))return;
  const source=await readMeeting(p,entry.meeting).catch(()=>null);
- if(source)return {id:source.id,title:source.title,followUp:enrollment(p)?true:undefined,privateWork:bindingFor(p)?true:undefined};
+ if(source)return {id:source.id,title:source.title,style:enrolled(p)?true:undefined,followUp:enrollment(p)?true:undefined,privateWork:bindingFor(p)?true:undefined};
 }
 
 // Internal evaluation only. An API client cannot supply a collection or historical messages.
@@ -76,11 +77,15 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
  const work=await workScope(db,p,thread,history);
  const followUp=await prepareFollowUp(db,p,thread,prior,wake);
  if(followUp&&(work||history.some(t=>!t.engine_state.brief.followUp)))throw unavailable();
- return {sources,work,followUp,prior:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&t.status==='completed').map(t=>t.user_message)};
+ const style=await styleVersion(p,db);
+ if(style&&(work||followUp)||history.some(t=>!!t.engine_state.brief.style!==!!style))throw unavailable();
+ // The preference cohort uses fresh requests. Do not replay forgotten preferences from old instructions.
+ return {sources,work,followUp,style,prior:style?[]:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&t.status==='completed').map(t=>t.user_message)};
 }
 export async function readCollection(p:Principal,brief:Brief,display=false){
  const records:RecordView[]=[];
  for(const ref of brief.sources)records.push(await readMeeting(p,ref.meeting_id,ref));
+ if(brief.style&&!display)records.push(await styleRecord(p,brief.style));
  if(brief.followUp)records.push(await readFollowUp(p,brief.followUp,display));
  if(brief.work)records.push(...await businessRecords(p,brief.work,display));
  if(new Set(records.map(r=>r.id)).size!==records.length)throw unavailable();
@@ -136,9 +141,11 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(run.evidence.references){
   const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
-  if(entry?.engine_state?.brief?.followUp&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
+  if((entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
   const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);
   if(!records)return;
+  const check=entry.engine_state.brief.followUp;
+  if(check?.trigger==='deadline'&&check.deadline)turn.checkTime={asOf:check.asOf,deadline:check.deadline,timezone:check.timezone};
   const saved=run.evidence as Analysis;
   if(saved.work){
    if(!await originVisible(p.context,turn.id))return;
@@ -147,7 +154,10 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
    turn.privateWork=work;
   }
   turn.assistant_message=saved.answer;
-  turn.citations=saved.references.map(({id,line})=>({id,kind:records.find(r=>r.id===id)!.kind,quote:records.find(r=>r.id===id)!.lines[line]}));
+  turn.citations=saved.references.flatMap(({id,line})=>{
+   const record=records.find(r=>r.id===id);
+   return record&&record.kind!=='style'?[{id,kind:record.kind,quote:record.lines[line]}]:[];
+  });
   return;
  }
  const source=await readMeeting(p,run.meeting_id,run).catch(()=>null);

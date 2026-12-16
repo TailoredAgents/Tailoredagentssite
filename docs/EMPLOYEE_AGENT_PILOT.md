@@ -14,6 +14,8 @@ The [hosted private work runbook and costs](EMPLOYEE_AGENT_HOSTED_PRIVATE.md) co
 
 The [Phase 3 responsibility pilot](EMPLOYEE_AGENT_RESPONSIBILITIES.md) adds a separate synthetic follow-up cohort. It requires migration 0089, explicit background access and the current worker. Leave `TA_AGENT_FOLLOW_UP` unset on employee services. The first five-request trial is closed.
 
+The [deadline and memory runbook](EMPLOYEE_AGENT_DEADLINE_MEMORY.md) records the closed hosted follow-up trial with migration 0090 and the separate local writing preference trial with migration 0091. Keep both enrollments off in production. The current spending total supersedes the earlier trial snapshots.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

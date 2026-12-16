@@ -4,6 +4,7 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import type {Source,verifyAnswer} from './meeting';
 import type {Brief,ReadReceipt,Analysis} from './analysis';
 import type {prepareWork} from './private-work';
+import {commitStyle,type StyleChange} from './style';
 import {publishDecision,type Decision} from './responsibility';
 import type {charge} from './provider';
 
@@ -38,7 +39,7 @@ export async function claim(){
 }
 
 type Change={
- decision?:Decision;
+ decision?:Decision;style?:StyleChange;
  stage:Stage;event:string;session?:string;turn?:string;call?:string;
  publish?:Awaited<ReturnType<typeof prepareWork>>;calls?:ReadReceipt[];evidence?:ReturnType<typeof verifyAnswer>|Analysis;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
 };
@@ -49,21 +50,25 @@ export async function checkpoint(job:Job,change:Change){
   const locked=await db.query(`SELECT status FROM assistant_chat_turns WHERE id=$1 AND lease_token=$2
     AND lease_until>now() FOR UPDATE`,[job.turn_id,job.token]);
   if(!locked.rowCount||(change.active&&locked.rows[0].status!=='running'))throw Error('Lease lost');
+  if(job.brief?.style&&change.evidence){
+   if(!change.style)throw Error('Missing preference decision');
+   await commitStyle(db,job.grant_id,job.brief.style,change.style);
+  }
   if(job.brief?.followUp){
    if(change.evidence){
     if(!change.decision)throw Error('Missing responsibility decision');
     await publishDecision(db,job.turn_id,job.grant_id,job.brief.followUp,change.decision);
-    if(!(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
-     throw Error('Lease lost');
    }else if(change.failure||locked.rows[0].status==='interrupted'){
     await db.query("UPDATE assistant_responsibilities SET state='blocked',inconclusive=true,updated_at=now() WHERE turn_id=$1 AND state='checking'",[job.turn_id]);
    }
   }
   if(change.publish&&change.evidence&&'references' in change.evidence){
    change.evidence.work=await change.publish(db);
-   if(!(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
-    throw Error('Lease lost');
   }
+  // Check the real clock after any transactional publication. The transaction timestamp is fixed.
+  if(change.evidence&&(job.brief?.style||job.brief?.followUp||change.publish)&&
+    !(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
+   throw Error('Lease lost');
   const updated=await db.query(`UPDATE assistant_meeting_runs SET stage=$2,session_id=COALESCE($3,session_id),
    provider_turn=COALESCE($4,provider_turn),call_id=COALESCE($5,call_id),evidence=COALESCE($6,evidence),
    events=events||jsonb_strip_nulls(jsonb_build_object('at',now(),'event',$7::text,'calls',$9::jsonb)),updated_at=now()

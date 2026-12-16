@@ -203,6 +203,9 @@ it.skipIf(process.env.TA_FOLLOW_TEST!==url+'ta_responsibility_test')('checks lea
   expect(alerts.rowCount).toBe(1);
   expect(alerts.rows[0]).toMatchObject({category:'reminder',source_id:expired.turn_id,external_allowed:false,resolved_at:null});
   expect(expired.brief?.followUp?.trigger).toBe('deadline');
+  expect((await chatState(owner,user,thread)).turns.at(-1)?.checkTime).toEqual({
+   deadline:expired.brief?.followUp?.deadline,asOf:expired.brief?.followUp?.asOf,timezone:'America/New_York',
+  });
   expect(expired.brief?.prior).toEqual([initial.user_message,'Resume with the current conditions.']);
   expect(await count()).toBe(4);
   expect(await wakeResponsibility()).toBe(false);

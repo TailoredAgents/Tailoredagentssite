@@ -1,5 +1,6 @@
 import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {styleChange} from './style';
 import {checkActive,verifyDecision,wakeResponsibility} from './responsibility';
 import {prepareWork} from './private-work';
 import {principal} from '../oauth';
@@ -140,6 +141,23 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  const output=await provider.result(id,job.provider_turn,job.call_id,job.brief?reads.map(r=>r.id):undefined);
  const fresh=await source(job).catch(()=>null);
  if(!fresh)return checkpoint(job,{stage:'cleaning',event:'source_changed',failure:denied,cost});
+ if(job.brief?.style){
+  try{
+   const data=JSON.parse(output);
+   const style=styleChange(data.preference,job.user_message,job.brief.style);
+   if(!reads.some(read=>read.name==='read_style'))throw new InvalidSession();
+   // A memory edit must be grounded only in the employee request. Never write after reading third-party data.
+   if(style.action!=='none'&&reads.some(read=>read.name!=='read_style'))throw new InvalidSession();
+   const evidence=style.action==='none'?verifyAnalysis(output,fresh,reads):{
+    answer:style.action==='save'?'Saved your private writing preference.':'I removed the saved writing preference. The original chat remains in your history.',
+    references:[],
+   };
+   return await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost,style});
+  }catch{
+   return checkpoint(job,{stage:'cleaning',event:'preference_rejected',cost,
+    failure:'I could not verify this result. Check your private memory and ask for any preference change separately.'});
+  }
+ }
  let evidence;
  try{evidence=job.brief?verifyAnalysis(output,fresh,reads):verifyAnswer(output,fresh[0].lines);}
  catch{return checkpoint(job,{stage:'cleaning',event:'invalid_quotes',failure,cost});}

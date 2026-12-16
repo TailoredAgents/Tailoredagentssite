@@ -1,4 +1,5 @@
 import 'server-only';
+import type {PoolClient} from 'pg';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -9,13 +10,13 @@ export async function searchMemories(p:Principal,query='',page=1){
  const r=await getDatabasePool().query(`SELECT id,title,body,revision,updated_at FROM assistant_memories WHERE workspace_id=$1 AND user_id=$2 AND archived_at IS NULL AND ($3='' OR to_tsvector('simple',title||' '||body) @@ plainto_tsquery('simple',$3)) ORDER BY updated_at DESC,id LIMIT 21 OFFSET $4`,[p.context.workspace.id,p.context.user.id,query,(page-1)*20]);
  return {items:r.rows.slice(0,20),hasMore:r.rows.length>20,page,visibility:'Private to this employee. Saved until explicitly forgotten; not proof of a completed action.'};
 }
-export async function saveMemory(p:Principal,raw:unknown){
+export async function saveMemory(p:Principal,raw:unknown,db:Pick<PoolClient,'query'>=getDatabasePool()){
  const v=memorySchema.parse(raw),values=[v.id??randomUUID(),p.context.workspace.id,p.context.user.id,v.title,v.body];
- const r=v.id?await getDatabasePool().query(`UPDATE assistant_memories SET title=$4,body=$5,revision=revision+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND user_id=$3 AND archived_at IS NULL AND revision=$6 RETURNING id,revision`,[...values,v.expectedRevision]):await getDatabasePool().query('INSERT INTO assistant_memories(id,workspace_id,user_id,title,body) VALUES($1,$2,$3,$4,$5) RETURNING id,revision',values);
+ const r=v.id?await db.query(`UPDATE assistant_memories SET title=$4,body=$5,revision=revision+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND user_id=$3 AND archived_at IS NULL AND revision=$6 RETURNING id,revision`,[...values,v.expectedRevision]):await db.query('INSERT INTO assistant_memories(id,workspace_id,user_id,title,body) VALUES($1,$2,$3,$4,$5) RETURNING id,revision',values);
  if(!r.rowCount)throw new AssistantError('stale_memory','This memory changed or is unavailable. Read it again.',409);return r.rows[0];
 }
-export async function forgetMemory(p:Principal,id:string,revision:number){
- const r=await getDatabasePool().query(`UPDATE assistant_memories SET archived_at=now(),body='',title='Forgotten memory',revision=revision+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND user_id=$3 AND revision=$4 AND archived_at IS NULL RETURNING id`,[id,p.context.workspace.id,p.context.user.id,revision]);
+export async function forgetMemory(p:Principal,id:string,revision:number,db:Pick<PoolClient,'query'>=getDatabasePool()){
+ const r=await db.query(`UPDATE assistant_memories SET archived_at=now(),body='',title='Forgotten memory',revision=revision+1,updated_at=now() WHERE id=$1 AND workspace_id=$2 AND user_id=$3 AND revision=$4 AND archived_at IS NULL RETURNING id`,[id,p.context.workspace.id,p.context.user.id,revision]);
  if(!r.rowCount)throw new AssistantError('stale_memory','This memory changed or is unavailable.',409);return {forgotten:true,id};
 }
 export async function searchChatHistory(p:Principal,query:string,page=1){
