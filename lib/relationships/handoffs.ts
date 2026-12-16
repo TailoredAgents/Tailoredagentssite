@@ -19,17 +19,27 @@ const selection=`h.id,h.created_by,h.recipient_user_id,h.next_action,h.context,h
  (SELECT name FROM contacts WHERE id=h.contact_id AND workspace_id=h.workspace_id),'Relationship unavailable') relationship_name`;
 const joins=`LEFT JOIN "user" s ON s.id=h.created_by LEFT JOIN "user" r ON r.id=h.recipient_user_id`;
 function dto(row: Handoff):Handoff{return {...row,due_at:new Date(row.due_at).toISOString(),created_at:new Date(row.created_at).toISOString(),updated_at:new Date(row.updated_at).toISOString()};}
+async function requireEditor(db:PoolClient,c:DashboardContext){
+  const grant=await db.query("SELECT 1 FROM workspace_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.status='active' AND m.role IN ('owner','admin','member') AND w.status='active' FOR SHARE OF m,w",[c.workspace.id,c.user.id]);
+  if(!grant.rowCount)throw new SalesAccessError('Editing access is required.');
+}
 async function mutate<T>(c:DashboardContext,work:(db:PoolClient)=>Promise<T>){
  await authorizeSales(c,true);const db=await getDatabasePool().connect();
  try{await db.query('BEGIN');
-  const grant=await db.query("SELECT 1 FROM workspace_memberships m JOIN workspaces w ON w.id=m.workspace_id WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.status='active' AND m.role IN ('owner','admin','member') AND w.status='active' FOR SHARE OF m,w",[c.workspace.id,c.user.id]);
-  if(!grant.rowCount)throw new SalesAccessError('Editing access is required.');
+  await requireEditor(db,c);
   const result=await work(db);await db.query('COMMIT');return result;
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
 }
 export async function requestHandoff(c:DashboardContext,input:unknown){
  const v=handoffSchema.parse(input);
- return mutate(c,async db=>{
+ return mutate(c,db=>insertHandoff(db,c,v));
+}
+export async function requestHandoffInTransaction(db:PoolClient,c:DashboardContext,input:unknown){
+ await authorizeSales(c,true);
+ await requireEditor(db,c);
+ return insertHandoff(db,c,handoffSchema.parse(input));
+}
+async function insertHandoff(db:PoolClient,c:DashboardContext,v:ReturnType<typeof handoffSchema.parse>){
   await relationshipAccess(c,v,db);
   await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`relationship-handoff:${v.requestId}`]);
   const hash=createHash('sha256').update(JSON.stringify({...v,actor:c.user.id,workspace:c.workspace.id})).digest('hex');
@@ -41,7 +51,6 @@ export async function requestHandoff(c:DashboardContext,input:unknown){
   await db.query("INSERT INTO crm_relationship_handoff_events(id,handoff_id,workspace_id,actor_user_id,status) VALUES($1,$2,$3,$4,'pending')",[randomUUID(),v.requestId,c.workspace.id,c.user.id]);
   await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'relationship.handoff_requested',targetType:v.kind,targetId:v.id,metadata:{handoffId:v.requestId}});
   return {id:v.requestId,replayed:false};
- });
 }
 export async function transitionHandoff(c:DashboardContext,input:unknown){
  const v=handoffTransitionSchema.parse(input);

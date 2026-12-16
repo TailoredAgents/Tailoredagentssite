@@ -32,6 +32,14 @@ For local regression, point `TA_NEXT_TEST` only at the loopback disposable test 
 
 For shutdown, stop new intake, cancel outstanding reviews, let the worker settle and delete sessions, then remove enrollment. Inspect running and uncertain receipts against the prospect and audit before any further action. Never replay an uncertain write with a new key.
 
+## Fictional handoffs
+
+Leave `TA_AGENT_HANDOFFS` unset on employee services. The [handoff trial](EMPLOYEE_AGENT_HANDOFFS.md) extends the prospect cohort. The optional enrollment array binds the workspace UUID, sending employee ID, recipient ID, opaque ref UUID and exact name using the fields `workspace`, `employee`, `recipient`, `ref` and `name`. Recipients must have active editing access and fictional addresses. A changed or ineligible pinned member invalidates the roster. Use matching web and worker settings. No schema migration is needed.
+
+The [local controller](../lib/assistant/managed/handoffs.integration.test.ts) uses port 55486. For regression set only `TA_HANDOFF_TEST` to its dedicated loopback `ta_handoff_test` URL. The test resets that disposable schema. Keep `TA_HANDOFF_TRIAL` absent during regression.
+
+The closed live evaluation used `ta_handoff_live`, five fixed turn IDs and a $4 sublimit inside the cumulative allowance. For an independently authorized rehearsal use the controller's setup, worker and check modes with `TA_HANDOFF_DATABASE` and `TA_HANDOFF_MAX_USD`. Configure the local password-auth web service at `http://127.0.0.1:3162` with the [fictional fixture](../tests/assistant/prospect-fixture.ts), both recipient emails, the sender and the matching team roster. Start the [browser exercise](../tests/assistant/handoffs.mjs) after worker heartbeat. Limit the OpenAI credential to the worker and deletion checks. Reconcile pending work, remove the disposable database and clear the test settings after verification. Never reset a ledger to renew an allowance.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

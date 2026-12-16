@@ -80,14 +80,14 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
  const followUp=await prepareFollowUp(db,p,thread,prior,wake,!!history[0]?.engine_state?.redirected&&!!prior);
  if(followUp&&(work||history.some(t=>!t.engine_state.brief.followUp)))throw unavailable();
  const style=await styleVersion(p,db);
- const prospects=await prospectScope(p);
+ const prospects=await prospectScope(p,thread,db);
  if(history.some(t=>!!t.engine_state.brief.prospects!==!!prospects)||prospects&&(style||work||followUp))throw unavailable();
  if(prospects){
   if(history.some(t=>t.grant_id!==p.grantId||t.engine_state.brief.prospects.direct!==prospects.direct))throw unavailable();
   // Intake already holds the thread lock. A new request retires an outstanding
   // proposal atomically with its replacement, including when intake rolls back.
   if(parent)await db.query(`UPDATE assistant_actions SET status='cancelled',error_code='superseded',updated_at=now()
-   WHERE grant_id=$1 AND idempotency_key=$2 AND tool='set_prospect_next_step' AND status='awaiting_approval'`,
+   WHERE grant_id=$1 AND idempotency_key=$2 AND tool IN ('set_prospect_next_step','share_prospect_handoff') AND status='awaiting_approval'`,
    [p.grantId,'prospect-'+parent]);
  }
  const calendar=calendarScope(p);

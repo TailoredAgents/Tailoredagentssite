@@ -66,7 +66,7 @@ export async function reviewContext(p:Principal,tool:string,input:Record<string,
   const h=await getHandoff(context,String(input.handoffId));
   result.handoff={id:h.id,nextAction:h.next_action,recipient:h.recipient,status:h.status,revision:h.revision};
  }
- if(tool==='request_relationship_handoff'||tool==='set_account_manager'){
+ if(tool==='request_relationship_handoff'||tool==='share_prospect_handoff'||tool==='set_account_manager'){
   const selected=String(input.recipientUserId??input.userId??'');
   const member=(await getWorkspaceMembers(context)).find(m=>m.id===selected&&m.role!=='viewer');
   if(selected&&!member)throw new AssistantError('invalid_assignee','Choose an active teammate with editing access.',409);
@@ -109,6 +109,10 @@ export async function reviewContext(p:Principal,tool:string,input:Record<string,
  if(typeof input.leadId==='string'){
   const record=await getLead(context,input.leadId);
   if(!record)throw new AssistantError('not_found','This lead is unavailable.',404);
+  if(tool==='share_prospect_handoff'){
+   result.revision=record.updatedAt;
+   result.notice='Visible to the team on Home and the relationship. No ownership transfer or customer contact.';
+  }
   if(tool==='set_prospect_next_step'){
    result.currentStep=record.nextAction;
    result.currentDue=record.nextActionAt;

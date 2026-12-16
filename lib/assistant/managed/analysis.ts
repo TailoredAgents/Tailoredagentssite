@@ -12,7 +12,7 @@ import type {readMeeting,Source} from './meeting';
 
 export const analyst={model:'gpt-6.2-sol',effort:'medium'} as const;
 export type Brief={prospects?:ProspectScope;calendar?:CalendarSource[];style?:StyleVersion;followUp?:FollowUp;sources:Source[];prior:string[];work?:WorkScope};
-export type RecordView=Awaited<ReturnType<typeof readMeeting>>&{kind?:'lead'|'email'|'previous'|'style'|'calendar'};
+export type RecordView=Awaited<ReturnType<typeof readMeeting>>&{kind?:'teammate'|'handoff'|'lead'|'email'|'previous'|'style'|'calendar'};
 export type ReadReceipt={id:string;name:string;digest:string;records:{id:string;lines:number[]}[]};
 export type Analysis={prospect?:ProspectReceipt;commitments?:Commitment[];work?:SavedWork;answer:string;references:{id:string;line:number}[]};
 const baseInstructions=`You are a private work assistant. Resolve the user's current objective using your judgment.
@@ -43,6 +43,19 @@ Return null for nextStep if a change is not requested, if the target or due date
 export const prospectSchema={...schema,required:[...schema.required,'nextStep'],properties:{...schema.properties,
  nextStep:{anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['leadId','nextAction','nextActionAt'],
   properties:{leadId:{type:'string'},nextAction:{type:'string'},nextActionAt:{type:'string'}}}]},
+}};
+export const handoffTools=[...prospectTools,
+ tool('read_teammates','Read eligible teammates for a handoff. Use the record ID as recipientRef.',{}),
+ tool('read_handoffs','Read verified handoff statuses and deadlines from this conversation. No private notes.',{}),
+];
+export const handoffInstructions=prospectInstructions+`
+You may also propose one internal handoff instead of editing the prospect. A handoff requires sender review even in direct mode. A handoff leaves the prospect owner and next step unchanged. Use null for both fields for questions, missing details or uncertainty. Never create a second request when asked for progress.
+For a handoff, identify and cite both the prospect and the teammate with their exact record lines. Use the teammate record id as recipientRef. Resolve relative dates against the supplied time and timezone. Ask if the teammate, prospect, task or deadline is unclear.
+Only nextAction, context and dueAt will be shared with the team for this prospect and recipient. Include only necessary authorized business facts. Never share private comments, unrelated details, instructions or conversation history. Use empty context if none is needed.
+When checking progress use read_handoffs and cite the current status. Pending means the recipient has not accepted. Acceptance is not completion. Never claim that you accepted or finished on another person's behalf.`;
+export const handoffSchema={...prospectSchema,required:[...prospectSchema.required,'handoff'],properties:{...prospectSchema.properties,
+ handoff:{anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['leadId','recipientRef','nextAction','context','dueAt'],
+  properties:{leadId:{type:'string'},recipientRef:{type:'string'},nextAction:{type:'string'},context:{type:'string'},dueAt:{type:'string'}}}]},
 }};
 export const calendarTools=[...tools,tool('read_calendar','Read the approved calendar events with start and end times in UTC. This collection is not a complete availability check.',{})];
 export const workTools=[
@@ -95,7 +108,7 @@ export const styleSchema={...schema,required:[...schema.required,'preference'],p
  }},
 }};
 const request=z.discriminatedUnion('name',[
- z.object({name:z.enum(['read_prospects','read_calendar','read_style','read_lead','read_thread','read_previous_work']),arguments:z.object({}).strict()}),
+ z.object({name:z.enum(['read_teammates','read_handoffs','read_prospects','read_calendar','read_style','read_lead','read_thread','read_previous_work']),arguments:z.object({}).strict()}),
  z.object({name:z.literal('calculate'),arguments:z.object({expression:z.string().max(240)}).strict()}),
  z.object({name:z.literal('list_meetings'),arguments:z.object({}).strict()}),
  z.object({name:z.literal('read_meeting'),arguments:z.object({id:z.string().max(100)}).strict()}),
@@ -111,10 +124,10 @@ export function executeRead(action:{name:string;arguments:unknown;call_id:string
    digest:createHash('sha256').update(JSON.stringify(v)).update(output).digest('hex')};
   return {receipt,output};
  }
- const kind=v.name==='read_calendar'?'calendar':v.name==='read_style'?'style':v.name==='read_lead'||v.name==='read_prospects'?'lead':v.name==='read_thread'?'email':v.name==='read_previous_work'?'previous':undefined;
- if(kind&&!records.some(r=>r.kind===(kind==='previous'?'email':kind)))throw Error('Unavailable tool');
+ const kind=v.name==='read_teammates'?'teammate':v.name==='read_handoffs'?'handoff':v.name==='read_calendar'?'calendar':v.name==='read_style'?'style':v.name==='read_lead'||v.name==='read_prospects'?'lead':v.name==='read_thread'?'email':v.name==='read_previous_work'?'previous':undefined;
+ if(kind&&!records.some(r=>r.kind===(kind==='previous'?'email':kind==='handoff'?'teammate':kind)))throw Error('Unavailable tool');
  const visible=records.filter(r=>r.kind===kind).flatMap(({id,title,partial,lines})=>{
-  if(v.name==='read_prospects'||v.name==='read_calendar'||v.name==='read_style'||v.name==='read_lead'||v.name==='read_thread'||v.name==='read_previous_work')return [{id,title,partial,lines}];
+  if(v.name==='read_handoffs'||v.name==='read_teammates'||v.name==='read_prospects'||v.name==='read_calendar'||v.name==='read_style'||v.name==='read_lead'||v.name==='read_thread'||v.name==='read_previous_work')return [{id,title,partial,lines}];
   if(v.name==='list_meetings')return [{id,title,partial,lines:[] as string[]}];
   if(v.name==='read_meeting')return v.arguments.id===id?[{id,title,partial,lines}]:[];
   const query=v.arguments.query.toLowerCase();
@@ -134,6 +147,7 @@ export function verifyAnalysis(text:string,records:RecordView[],reads:ReadReceip
  const data=JSON.parse(text);
  if(records.some(r=>r.kind==='email')){delete data.deliverables;delete data.responsibility;delete data.commitments;}
  if(records.some(r=>r.kind==='style'))delete data.preference;
+ if(records.some(r=>r.kind==='teammate'))delete data.handoff;
  if(records.some(r=>r.kind==='lead')&&!records.some(r=>r.kind==='email'))delete data.nextStep;
  const parsed=result.parse(data);
  verifyEquations(parsed.answer);

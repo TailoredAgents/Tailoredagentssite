@@ -1,8 +1,10 @@
 import 'server-only';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
+import {handoff,handoffInput,teamScope,teamRecords,publishHandoff,verifyHandoff,type TeamScope,type HandoffProposal} from './handoffs';
+import {getHandoff} from '@/lib/relationships/handoffs';
 import {getLead} from '@/lib/operations/data';
 import {setProspectStep} from '@/lib/operations/service';
 import {requireScopes} from '../access';
@@ -17,10 +19,10 @@ const scopes=['operations:read','operations:write','meetings:read'] as const;
 const unavailable=()=>new AssistantError('prospect_changed','The prospect, source or permission changed. Check the record before continuing.',409);
 const digest=(lines:string[])=>createHash('sha256').update(JSON.stringify(lines)).digest('hex');
 type Ref={id:string;hash:string;version:string};
-export type ProspectScope={refs:Ref[];direct:boolean};
-export type ProspectReceipt={id:string;leadId:string;direct:boolean};
+export type ProspectScope={team?:TeamScope;refs:Ref[];direct:boolean};
+export type ProspectReceipt={handoffId?:string;id:string;leadId:string;direct:boolean};
 export const step=z.object({leadId:z.uuid(),nextAction:z.string().trim().min(2).max(300),nextActionAt:z.iso.date()}).strict();
-export type Step=z.infer<typeof step>;
+export type Step=z.infer<typeof step>|HandoffProposal;
 
 function enrollment(p:Principal){
  if(!process.env.TA_AGENT_PROSPECTS)return [];
@@ -51,9 +53,9 @@ async function snapshot(p:Principal,db:Pick<PoolClient,'query'>=getDatabasePool(
  }
  return {refs,records};
 }
-export async function prospectScope(p:Principal){
+export async function prospectScope(p:Principal,thread:string,db:PoolClient){
  if(!prospectPilot(p))return;
- return {refs:(await snapshot(p)).refs,direct:p.directActions};
+ return {refs:(await snapshot(p,db)).refs,direct:p.directActions,team:await teamScope(p,thread,db)};
 }
 export async function prospectRecords(p:Principal,scope:ProspectScope,display=false,db?:PoolClient){
  const {refs,records}=await snapshot(p,db);
@@ -61,11 +63,17 @@ export async function prospectRecords(p:Principal,scope:ProspectScope,display=fa
   const prior=scope.refs[i];
   return prior.id!==id||prior.hash!==hash||!display&&prior.version!==version;
  }))throw unavailable();
+ if(scope.team)records.push(...await teamRecords(p,scope.team,records,display,db));
  return records;
 }
 
 export function proposedStep(text:string,evidence:Analysis,scope:ProspectScope){
- const change=step.nullable().parse(JSON.parse(text).nextStep);
+ const data=JSON.parse(text);
+ const proposal=scope.team?handoff.nullable().parse(data.handoff):null;
+ const update=step.nullable().parse(data.nextStep);
+ if(proposal&&(update||!scope.team?.members.some(m=>m.ref===proposal.recipientRef)||
+    !evidence.references.some(r=>r.id===proposal.recipientRef)))throw unavailable();
+ const change=proposal??update;
  if(!change)return;
  if(!scope.refs.some(r=>r.id===change.leadId)||!evidence.references.some(r=>r.id===change.leadId))throw unavailable();
  return change;
@@ -79,6 +87,14 @@ export async function stageStep(db:PoolClient,p:Principal,job:Job,change:Step){
  const ref=scope.refs.find(r=>r.id===change.leadId);
  if(!ref||scope.direct!==p.directActions)throw unavailable();
  const {prepareAction}=await import('../actions');
+ if('recipientRef' in change){
+  const member=scope.team?.members.find(m=>m.ref===change.recipientRef);
+  if(!member)throw unavailable();
+  const requestId=randomUUID();
+  const action=await prepareAction(p,handoffChange.name,{...change,turnId:job.turn_id,version:ref.version,
+   requestId,recipientUserId:member.recipient},'prospect-'+job.turn_id,db);
+  return {id:action.id,leadId:ref.id,direct:false,handoffId:requestId};
+ }
  const action=await prepareAction(p,prospectChange.name,{...change,turnId:job.turn_id,version:ref.version},
   'prospect-'+job.turn_id,db);
  return {id:action.id,leadId:ref.id,direct:scope.direct};
@@ -88,14 +104,20 @@ const input=step.extend({turnId:z.uuid(),version:z.string().regex(/^\d+(\.\d+)?$
 export const prospectChange:ChangeTool={
  name:'set_prospect_next_step',title:'Set prospect next step',description:'Change only the next step and due date.',
  scopes:[...scopes],schema:input,
- async run(p,raw){
-  const v=input.parse(raw);
+ run:(p,raw)=>commitChange(p,input.parse(raw)),
+};
+export const handoffChange:ChangeTool={
+ name:'share_prospect_handoff',title:'Review prospect handoff',description:'Share a next step with an active teammate.',
+ reviewRequired:true,scopes:[...scopes],schema:handoffInput,
+ run:(p,raw)=>commitChange(p,handoffInput.parse(raw)),
+};
+async function commitChange(p:Principal,v:z.infer<typeof input>|z.infer<typeof handoffInput>){
   const db=await getDatabasePool().connect();
   let result;
   try{
    await db.query('BEGIN');
    const fresh=await principal((await db.query('SELECT * FROM assistant_grants WHERE id=$1 FOR SHARE',[p.grantId])).rows[0],db);
-   const row=(await db.query(`SELECT t.engine_state->'brief' brief,r.evidence->'prospect' receipt,a.id action_id,a.execution_authority
+   const row=(await db.query(`SELECT t.engine_state->'brief' brief,r.evidence->'prospect' receipt,a.id action_id,a.execution_authority,a.tool
     FROM assistant_chat_turns t JOIN assistant_chat_threads h ON h.id=t.thread_id
     JOIN assistant_meeting_runs r ON r.turn_id=t.id JOIN assistant_actions a ON a.idempotency_key=$5 AND a.id::text=r.evidence#>>'{prospect,id}'
     WHERE h.workspace_id=$1 AND h.user_id=$2 AND t.id=$3 AND t.grant_id=$4 AND t.status='completed'
@@ -114,13 +136,23 @@ export const prospectChange:ChangeTool={
    const {readMeeting}=await import('./meeting');
    for(const ref of brief.sources)await readMeeting(fresh,ref.meeting_id,ref);
    await prospectRecords(fresh,brief.prospects,false,db);
-   result=await setProspectStep(db,fresh.context,v,row.action_id);
+   if('requestId' in v){
+    if(delegated||row.tool!==handoffChange.name||!brief.prospects.team||row.receipt.handoffId!==v.requestId)throw unavailable();
+    result=await publishHandoff(db,fresh,brief.prospects.team,v);
+   }else{
+    if(row.tool!==prospectChange.name)throw unavailable();
+    result=await setProspectStep(db,fresh.context,v,row.action_id);
+   }
    if(!result)throw unavailable();
    await db.query('COMMIT');
   }catch(e){await db.query('ROLLBACK');throw e;}
   finally{db.release();}
   // Verify the committed state outside the write transaction, even with no
   // open browser. A missing readback is uncertain and must never be replayed.
+  if('requestId' in v){
+   await verifyHandoff(p,v);
+   return result;
+  }
   const verified=await getDatabasePool().query(`SELECT 1 FROM leads l
    JOIN audit_logs a ON a.workspace_id=l.workspace_id AND a.target_id=l.id::text
    JOIN assistant_actions r ON r.id::text=a.metadata->>'actionId'
@@ -129,8 +161,7 @@ export const prospectChange:ChangeTool={
    [p.context.workspace.id,v.leadId,v.nextAction,v.nextActionAt+'T12:00:00.000Z',p.context.user.id,p.grantId,'prospect-'+v.turnId]);
   if(verified.rowCount!==1)throw Error('Check the prospect and its audit trail before retrying.');
   return result;
- },
-};
+}
 
 // The answer and action have separate lifetimes. Only live record and audit
 // readback can label a step as saved. A later edit is never silently undone.
@@ -140,6 +171,11 @@ export async function stepStatus(p:Principal,receipt:ProspectReceipt){
  if(action.status==='awaiting_approval')return action.expiresAt<=new Date()?'Expired':'Needs your review';
  if(action.status==='failed'||action.status==='cancelled')return 'Not applied';
  if(action.status!=='succeeded')return 'Check the outcome';
+ if(receipt.handoffId){
+  const item=await getHandoff(p.context,receipt.handoffId);
+  if(item.target_id!==receipt.leadId||item.created_by!==p.context.user.id)throw unavailable();
+  return {pending:'Awaiting acceptance',accepted:'Handoff accepted',completed:'Handoff completed',cancelled:'Handoff cancelled'}[item.status];
+ }
  const lead=await getLead(p.context,receipt.leadId);
  const audit=await getDatabasePool().query(`SELECT 1 FROM audit_logs l JOIN assistant_actions a ON a.id=$1
   WHERE l.workspace_id=$2 AND l.actor_user_id=$3 AND l.action='lead.updated' AND l.target_id=$4
