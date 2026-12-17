@@ -1,5 +1,7 @@
 # Outreach workspace implementation plan
 
+The [Performance and call coaching plan](OUTREACH_COACHING_PLAN.md) includes a [first-session checklist](OUTREACH_COACHING_PLAN.md#first-calling-session-with-todays-product) for the current workspace. Individual reporting and coaching are planned.
+
 ## Working a list — December 16, 2026
 
 Open **Prospecting → Outreach** to work a cold list. **Sales → Deal pipeline → Import deals** is for creating opportunities and matching dialer results.
