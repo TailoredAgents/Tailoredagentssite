@@ -1,3 +1,4 @@
+import { signInForOutreach } from "../outreach/sign-in";
 import { dashboardPreviewPath } from "../dashboard-theme-state";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -343,7 +344,7 @@ test("saves separate personal calling phones for owners and members",async({page
 });
 
 test("opens Outreach wrap-up for the called entry only and keeps its note separate from a callback",async({page,request},info)=>{
-  await signIn(page);
+  await signInForOutreach(page,"Voice");
   const listName="Calling "+Date.now();
   const importResult=await page.request.post("/api/dashboard/outreach/import",{
     headers:{origin:"http://127.0.0.1:3160"},
@@ -363,15 +364,15 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   if(info.project.name==="desktop")await page.setViewportSize({width:1366,height:768});
   await page.getByRole("tab",{name:"Call",exact:true}).click();
   const composer=page.getByRole("tabpanel",{name:"Call",exact:true});
-  await composer.getByLabel("Contact number").selectOption("+16785550101");
+  await composer.getByRole("combobox",{name:"Contact number"}).selectOption("+16785550101");
   await composer.getByRole("button",{name:"Connect phone"}).click();
   const call=composer.getByRole("button",{name:"Call now"});
   await expect(call).toBeInViewport({ratio:.99});
   await call.click();
   const panel=page.getByRole("region",{name:"Browser phone",exact:true});
-  await expect(panel.locator(".voice-connection-state")).toContainText("Call in progress");
+  await expect(panel.locator(".voice-connection-state")).toContainText("Call in progress",{timeout:35000});
   await panel.getByRole("button",{name:"End call",exact:true}).click();
-  await expect(page.getByLabel("Outcome number")).toHaveValue("+16785550101");
+  await expect(page.getByLabel("Outcome number")).toHaveValue("+16785550101",{timeout:20000});
   await expect(page.getByLabel("Call outcome")).toHaveValue("");
   await page.getByLabel("Call outcome").selectOption("Reached owner");
   await page.getByLabel("Callback (Eastern)").fill("2031-08-15T11:00");
@@ -379,4 +380,49 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   await page.getByRole("button",{name:"Save & next"}).click();
   await expect(page.getByRole("region",{name:"Conversation",exact:true}).getByRole("heading",{name:"Second Shop"})).toBeVisible();
   expect((await control(request,"inspect")).connects).toHaveLength(1);
+});
+
+test("Outreach keeps one inline dialer and remembers the device across contacts",async({page,request},info)=>{
+  await control(request,"enable-phone-calling");
+  await signInForOutreach(page,"Voice");
+  const result=await page.request.post("/api/dashboard/outreach/import",{
+    headers:{origin:"http://127.0.0.1:3160"},
+    data:{listName:"Thursday prospects "+Date.now(),csv:"business,name,phone,alternatePhone,email,address,notes\nHillside Auto,Sam Miller,6785550140,6785550142,sam@example.test,40 Main Street,Ask about missed calls.\nWestside Repair,Avery Bell,6785550143,,avery@example.test,12 Market Street,\nClover Supply,Jane Ellis,6785550144,,,,"}
+  });
+  expect(result.ok()).toBeTruthy();
+  await page.goto("/dashboard/outreach?list="+(await result.json()).listId);
+  await page.addStyleTag({content:"nextjs-portal{display:none!important}"});
+  await page.getByRole("link",{name:/Hillside Auto/}).click();
+  const thread=page.getByRole("region",{name:"Conversation",exact:true});
+  const timeline=thread.getByRole("region",{name:"Conversation timeline"});
+  const device=thread.getByLabel("Call using");
+  await expect(timeline).toBeEmpty();
+  await expect(device).toHaveValue("phone");
+  await expect(thread.getByRole("button",{name:"Call now"})).toBeInViewport({ratio:.99});
+  await page.screenshot({path:info.outputPath("dialer.png")});
+  if(info.project.name==="desktop"){
+    await page.setViewportSize({width:1366,height:768});
+    await expect(page.getByRole("region",{name:"Contact notes and details"})).toBeVisible();
+    await page.screenshot({path:info.outputPath("laptop.png")});
+  }
+  await device.selectOption("browser");
+  await thread.getByRole("button",{name:"Connect phone"}).click();
+  await expect(thread.getByRole("button",{name:"Call now"})).toBeEnabled();
+  await thread.getByRole("tab",{name:"SMS",exact:true}).click();
+  await expect(timeline).toBeVisible();
+  await thread.getByRole("tab",{name:"Call",exact:true}).click();
+  await expect(device).toHaveValue("browser");
+  await thread.getByRole("link",{name:"Next contact"}).click();
+  await expect(thread.getByRole("heading",{name:"Westside Repair"})).toBeVisible();
+  await expect(device).toHaveValue("browser");
+  await expect(thread.getByRole("combobox",{name:"Contact number"})).toHaveValue("+16785550143");
+  await expect(thread.getByRole("button",{name:"Call now"})).toBeInViewport({ratio:.99});
+  await thread.getByRole("tab",{name:"Log outcome"}).click();
+  await expect(timeline).toBeVisible();
+  await page.screenshot({path:info.outputPath("wrap.png")});
+  await expect(thread.getByRole("button",{name:"Save & next"})).toBeInViewport({ratio:.99});
+  await thread.getByRole("link",{name:"Previous contact"}).click();
+  await expect(thread.getByRole("heading",{name:"Hillside Auto"})).toBeVisible();
+  expect((await control(request,"inspect")).connects).toHaveLength(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

@@ -1,3 +1,4 @@
+import { signInForOutreach } from "../outreach/sign-in";
 import { dashboardPreviewPath } from "../dashboard-theme-state";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -150,4 +151,25 @@ test("connects the provider-owned number and manages explicit teammate grants an
   await expect(statusForm.getByRole("button", { name: "Pause number", exact: true })).toBeVisible();
   await expect(panel.locator(".sms-settings-number > header")).toContainText("Sending enabled");
   expect((await control(request, "inspect")).creates).toHaveLength(0);
+});
+
+test("Outreach keeps each number's text in its own composer",async({page,request},info)=>{
+  await signInForOutreach(page,"Sms");
+  const result=await page.request.post("/api/dashboard/outreach/import",{
+    headers:{origin:"http://127.0.0.1:3140"},
+    data:{listName:"Text "+Date.now(),csv:"business,phone,alternatePhone\nElm Repair,6785550146,6785550147"}
+  });
+  expect(result.ok()).toBeTruthy();
+  await page.goto("/dashboard/outreach?list="+(await result.json()).listId);
+  await page.addStyleTag({content:"nextjs-portal{display:none!important}"});
+  await page.getByRole("link",{name:/Elm Repair/}).click();
+  await page.getByRole("tab",{name:"SMS",exact:true}).click();
+  const field=page.getByRole("textbox",{name:/Text message/});
+  await field.fill("Are you available tomorrow?");
+  await page.getByRole("combobox",{name:"Contact number"}).selectOption("+16785550147");
+  await expect(field).toHaveValue("");
+  await page.getByRole("combobox",{name:"Contact number"}).selectOption("+16785550146");
+  await expect(field).toHaveValue("Are you available tomorrow?");
+  await page.screenshot({path:info.outputPath("outreach-sms.png")});
+  expect((await control(request,"inspect")).creates).toHaveLength(0);
 });

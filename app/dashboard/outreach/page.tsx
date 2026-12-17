@@ -36,6 +36,7 @@ export default async function Page({
     query.next === "1",
     query.q,
     query.filter,
+    query.view === "last",
   );
   if (query.next === "1" && data.active && data.selected)
     redirect(
@@ -49,6 +50,6 @@ export default async function Page({
         }),
     );
   return (
-    <Outreach data={data} cookie={cookie} detailOpen={Boolean((query.next || query.member) && query.view !== "list")} />
+    <Outreach data={data} cookie={cookie} detailOpen={Boolean((query.next || query.member || query.view === "first" || query.view === "last") && query.view !== "list")} />
   );
 }

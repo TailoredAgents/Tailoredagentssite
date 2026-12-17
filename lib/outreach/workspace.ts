@@ -32,6 +32,7 @@ export async function outreachWorkspace(
   next = false,
   search = "",
   requestedFilter = "all",
+  lastOnPage = false,
 ) {
   const role = await authorizeSales(context);
   const db = getDatabasePool();
@@ -106,7 +107,7 @@ export async function outreachWorkspace(
     ? members.find(
         (m) => m.available && (m.reply || !m.outcome || (m.callback && Date.parse(m.callback) <= Date.now())),
       )
-    : members.find((m) => m.id === selected) || members[0];
+    : members.find((m) => m.id === selected) || (lastOnPage ? members.at(-1) : members[0]);
   const channels = current
     ? await channelHistory(
         context,

@@ -1,12 +1,9 @@
+import { signInForOutreach } from "./sign-in";
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
 test("import, select, edit and resume the same list entry",async({page},info)=>{
-  await page.goto("/sign-in");
-  await page.getByLabel("Team email").fill("owner@example.test");
-  await page.getByLabel("Password",{exact:true}).fill("Reporting-test-password-2026");
-  await page.getByRole("button",{name:"Sign in",exact:true}).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signInForOutreach(page,"Reporting");
   await page.goto("/dashboard/outreach");
   await page.getByRole("button",{name:"Import CSV"}).click();
   const listName="Fixture "+randomUUID();
@@ -18,8 +15,11 @@ test("import, select, edit and resume the same list entry",async({page},info)=>{
   await expect(page.getByLabel("Contact list").locator("option:checked")).toContainText(listName);
   await page.getByRole("link",{name:/Sample B/}).click();
   const thread=page.getByRole("region",{name:"Conversation",exact:true});
-  await expect(thread).toBeVisible();
-  const showDetails=async()=>page.getByRole("button",{name:info.project.name==="phone"?"Details":"Show contact details",exact:true}).click();
+  await expect(thread.getByRole("heading",{name:"Sample B",exact:true})).toBeVisible();
+  const showDetails=async()=>{
+    if(info.project.name==="phone")await page.getByRole("button",{name:"Details",exact:true}).click();
+    else await expect(page.getByRole("button",{name:"Hide contact details",exact:true})).toBeVisible();
+  };
   await showDetails();
   const context=page.getByRole("region",{name:"Contact notes and details"});
   await expect(context).toBeVisible();
@@ -43,6 +43,7 @@ test("import, select, edit and resume the same list entry",async({page},info)=>{
   await expect(page.getByRole("link",{name:/Sample B/})).toHaveAttribute("aria-current","true");
   if(info.project.name==="phone"){
     await page.getByRole("link",{name:/Sample B/}).click();
+    await expect(thread).toBeVisible();
     await page.getByRole("button",{name:"Contacts",exact:true}).click();
     await expect(page.getByRole("link",{name:/Sample B/})).toHaveAttribute("aria-current","true");
   }
@@ -69,11 +70,7 @@ test("import, select, edit and resume the same list entry",async({page},info)=>{
 
 test("book an on-site handoff and open the conversation from the calendar",async({page})=>{
   const business="Shop "+randomUUID().slice(0,8);
-  await page.goto("/sign-in");
-  await page.getByLabel("Team email").fill("owner@example.test");
-  await page.getByLabel("Password",{exact:true}).fill("Reporting-test-password-2026");
-  await page.getByRole("button",{name:"Sign in",exact:true}).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signInForOutreach(page,"Reporting");
   await page.goto("/dashboard/outreach");
   await page.getByRole("button",{name:"Import CSV"}).click();
   await page.getByLabel("List name").fill(business);
@@ -98,11 +95,7 @@ test("book an on-site handoff and open the conversation from the calendar",async
 });
 
 test("books from wrap-up, keeps the note and advances once",async({page},info)=>{
-  await page.goto("/sign-in");
-  await page.getByLabel("Team email").fill("owner@example.test");
-  await page.getByLabel("Password",{exact:true}).fill("Reporting-test-password-2026");
-  await page.getByRole("button",{name:"Sign in",exact:true}).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await signInForOutreach(page,"Reporting");
   const imported=await page.request.post("/api/dashboard/outreach/import",{
     headers:{origin:"http://127.0.0.1:3170"},
     data:{listName:"Wrap "+randomUUID(),csv:"business,name,phone,address\nOak Ridge,Maria,2125550114,12 Fixture Street\nCedar,Ari,2125550115,42 Fixture Street"}

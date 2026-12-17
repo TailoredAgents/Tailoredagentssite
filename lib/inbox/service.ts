@@ -170,6 +170,19 @@ export async function saveDraft(context: DashboardContext, raw: unknown) {
   return persist();
 }
 
+// Outreach rows can exist without a CRM contact. Bind their draft and send
+// to the current workspace address, even after a teammate edits the row.
+async function checkOutreachAddress(db: PoolClient, context: DashboardContext, input: z.infer<typeof draftSchema>) {
+  if (!input.composeKey?.startsWith("outreach:")) return;
+  const id = z.uuid().parse(input.composeKey.slice("outreach:".length));
+  const result = await db.query(
+    "SELECT 1 FROM outreach_members WHERE workspace_id=$1 AND id=$2 AND outcome IS DISTINCT FROM 'Do not contact' AND lower(details->>'email')=lower($3) FOR SHARE",
+    [context.workspace.id, id, input.to],
+  );
+  if (!result.rowCount || input.threadId || input.replyToMessageId)
+    throw new InboxInputError("The outreach email address changed. Refresh and check this contact before continuing.");
+}
+
 // Check Mail before opening the caller's transaction. The revision and membership are checked under lock.
 export async function prepareDraftSave(context: DashboardContext, raw: unknown) {
   const input = draftSchema.parse(raw);
@@ -178,6 +191,7 @@ export async function prepareDraftSave(context: DashboardContext, raw: unknown) 
   if (input.threadId)
     await getMailThread(context, input.mailboxId, input.threadId);
   return (existing?: PoolClient) => transaction(context, async (db) => {
+    await checkOutreachAddress(db, context, input);
     if(input.expectedDraft!==undefined){
       const current=(await db.query<{id:string;updated_at:Date}>("SELECT id,updated_at FROM inbox_drafts WHERE workspace_id=$1 AND mailbox_id=$2 AND thread_key=$3 AND author_user_id=$4 AND updated_at>now()-interval '90 days' FOR UPDATE",[context.workspace.id,input.mailboxId,input.threadId||input.composeKey||'',context.user.id])).rows[0];
       if(!draftRevisionMatches(current,input.expectedDraft))throw new InboxInputError('Your private draft changed. Read it again before saving.');
@@ -334,6 +348,7 @@ export async function sendInboxMessage(
     .update(
       JSON.stringify({
         ...(guard?.emailEnvelope?{envelope:emailEnvelopeIdentity(guard.emailEnvelope)}:{}),
+        ...(input.composeKey?.startsWith("outreach:") ? { outreach: input.composeKey } : {}),
         actor: context.user.id,
         mailbox: mailbox.id,
         thread: input.threadId ?? null,
@@ -368,6 +383,7 @@ export async function sendInboxMessage(
       )
         return { send: false, intent, uncertain: false };
     }
+    await checkOutreachAddress(db, context, input);
     const blocked = await db.query(
       "SELECT 1 FROM crm_channel_preferences WHERE workspace_id=$1 AND channel='email' AND status='blocked' AND normalized_address=ANY($2::text[]) LIMIT 1",
       [context.workspace.id, recipients],

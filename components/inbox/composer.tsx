@@ -13,11 +13,11 @@ import { inboxHref } from "./shared";
 const initial: InboxActionState = { status: "idle", message: "" };
 type SendIntent = { threadId?: string; requestId: string; to: string; subject: string; text: string; replyToMessageId: string; state: "pending" | "unknown" };
 
-export function InboxComposer({ mailbox, threadId, subject: threadSubject = "", messages = [], draft, userId, readOnly, conversationHref, recipient, crmConversationId, compact = false }: { mailbox: InboxMailbox; threadId?: string; subject?: string; messages?: InboxMessage[]; draft?: InboxDraft | null; userId: string; readOnly: boolean; conversationHref?: string; recipient?: ConversationRecipient | null; crmConversationId?: string; compact?: boolean }) {
+export function InboxComposer({ outreach, mailbox, threadId, subject: threadSubject = "", messages = [], draft, userId, readOnly, conversationHref, recipient, crmConversationId, compact = false }: { outreach?: { id: string; email: string }; mailbox: InboxMailbox; threadId?: string; subject?: string; messages?: InboxMessage[]; draft?: InboxDraft | null; userId: string; readOnly: boolean; conversationHref?: string; recipient?: ConversationRecipient | null; crmConversationId?: string; compact?: boolean }) {
   const router = useRouter();
   const replyMessage = messages.find((message) => message.id === draft?.replyToMessageId && message.replyTargets.length) || [...messages].reverse().find((message) => message.replyTargets.length);
   const replyTargets = replyMessage?.replyTargets || [];
-  const [to, setTo] = useState(threadId ? replyTargets.join(", ") : draft?.to || recipient?.email || "");
+  const [to, setTo] = useState(threadId ? replyTargets.join(", ") : outreach?.email || draft?.to || recipient?.email || "");
   const [subject, setSubject] = useState(draft?.subject || (threadId ? (/^re:/i.test(threadSubject) ? threadSubject : `Re: ${threadSubject}`) : ""));
   const [text, setText] = useState(draft?.text || "");
   const [replyToMessageId, setReplyToMessageId] = useState(replyMessage?.id || "");
@@ -31,7 +31,7 @@ export function InboxComposer({ mailbox, threadId, subject: threadSubject = "", 
   const unresolvedRef = useRef(false);
   const recoveredRecipientIntent = useRef(false);
   const acceptedRequestId = useRef<string | null>(null);
-  const composeKey = recipient ? `${recipient.kind}:${recipient.id}` : undefined;
+  const composeKey = outreach ? `outreach:${outreach.id}` : recipient ? `${recipient.kind}:${recipient.id}` : undefined;
   const newRecipientKey = composeKey ? `tailored-inbox-send:${userId}:${mailbox.id}:${composeKey}` : undefined;
   const storageKey = `tailored-inbox-send:${userId}:${mailbox.id}:${threadId || composeKey || "compose"}`;
   const busy = sending || saving;
@@ -89,9 +89,9 @@ export function InboxComposer({ mailbox, threadId, subject: threadSubject = "", 
     }
   }, [sendResult, storageKey, newRecipientKey, threadId, mailbox.id, router, conversationHref]);
 
-  const envelopeFields = <><div className="inbox-from"><span>From</span><strong>{mailbox.email}</strong></div>
-    {threadId ? <label className="inbox-field"><span>To</span><input name="to" type="text" value={to} readOnly aria-describedby="inbox-reply-target-note" /><small id="inbox-reply-target-note">{replyMessage?.teamOutreach ? "Reply goes to the customer recipients shown here. Copied teammates are not included." : "Tailored Mail supplies the recipient and subject for this reply."}</small></label> : <label className="inbox-field"><span>To *</span><input type="email" name="to" required maxLength={254} value={to} readOnly={unresolved} placeholder="name@business.com" onChange={(event) => setTo(event.target.value)} autoComplete="email" /></label>}
-    <label className="inbox-field"><span>Subject{threadId ? "" : " *"}</span><input name="subject" required={!threadId} maxLength={500} value={subject} readOnly={Boolean(threadId) || unresolved} placeholder="A useful next step for your website" onChange={(event) => setSubject(event.target.value)} /></label></>;
+  const envelopeFields = <>{!outreach && <div className="inbox-from"><span>From</span><strong>{mailbox.email}</strong></div>}
+    {threadId ? <label className="inbox-field"><span>To</span><input name="to" type="text" value={to} readOnly aria-describedby="inbox-reply-target-note" /><small id="inbox-reply-target-note">{replyMessage?.teamOutreach ? "Reply goes to the customer recipients shown here. Copied teammates are not included." : "Tailored Mail supplies the recipient and subject for this reply."}</small></label> : <label className="inbox-field"><span>To *</span><input type="email" name="to" required maxLength={254} value={to} readOnly={!!outreach || unresolved} placeholder="name@business.com" onChange={(event) => setTo(event.target.value)} autoComplete="email" /></label>}
+    <label className="inbox-field"><span>Subject{threadId ? "" : " *"}</span><input name="subject" required={!threadId} maxLength={500} value={subject} readOnly={Boolean(threadId) || unresolved} placeholder="Subject" onChange={(event) => setSubject(event.target.value)} /></label></>;
   return <section className="inbox-composer" aria-labelledby="inbox-composer-title"><div className="inbox-composer-heading"><h2 id="inbox-composer-title">{threadId ? "Reply by email" : "New email"}</h2><span><LockKeyhole size={13} aria-hidden="true" />Drafts are private to you</span></div>
     <form action={sendAction} aria-label={threadId ? "Reply by email" : "Compose email"} aria-busy={busy} onSubmit={(event) => {
       if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("data-intent") !== "send") return;
@@ -99,6 +99,7 @@ export function InboxComposer({ mailbox, threadId, subject: threadSubject = "", 
       submitted.current = intent;
       try { sessionStorage.setItem(storageKey, JSON.stringify(intent)); } catch { /* Keep the intent in memory. */ }
     }}>
+      {outreach && <input type="hidden" name="composeKey" value={composeKey} />}
       {recipient ? <><input type="hidden" name="recipientId" value={recipient.id} /><input type="hidden" name="recipientKind" value={recipient.kind} /><input type="hidden" name="composeKey" value={composeKey} /><input type="hidden" name="crmConversationId" value={crmConversationId || ""} /></> : null}<input type="hidden" name="mailboxId" value={mailbox.id} /><input type="hidden" name="threadId" value={unresolved ? originalThreadId : threadId || ""} /><input type="hidden" name="replyToMessageId" value={replyToMessageId} /><input type="hidden" name="requestId" value={requestId} />
       <fieldset disabled={readOnly || busy} className="inbox-composer-fields">
         {compact && threadId ? <details className="conversation-reply-details"><summary>Reply details<span>{to || "Recipient unavailable"}</span></summary><div>{envelopeFields}</div></details> : envelopeFields}

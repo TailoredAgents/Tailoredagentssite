@@ -1,3 +1,4 @@
+import { signInForOutreach } from "../outreach/sign-in";
 import { dashboardPreviewPath } from "../dashboard-theme-state";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -120,4 +121,38 @@ test("searches conversations and stays usable at narrow widths", async ({ page }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1)).toBeTruthy();
     await expect(page.getByRole("button", { name: "Send reply", exact: true })).toBeVisible();
   }
+});
+
+test("Outreach keeps email drafts separate and stays on the list after explicit send",async({page,request},info)=>{
+  await signInForOutreach(page,"Inbox");
+  const result=await page.request.post("/api/dashboard/outreach/import",{
+    headers:{origin:"http://127.0.0.1:3130"},
+    data:{listName:"Email "+Date.now(),csv:"business,email\nPine Point,one@example.test\nMaple Grove,two@example.test"}
+  });
+  expect(result.ok()).toBeTruthy();
+  await page.goto("/dashboard/outreach?list="+(await result.json()).listId);
+  await page.addStyleTag({content:"nextjs-portal{display:none!important}"});
+  await page.getByRole("link",{name:/Pine Point/}).click();
+  const form=page.getByRole("form",{name:"Compose email"});
+  const to=form.locator('[name="to"]'), subject=form.locator('[name="subject"]'), text=form.locator('[name="text"]');
+  await expect(to).toHaveValue("one@example.test",{timeout:20000});
+  await expect(to).not.toBeEditable();
+  await subject.fill("Availability");
+  await text.fill("Is Friday convenient?");
+  await page.getByRole("tab",{name:"Note",exact:true}).click();
+  await page.getByRole("tab",{name:"Email",exact:true}).click();
+  await expect(text).toHaveValue("Is Friday convenient?");
+  await page.screenshot({path:info.outputPath("outreach-email.png")});
+  await form.getByRole("button",{name:"Save private draft"}).click();
+  await expect(form.getByText(/Private draft saved/)).toBeVisible();
+  await page.getByRole("link",{name:"Next contact"}).click();
+  await expect(to).toHaveValue("two@example.test");
+  await expect(text).toHaveValue("");
+  await page.getByRole("link",{name:"Previous contact"}).click();
+  await expect(text).toHaveValue("Is Friday convenient?");
+  expect((await control(request,"inspect")).sends).toBe(0);
+  await form.getByRole("button",{name:"Send email"}).click();
+  await expect.poll(async()=>(await control(request,"inspect")).sends).toBe(1);
+  await expect(text).toHaveValue("");
+  await expect(page).toHaveURL(/dashboard\/outreach/);
 });

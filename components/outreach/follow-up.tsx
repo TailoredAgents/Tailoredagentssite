@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CalendarClock, PanelRightOpen, PanelRightClose } from "lucide-react";
@@ -14,11 +14,12 @@ import { formatEasternTime, businessDateKey } from "@/lib/time";
 import { saveOutreachOutcome, addOutreachNote } from "@/lib/outreach/actions";
 import { outcomes } from "@/lib/outreach/outcomes";
 import type { Workspace } from "@/lib/outreach/workspace";
+import { OutreachEmail } from "./email";
 import { Booking, type WrapUp } from "./booking";
 
 type Member = NonNullable<Workspace["selected"]>;
 type Channels = NonNullable<Workspace["channels"]>;
-type Tab = "call" | "sms" | "note" | "log";
+type Tab = "email" | "call" | "sms" | "note" | "log";
 
 function History({ channels, member, editable }: { channels: Channels; member: Member; editable: boolean }) {
   const ref = useRef<HTMLDivElement>(null),
@@ -100,22 +101,9 @@ function History({ channels, member, editable }: { channels: Channels; member: M
           if (node.clientHeight) pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100;
         }}
       >
-        {events.length ? (
-          events.map((e) => (
-            <div key={e.key} className="out-event">
-              {e.content}
-            </div>
-          ))
-        ) : (
-          <div className="conversation-empty">
-            <h3>No calls or texts yet</h3>
-            <p>
-              {member.details.phone || member.details.ownerPhone || member.details.alternatePhone
-                ? "Choose Call or SMS to start."
-                : "Add a number in Details to call or text."}
-            </p>
-          </div>
-        )}
+        {events.map((event) => (
+          <div key={event.key} className="out-event">{event.content}</div>
+        ))}
       </div>
     </div>
   );
@@ -181,7 +169,9 @@ export function FollowUp({
   channels,
   editable,
   onNext,
-  shortViewport,
+  callMode,
+  setCallMode,
+  navigation,
   details,
   detailsToggle,
   toggleDetails,
@@ -191,7 +181,9 @@ export function FollowUp({
   channels: Channels;
   editable: boolean;
   onNext: (message: string) => void;
-  shortViewport: boolean;
+  callMode: "phone" | "browser" | null;
+  setCallMode: (mode: "phone" | "browser") => void;
+  navigation: ReactNode;
   details: boolean;
   detailsToggle: RefObject<HTMLButtonElement | null>;
   toggleDetails: () => void;
@@ -212,7 +204,7 @@ export function FollowUp({
         "",
   );
   const phone = phones.includes(choice) ? choice : phones[0] || "";
-  const [tab, setTab] = useState<Tab>(member.reply ? "sms" : "call");
+  const [tab, setTab] = useState<Tab>(member.reply ? "sms" : !phone && d.email ? "email" : "call");
   const [busy, setBusy] = useState(false),
     [feedback, setFeedback] = useState(""),
     [result, setResult] = useState("");
@@ -246,8 +238,9 @@ export function FollowUp({
   }, [voice.phase, voice.outreachCall, voice.error, voice.setExpanded, member.id, editable, d, booking, result, note]);
   const picker = (label: string) => (
     <label className="out-number">
-      {label}
+      <span>{label === "Outcome number" ? "Number" : "To"}</span>
       <select
+        aria-label={label}
         value={phone}
         disabled={busy || !!voice.outreachCall}
         onChange={(e) => {
@@ -282,9 +275,12 @@ export function FollowUp({
           </span>
           <div>
             <h2>{title}</h2>
-            <p>{[d.businessName && (d.ownerName || d.contactName), displayPhone(phone)].filter(Boolean).join(" · ")}</p>
+            <p>{d.businessName && (d.ownerName || d.contactName)
+              ? <>{d.ownerName || d.contactName}{phone && <span className="out-heading-phone"> · {displayPhone(phone)}</span>}</>
+              : displayPhone(phone)}</p>
           </div>
         </div>
+        {navigation}
         <button
           ref={detailsToggle}
           className="conversation-icon-button conversation-details-toggle"
@@ -318,6 +314,7 @@ export function FollowUp({
           editable && (
             <button
               className="conversation-button"
+              aria-label="Book appointment"
               onClick={() => {
                 if (!booking && canBookWithOutcome)
                   setBooking({ outcome: result, note, phone, revision: revision.current });
@@ -327,7 +324,7 @@ export function FollowUp({
               }}
             >
               <CalendarClock size={15} />
-              Book appointment
+              <span>Book<span className="out-book-label"> appointment</span></span>
             </button>
           )
         )}
@@ -336,12 +333,18 @@ export function FollowUp({
       {editable && (
         <ConversationDock<Tab>
           channel={tab}
-          tabs={["sms", "call", "note", "log"]}
+          tabs={["call", "sms", "email", "note", "log"]}
           onSelect={setTab}
-          shortViewport={shortViewport}
+          shortViewport={false}
           reveal={reveal}
-          collapsed
+          inline
         >
+          <div role="tabpanel" id="conversation-compose-email" className="conversation-composer-slot"
+            aria-labelledby="conversation-tab-email" hidden={tab !== "email"}>
+            {member.outcome === "Do not contact" ? <p className="out-hint">This contact requested no further outreach.</p> :
+              d.email ? <OutreachEmail key={d.email} memberId={member.id} email={d.email} userId={channels.user} active={tab === "email"} />
+              : <p className="out-hint">Add an email address in Details.</p>}
+          </div>
           <div
             className="conversation-composer-slot"
             id="conversation-compose-sms"
@@ -349,7 +352,10 @@ export function FollowUp({
             aria-labelledby="conversation-tab-sms"
             hidden={tab !== "sms"}
           >
-            {phones.length > 0 && picker("Contact number")}
+            <div className="out-text-address">
+              {phones.length > 0 && picker("Contact number")}
+              {channels.number && <span>From {displayPhone(channels.number.phone)}</span>}
+            </div>
             {!phone || blocked("sms") ? (
               unavailable
             ) : !channels.number ? (
@@ -385,12 +391,12 @@ export function FollowUp({
             aria-labelledby="conversation-tab-call"
             hidden={tab !== "call"}
           >
-            {phones.length > 0 && picker("Contact number")}
-            {!phone || blocked("call") ? (
-              unavailable
-            ) : (
-              <VoiceCallComposer key={phone} outreach={{ id: member.id, phone, name: title }} />
-            )}
+            <div className="out-dial">
+              {phones.length > 0 && picker("Contact number")}
+              {!phone || blocked("call") ? unavailable : (
+                <VoiceCallComposer key={phone} outreach={{ id: member.id, phone, name: title, mode: callMode, setMode: setCallMode }} />
+              )}
+            </div>
           </div>
           <div
             id="conversation-compose-note"
@@ -489,7 +495,7 @@ export function FollowUp({
               {result === "Do not contact" && (
                 <p>This blocks calls and texts to {displayPhone(phone)} across the workspace.</p>
               )}
-              <p role="status">{feedback}</p>
+              {feedback && <p role="status">{feedback}</p>}
               <div className="out-actions">
                 {!appointment?.upcoming && canBookWithOutcome && (
                   <button

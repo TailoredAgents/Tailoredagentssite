@@ -30,6 +30,7 @@ export function ConversationDock<T extends Channel>({
   children,
   reveal = 0,
   collapsed = false,
+  inline = false,
 }: {
   channel: T;
   tabs: readonly T[];
@@ -38,6 +39,7 @@ export function ConversationDock<T extends Channel>({
   children: ReactNode;
   reveal?: number;
   collapsed?: boolean;
+  inline?: boolean;
 }) {
   const [mode, setMode] = useState<"compact" | "expanded" | "hidden" | "auto-hidden">(collapsed ? "hidden" : "compact");
   const hidden = mode === "hidden" || mode === "auto-hidden";
@@ -56,9 +58,9 @@ export function ConversationDock<T extends Channel>({
   useLayoutEffect(() => {
     if (lastReveal.current === reveal) return;
     lastReveal.current = reveal;
-    setMode("expanded");
+    setMode(inline ? "compact" : "expanded");
     shell.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
-  }, [reveal]);
+  }, [reveal, inline]);
   useLayoutEffect(() => {
     const body = shell.current?.querySelector(".conversation-composer-body");
     if (body) body.scrollTop = 0;
@@ -81,7 +83,8 @@ export function ConversationDock<T extends Channel>({
                 tabIndex={channel === value ? 0 : -1}
                 onClick={() => {
                   onSelect(value);
-                  if (value === "log") setMode("expanded");
+                  if (inline) setMode("compact");
+                  else if (value === "log") setMode("expanded");
                   else openChannel();
                 }}
                 onKeyDown={(event) => {
@@ -94,7 +97,8 @@ export function ConversationDock<T extends Channel>({
                         ? tabs.length - 1
                         : (index + (event.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length;
                   onSelect(tabs[next]);
-                  openChannel();
+                  if (inline) setMode("compact");
+                  else openChannel();
                   document.getElementById("conversation-tab-" + tabs[next])?.focus();
                 }}
               >

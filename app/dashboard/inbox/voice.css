@@ -183,8 +183,8 @@
   .voice-call-composer .voice-composer-heading { display: none; }
   .voice-call-composer .voice-field.voice-call-destination input { font-size: 16px; padding-inline: 10px; }
   .voice-call-composer .voice-call-actions > .voice-button { min-width: 138px; padding-inline: 10px; gap: 6px; font-size: 13px; }
-  .conversation-thread-pane:has(#conversation-tab-call[aria-selected="true"]) { grid-template-rows: auto auto minmax(48px, 1fr) auto; }
-  .conversation-composer-shell:has(#conversation-tab-call[aria-selected="true"]) { max-height: min(320px, 44dvh); scroll-padding: 52px 0 0; }
+  :where(.conversation-workspace:not(.outreach)) .conversation-thread-pane:has(#conversation-tab-call[aria-selected="true"]) { grid-template-rows: auto auto minmax(48px, 1fr) auto; }
+  :where(.conversation-workspace:not(.outreach)) .conversation-composer-shell:has(#conversation-tab-call[aria-selected="true"]) { max-height: min(320px, 44dvh); scroll-padding: 52px 0 0; }
   .conversation-composer-tabs:has(#conversation-tab-call) { gap: 3px; }
   .conversation-composer-tabs:has(#conversation-tab-call) > button { padding-inline: 9px; gap: 5px; min-width: 0; }
   .conversation-composer-tabs:has(#conversation-tab-call) > button svg { width: 14px; }

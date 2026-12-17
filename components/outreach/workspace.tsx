@@ -11,6 +11,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   MessagesSquare,
   RefreshCw,
   Search,
@@ -270,7 +272,8 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
   const [importing, setImporting] = useState(false),
     [receipt, setReceipt] = useState("");
   const { active, selected, page, filter, q, report } = data;
-  const { workspace, shortViewport } = useConversationViewport();
+  const { workspace } = useConversationViewport();
+  const [callMode, setCallMode] = useState<"browser" | "phone" | null>(null);
   const [details, setDetails] = useState(false);
   const [pane, setPane] = useState(detailOpen && selected ? "thread" : "conversations");
   const appointment = report?.appointment;
@@ -282,8 +285,17 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
   const selectedId = selected?.id;
   useEffect(() => {
     setPane(detailOpen && selectedId ? "thread" : "conversations");
-    setDetails(false);
-  }, [selectedId, detailOpen, active?.id]);
+    if (!window.matchMedia("(min-width: 1260px)").matches) setDetails(false);
+    const item = workspace.current?.querySelector<HTMLElement>(".conversation-list-item.is-selected");
+    if (item?.offsetParent) item.scrollIntoView({ block: "nearest" });
+  }, [selectedId, detailOpen, active?.id, workspace]);
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1260px)");
+    const update = () => setDetails(wide.matches);
+    update();
+    wide.addEventListener("change", update);
+    return () => wide.removeEventListener("change", update);
+  }, []);
   useEffect(() => {
     if (importing) dialog.current?.showModal();
   }, [importing]);
@@ -459,7 +471,8 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
                 className={"conversation-list-item " + (selected?.id === m.id ? "is-selected" : "")}
                 href={go(page, m.id)}
                 onClick={() => {
-                  if (m.id === selected?.id) setPane("thread");
+                  // Let a pending list-to-thread navigation finish before showing its controls.
+                  if (detailOpen && m.id === selected?.id) setPane("thread");
                 }}
               >
                 <span className="conversation-avatar" aria-hidden="true">
@@ -514,10 +527,25 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
               if (!details) requestAnimationFrame(() => detailsBack.current?.focus());
             }}
             appointment={appointment}
-            shortViewport={shortViewport}
+            callMode={callMode}
+            setCallMode={setCallMode}
+            navigation={<nav className="out-step" aria-label="Move through contacts">
+              {([-1, 1] as const).map(delta => {
+                const target = data.members.find(m => m.position === selected.position + delta);
+                const label = delta < 0 ? "Previous contact" : "Next contact";
+                const Icon = delta < 0 ? ChevronLeft : ChevronRight;
+                const position = selected.position + delta;
+                return position < 0 || position >= data.total
+                  ? <button key={delta} disabled aria-label={label}><Icon size={17}/></button>
+                  : <Link key={delta} scroll={false} prefetch={false} aria-label={label} title={label}
+                      href={target ? go(page, target.id) : go(page + delta) + "&view=" + (delta > 0 ? "first" : "last")}>
+                      <Icon size={17}/>
+                    </Link>;
+              })}
+            </nav>}
             onNext={(message) => {
               setReceipt(message);
-              router.push(go(1) + "&next=1");
+              router.push(go(1) + "&next=1", { scroll: false });
             }}
           />
         ) : (

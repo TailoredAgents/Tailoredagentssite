@@ -1,16 +1,20 @@
 # Outreach workspace implementation plan
 
-## Working a list — December 15, 2026
+## Working a list — December 16, 2026
 
 Open **Prospecting → Outreach** to work a cold list. **Sales → Deal pipeline → Import deals** is for creating opportunities and matching dialer results.
 
 1. Import a CSV or select a list. Search within **All**, **New**, **Callbacks**, **Replies** or **Completed**. Callbacks include both due and future calls. Completed shows worked contacts with no pending callback or new reply.
-2. Select a contact. On phones, switch between **Contacts**, **Thread** and **Details**. On desktop, toggle Details to make room for history. The newest activity is at the bottom. Expand **Recording & analysis** for available call recordings.
-3. Check the number before using **Call** or **SMS**. **Note** saves a team-only note without counting a contact attempt or changing assignment.
+2. Select a contact. On a wide screen, the contact list, timeline and details are visible together. Collapse Details for more room. On phones, use **Contacts**, **Thread** and **Details**. Previous and next arrows follow the displayed list order, including page boundaries. They never dial or save an outcome. Save changes before switching contacts.
+3. **Call** opens ready for a number check. The business line is shown below the number. If the line has a verified callback number, **My phone** rings it first. Answer and press 1 to connect. For **Browser audio**, connect the phone once and then choose **Call now**. The selected method carries over while you work the list. Changing a method or opening a contact never starts a call. Replies open in SMS. Email-only contacts open in Email.
 4. When an Outreach call ends with that contact open, **Log outcome** opens for review. You can also open it manually. Select an outcome, enter any callback or notes and choose **Save & next** to continue within the current search and filter. Ending a call alone never records an outcome.
 5. After **Reached owner** or **Reached staff**, choose **Book meeting**, review the handoff and confirm with **Book & next**. The appointment and wrap-up save together. To book separately, use **Book appointment** in the thread header.
 
-Local desktop and phone checks used isolated lists and simulated phone service. They do not establish production delivery or recording availability.
+The timeline stays empty until the first event. New calls, texts and internal notes appear at the bottom. Expand **Recording & analysis** for available call recordings. **Note** saves a team-only note without changing assignment or counting a contact attempt.
+
+**SMS** uses the selected number. Text drafts stay separate by number while the contact is open. **Email** loads available sending mailboxes on demand. Check the sender and recipient, save a private draft or explicitly send from the existing Inbox composer. Saved drafts are scoped to the mailbox, employee and list entry. The server rechecks the address, workspace, permission and email suppression before a new send. An entry marked Do not contact cannot start an Outreach email. Review mail replies and delivery in Inbox. Email sends do not automatically log a call outcome.
+
+Local verification on December 16 used isolated lists and simulated phone and mail services. Fourteen desktop and phone browser checks passed across contact import, editing, navigation, dialing, wrap-up, callbacks, booking, text drafts and email. The checks included switching contact numbers without mixing drafts and verifying navigation placed no calls. Production device setup, delivery and recording availability still require a live check.
 
 ## Original implementation plan
 

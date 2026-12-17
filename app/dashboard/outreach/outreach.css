@@ -37,8 +37,7 @@
 .outreach .conversation-work-bar .conversation-button { min-height:36px; padding:6px 10px; font-size:13px; }
 .outreach .conversation-composer-slot .voice-call-controls { grid-template-columns:1fr; }
 .outreach .voice-call-actions { justify-content:flex-end; }
-.outreach .conversation-composer-shell:has(#conversation-compose-log:not([hidden])) { max-height:100%; }
-.outreach .conversation-thread-pane:has(#conversation-compose-log:not([hidden])) .conversation-composer-shell[data-mode="compact"] { max-height:55%; }
+
 .outreach dialog { width:min(94vw,620px); margin:auto; padding:16px; border:1px solid var(--workspace-line); border-radius:14px; background:var(--workspace-surface); color:var(--workspace-ink); }
 .outreach dialog::backdrop { background:rgb(10 20 40 / .48); }
 .outreach dialog > button { float:right; }
@@ -57,4 +56,111 @@
   .outreach .conversation-work-bar .conversation-button { min-height:44px; }
   .outreach .conversation-list-pane { overflow-y:auto; }
   .outreach .conversation-list-scroll { min-height:140px; }
+}
+
+/* Keep the contact, timeline and current action in place while working a list. */
+@media (min-width:1260px) {
+  .outreach .conversation-frame:not(.is-details-closed) {
+    grid-template-columns:clamp(230px,20vw,282px) minmax(0,1fr) clamp(232px,19vw,278px);
+  }
+  .outreach .conversation-frame:not(.is-details-closed) .conversation-thread-pane { display:grid; }
+}
+.outreach .conversation-thread-heading { gap:6px; padding-inline:14px; }
+.outreach .conversation-thread-identity { flex:1; }
+.outreach .out-step { display:flex; }
+.outreach .out-step :is(a,button) {
+  display:grid; place-items:center; width:34px; height:36px; border:0;
+  border-radius:7px; background:none; color:var(--workspace-muted);
+}
+.outreach .out-step a:hover { color:var(--workspace-ink); background:var(--workspace-soft); }
+.outreach .out-step button:disabled { opacity:.32; cursor:default; }
+.outreach .conversation-timeline { background:var(--workspace-surface); }
+.outreach .out-detail .out-fields { grid-template-columns:minmax(0,1fr); }
+.outreach .out-detail dd { margin:2px 0 0; font-size:14px; }
+.outreach .out-detail .out-head h2 { font-size:16px; }
+.outreach .out-detail h3 { font-size:14px; font-weight:600; margin:0 0 5px; }
+.outreach .out-detail section p { font-size:13px; color:var(--workspace-muted); }
+.outreach .out-receipt { font-size:13px; }
+.outreach .conversation-composer-shell { --out-pad:16px; }
+.outreach .conversation-composer-shell[data-mode=compact]:has(:is(#conversation-compose-log,#conversation-compose-email,#conversation-compose-sms):not([hidden])) { max-height:min(440px,calc(var(--conversation-available-height,100dvh) * .64)); }
+.outreach .conversation-composer-shell[data-mode="compact"] { max-height:min(390px,calc(var(--conversation-available-height,100dvh) * .55)); }
+.outreach .conversation-composer-toolbar { border:0; padding:4px 6px 0; }
+.outreach .conversation-composer-tabs { gap:1px; align-items:center; }
+.outreach .conversation-composer-tabs button {
+  border:0; border-radius:7px; padding:7px 10px; min-height:36px; font-size:14px;
+  display:inline-flex; align-items:center; gap:6px; font-weight:550; color:var(--workspace-muted);
+}
+.outreach .conversation-composer-tabs button[aria-selected=true] { color:var(--workspace-blue); background:var(--workspace-soft); }
+.outreach .conversation-composer-body { scrollbar-gutter:auto; }
+.outreach .out-dial {
+  padding:6px var(--out-pad) 12px; display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px;
+}
+.outreach .out-dial :is(.voice-call-composer,.voice-call-content,form) { display:contents; }
+.outreach .out-dial .voice-call-controls { padding:0; position:static; display:flex; margin-left:auto; align-items:center; }
+.outreach .out-dial .voice-call-actions > .voice-button { width:auto; min-width:115px; min-height:42px; height:42px; border-radius:9px; font-size:14px; }
+.outreach .out-dial .voice-call-origin { order:2; margin:0; font-size:12px; gap:4px; }
+.outreach .out-dial .voice-call-origin strong { color:inherit; font-weight:500; }
+.outreach .out-dial .voice-call-line-picker { order:0; }
+.outreach .out-dial .voice-phone-help { order:3; margin:0; font-size:12px; }
+.outreach .out-dial .voice-feedback { order:4; flex-basis:100%; }
+.outreach .out-dial::after { content:""; flex-basis:100%; order:1; height:0; }
+.outreach .out-dial .voice-setup-notice { padding:0; border:0; background:none; font-size:13px; }
+.outreach .out-dial .out-hint { padding:0; font-size:13px; }
+.outreach .conversation-composer-shell :is(.out-number:not(.out-form *),.out-route,.out-from,.voice-call-line-picker) {
+  display:flex; align-items:center; gap:5px; padding:0; min-width:0; max-width:100%; color:var(--workspace-muted); font-size:13px;
+}
+.outreach .conversation-composer-shell :is(.out-route,.out-from,.out-number:not(.out-form *),.voice-call-line-picker) select {
+  width:auto; min-width:0; max-width:100%; padding:6px 3px; min-height:38px;
+  background:transparent; border:0; border-radius:6px; color:var(--workspace-ink); font-size:14px; font-weight:550;
+}
+.outreach .conversation-composer-shell select:hover { background:var(--workspace-soft); }
+.outreach .conversation-composer-shell select option { background:var(--workspace-surface); color:var(--workspace-ink); }
+.outreach .out-text-address { display:flex; align-items:center; flex-wrap:wrap; gap:2px 16px; padding-inline:var(--out-pad); color:var(--workspace-muted); font-size:12px; }
+.outreach .out-email .out-from { margin:6px var(--out-pad) 0; overflow-wrap:anywhere; }
+.outreach .out-email .out-from strong { font-weight:500; color:var(--workspace-ink); }
+.outreach .out-email .inbox-composer-fields { grid-template-columns:minmax(0,1fr); gap:5px; }
+.outreach .out-email .inbox-field:not(.inbox-message-field) { display:flex; align-items:center; gap:8px; }
+.outreach .out-email .inbox-field:not(.inbox-message-field) span { flex:none; color:var(--workspace-muted); font-size:13px; font-weight:400; }
+.outreach .out-email .inbox-field input { min-width:0; min-height:32px; height:32px; padding:3px 0; background:transparent; border:0; border-radius:0; font-size:14px; }
+.outreach .out-email .inbox-field input[name=subject] { border-bottom:1px solid var(--workspace-line); }
+.outreach :is(.out-email,#conversation-compose-sms) .inbox-message-field > span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.outreach .out-email .inbox-composer-fields > :not(.inbox-field), .outreach .out-email .inbox-message-field { grid-column:1/-1; }
+.outreach .conversation-composer-shell :is(.out-form,.inbox-composer) { padding:6px var(--out-pad) 10px; gap:7px; }
+.outreach .conversation-composer-shell :is(.inbox-composer-actions,.out-actions) { margin:0; box-shadow:none; padding:4px 0; }
+.outreach .conversation-composer-shell :is(.inbox-button,.conversation-button) { border-radius:9px; min-height:40px; }
+.outreach .conversation-composer-shell :is(.out-form,.inbox-field) textarea { border:0; background:var(--workspace-soft); border-radius:9px; resize:vertical; padding:10px 12px; }
+.outreach .conversation-composer-shell .inbox-action-message:empty { display:none; }
+.outreach .conversation-composer-shell .out-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr)); }
+.outreach .out-form :is(input,select) { min-height:40px; padding:6px; font-size:14px; }
+.outreach .out-form textarea { min-height:54px; }
+.outreach .conversation-composer-shell :is(.out-actions,.inbox-composer-actions):has(> button:only-child) { justify-content:flex-end; }
+.outreach .conversation-composer-shell .out-hint { font-size:14px; }
+@container (max-width:620px) {
+  .outreach .conversation-composer-toolbar .conversation-composer-tabs button svg { display:none; }
+  .outreach .conversation-composer-toolbar .conversation-composer-tabs button { padding-inline:8px; font-size:13px; }
+  .outreach .out-dial { gap:3px 8px; }
+  .outreach .out-route span { display:none; }
+  .outreach .conversation-composer-shell :is(.out-route,.out-number:not(.out-form *)) select { font-size:13px; }
+}
+@container (max-width:470px) {
+  .outreach .conversation-composer-toolbar { padding-inline:2px; }
+  .outreach .conversation-composer-toolbar .conversation-composer-tabs { padding:0; justify-content:space-around; }
+  .outreach .conversation-composer-toolbar .conversation-composer-tabs:has(#conversation-tab-call) button { padding-inline:4px; font-size:12px; }
+  .outreach .conversation-composer-size button { width:32px; min-width:32px; }
+  .outreach .out-dial { padding:4px 12px 10px; justify-content:space-between; }
+  .outreach .out-dial .voice-call-controls { order:5; width:100%; margin:6px 0 0; }
+  .outreach .out-dial .voice-call-actions, .outreach .out-dial .voice-call-actions > .voice-button { width:100%; }
+  .outreach .out-dial .voice-call-origin { flex-basis:100%; }
+  .outreach .out-dial::after { display:none; }
+  .outreach .conversation-composer-shell .out-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .outreach .out-form .out-fields label:has([type=datetime-local]) { grid-column:1/-1; }
+  .outreach .conversation-composer-shell .out-form { padding-inline:12px; }
+}
+@container (max-width:365px) {
+  .outreach .conversation-composer-size button:first-child { display:none; }
+}
+
+@media (max-width:620px) {
+  .outreach[data-short=true] :is(.out-book-label,.out-heading-phone) { display:none; }
+  .outreach .out-step :is(a,button) { width:36px; height:44px; }
 }

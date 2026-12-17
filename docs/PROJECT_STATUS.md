@@ -16,6 +16,8 @@ December 15, 2026 — [Home](OPERATING_MODEL_GUIDE.md#start-on-home) combines Ov
 
 December 15, 2026 — [Dashboard appearance](DASHBOARD_APPEARANCE.md) uses Charcoal for Dark and for System on dark devices. Existing preferences still apply. The public site and standalone Mail app have separate styles.
 
+December 16, 2026 — [Outreach calling](OUTREACH_WORKSPACE_PLAN.md) opens a compact dialer beside the list, remembers the calling method while working through contacts and keeps the timeline available during wrap-up. Email uses the existing Mail grant and private draft service. Production calling, device readiness and delivery require separate confirmation.
+
 December 15, 2026 — [Inbox](UNIFIED_INBOX.md) and [Outreach](OUTREACH_WORKSPACE_PLAN.md) now share conversation controls and compact call and text history. Outreach adds contact filters, internal notes and post-call wrap-up with appointment booking. Local browser checks used test data and simulated calls. Signed-in production acceptance and real provider checks remain separate.
 
 December 15, 2026 — [Sales navigation](OPERATING_MODEL_GUIDE.md#where-to-work-a-lead) separates **Prospecting** (Social Opportunities and Outreach) from **Sales** (Leads & prospects and Deal pipeline). Meetings & notes is in Daily work. Partners is in Workspace. Existing links and permissions still apply.

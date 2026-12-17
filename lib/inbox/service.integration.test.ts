@@ -241,6 +241,25 @@ describe.skipIf(!databaseUrl)(
         status: "accepted",
       });
     });
+    it("binds Outreach mail to a current contact and preserves the mailbox draft", async () => {
+      const id = randomUUID(), list = randomUUID();
+      await pool.query("INSERT INTO outreach_lists(id,workspace_id,name) VALUES($1,$2,$3)",[list,workspace,list]);
+      await pool.query(`INSERT INTO outreach_members(id,list_id,workspace_id,identity_key,details)
+        VALUES($1,$2,$3,'entry','{"email":"prospect@example.test"}')`,[id,list,workspace]);
+      const mail = compose({composeKey:"outreach:"+id});
+      await saveDraft(owner, compose({text:"Independent Inbox draft"}));
+      await saveDraft(owner,mail);
+      await expect(sendInboxMessage(owner,{...mail,to:"different@example.test"})).rejects.toThrow(/address changed/);
+      await pool.query("UPDATE outreach_members SET outcome='Do not contact' WHERE id=$1",[id]);
+      await expect(sendInboxMessage(owner,mail)).rejects.toThrow();
+      expect(gateway.send).not.toHaveBeenCalled();
+      await pool.query("UPDATE outreach_members SET outcome=NULL WHERE id=$1",[id]);
+      expect((await sendInboxMessage(owner,mail)).sendState).toBe("accepted");
+      expect((await sendInboxMessage(owner,mail)).sendState).toBe("accepted");
+      expect(gateway.send).toHaveBeenCalledTimes(1);
+      const rows=await pool.query("SELECT body FROM inbox_drafts WHERE workspace_id=$1",[workspace]);
+      expect(rows.rows).toEqual([{body:"Independent Inbox draft"}]);
+    });
     afterAll(async () => {
       await pool?.end();
       delete (globalThis as { tailoredAgentsDatabasePool?: Pool })

@@ -31,7 +31,7 @@ export const conversationSchema = threadSchema.extend({
 });
 export const draftSchema = z.object({
   expectedDraft:draftRevisionSchema.nullable().optional(),
-  composeKey: z.string().regex(/^(contact|lead):[0-9a-f-]{36}$/i).optional(),
+  composeKey: z.string().regex(/^(contact|lead|outreach):[0-9a-f-]{36}$/i).optional(),
   mailboxId: providerId,
   threadId: optionalProviderId,
   text: z.string().max(50000).default(""),
