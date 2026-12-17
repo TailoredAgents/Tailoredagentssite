@@ -373,6 +373,7 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   await expect(panel.locator(".voice-connection-state")).toContainText("Call in progress",{timeout:35000});
   await panel.getByRole("button",{name:"End call",exact:true}).click();
   await expect(page.getByLabel("Outcome number")).toHaveValue("+16785550101",{timeout:20000});
+  await expect(page.getByLabel("Link to call")).not.toHaveValue("");
   await expect(page.getByLabel("Call outcome")).toHaveValue("");
   await page.getByLabel("Call outcome").selectOption("Reached owner");
   await page.getByLabel("Callback (Eastern)").fill("2031-08-15T11:00");
@@ -380,6 +381,22 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   await page.getByRole("button",{name:"Save & next"}).click();
   await expect(page.getByRole("region",{name:"Conversation",exact:true}).getByRole("heading",{name:"Second Shop"})).toBeVisible();
   expect((await control(request,"inspect")).connects).toHaveLength(1);
+  if(info.project.name==="phone")await page.getByRole("button",{name:"Contacts",exact:true}).click();
+  await page.getByRole("button",{name:"Performance",exact:true}).click();
+  const perf=page.getByRole("dialog",{name:"My performance"});
+  await perf.getByLabel("Performance list").selectOption(listId);
+  await expect(perf.getByRole("button",{name:/Prospect dials/})).toContainText("1",{timeout:30000});
+  await expect(perf.getByRole("button",{name:/Decision-makers/})).toContainText("1");
+  await expect(perf.getByText("Example Garage",{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath("performance.png")});
+  await perf.getByLabel("Spoke with at Example Garage").selectOption("Staff");
+  await expect(perf.getByRole("button",{name:/Decision-makers/}).locator("strong")).toHaveText("0");
+  await expect(perf.getByLabel("Spoke with at Example Garage")).toHaveValue("Staff");
+  await perf.getByLabel("Period").selectOption("week");
+  await expect(perf.getByText("Example Garage",{exact:true})).toBeVisible();
+  await perf.getByRole("button",{name:"Close performance"}).click();
+  if(info.project.name==="phone")await page.getByRole("button",{name:"Thread",exact:true}).click();
+  await expect(page.getByRole("region",{name:"Conversation",exact:true}).getByRole("heading",{name:"Second Shop"})).toBeVisible();
 });
 
 test("Outreach keeps one inline dialer and remembers the device across contacts",async({page,request},info)=>{

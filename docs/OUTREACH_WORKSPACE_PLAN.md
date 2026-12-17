@@ -1,6 +1,17 @@
 # Outreach workspace implementation plan
 
-The [Performance and call coaching plan](OUTREACH_COACHING_PLAN.md) includes a [first-session checklist](OUTREACH_COACHING_PLAN.md#first-calling-session-with-todays-product) for the current workspace. Individual reporting and coaching are planned.
+## My performance — December 17, 2026
+
+Open **Outreach → Performance**. On phones, open **Contacts** and tap the chart icon. The report starts with your calls today across all lists. Choose This week (Monday onward) or Date range, then a list if desired. Dates use Eastern time. Select any metric for its records. Refresh for new results. Closing the report keeps the current contact and your work in place.
+
+- Use your own login. After hanging up, check the linked call and save the result. Use **Book & next** to tie a meeting to that call. If you reload, **Log outcome** offers recent calls without saved outcomes for the selected number from the past 24 hours. Select the correct call when there are several. Choose **Manual outcome** for work outside the dialer.
+- For staff who make buying decisions, choose **Decision-maker** under **Spoke with**. On a decline or opt-out, record who answered when known. Correct this classification in the report using the dropdown on the call. The change is audited and preserves the original disposition, notes and contact blocks.
+- Mark test calls **Internal test** during wrap-up. The report excludes them from the funnel. Use a separate test list since the existing list header tracks shared list activity.
+- Dials require confirmed prospect-side activity. Missing provider evidence goes under **Unverified attempts**. Connected time can include voicemail. A human conversation requires both a connection and a linked human outcome. Unlogged calls remain visible under **Needs outcome**. The report shows active bookings made in the period separately from conversion on calls made in the period. Cancellations can change prior conversion rates.
+- **Callbacks on time** uses the first verified follow-up dial to the same entry and number against the due time. Review the underlying commitments for overdue, upcoming, replaced and late calls. The saved callback is still your reminder. Save a new result after following up.
+- New tracking begins with migration 0092 and the corresponding application deployment. Older list totals and timelines remain available. Reports support up to 366 days and 10,000 events per selection.
+
+See the [Performance and call coaching plan](OUTREACH_COACHING_PLAN.md) for the [first-session checklist](OUTREACH_COACHING_PLAN.md#first-calling-session-with-todays-product), metric definitions and planned recording reviews.
 
 ## Working a list — December 16, 2026
 

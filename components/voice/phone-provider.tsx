@@ -11,7 +11,7 @@ import { BrowserPhonePanel } from "./phone-panel";
 type Phase = "idle" | "incoming" | "connecting" | "ringing" | "active" | "reconnecting" | "ending" | "uncertain";
 type CallTarget = { outreachId?: string; mode?: "browser" | "phone"; lineId: string; to: string; conversationId?: string; recipient?: { kind: "contact" | "lead"; id: string }; name?: string };
 type PhoneContext = {
-  outreachCall: {memberId:string; phone:string} | null;
+  outreachCall: {memberId:string; phone:string; callId:string} | null;
   workspace: VoiceWorkspace; readOnly: boolean; lineId: string; setLineId: (id: string) => void;
   connection: "disconnected" | "connecting" | "ready"; receiving: boolean; phase: Phase; error: string;
   activeCall: VoiceCall | null; callerName: string; muted: boolean; elapsed: number;
@@ -175,7 +175,7 @@ export function VoicePhoneProvider({ workspace, readOnly, children }: { workspac
     try {
       const intent = await createVoiceIntentAction({...target,mode:"phone",requestId:intentRequest.current.requestId});
       if (generation.current !== attempt) { await endVoiceCallAction({callId:intent.callId}); return; }
-      if (target.outreachId) setOutreachCall({memberId:target.outreachId,phone:target.to});
+      if (target.outreachId) setOutreachCall({memberId:target.outreachId,phone:target.to,callId:intent.callId});
       callIdRef.current = intent.callId;
       setActiveCall(await getVoiceCallAction(intent.callId));
       if (generation.current !== attempt) return;
@@ -205,7 +205,7 @@ export function VoicePhoneProvider({ workspace, readOnly, children }: { workspac
       const intent = await createVoiceIntentAction({ lineId: target.lineId, to: target.to, conversationId: target.conversationId, recipient: target.recipient, outreachId: target.outreachId, requestId: intentRequest.current.requestId });
       ownCallId = intent.callId;
       if (generation.current !== attempt || deviceRef.current !== device) { await endVoiceCallAction({ callId: intent.callId }); return; }
-      if (target.outreachId) setOutreachCall({memberId:target.outreachId,phone:target.to});
+      if (target.outreachId) setOutreachCall({memberId:target.outreachId,phone:target.to,callId:intent.callId});
       callIdRef.current = intent.callId;
       const detail = await getVoiceCallAction(intent.callId);
       if (generation.current !== attempt || deviceRef.current !== device) { await endVoiceCallAction({ callId: intent.callId }); return; }

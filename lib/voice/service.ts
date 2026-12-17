@@ -552,8 +552,9 @@ export async function createVoiceIntent(
         i.mode === "phone" ? line.callback_phone : null,
       ],
     );
-    if (i.outreachId) await db.query(`INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,phone,call_id)
-      VALUES($1,$2,$3,$4,$5)`,[i.outreachId,context.user.id,"call:"+callId,i.to,callId]);
+    if (i.outreachId) await db.query(`INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,phone,call_id,follows_up)
+      VALUES($1,$2,$3,$4,$5,(SELECT a.id FROM outreach_attempts a JOIN outreach_members m ON m.id=a.member_id
+        WHERE m.id=$1 AND a.phone=$4 AND a.callback_due=m.callback_at ORDER BY a.occurred_at DESC LIMIT 1))`,[i.outreachId,context.user.id,"call:"+callId,i.to,callId]);
     await db.query(
       "INSERT INTO voice_intents(id,workspace_id,actor_user_id,request_id,payload_hash,line_id,call_id,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
       [
@@ -1099,6 +1100,22 @@ function durationOf(raw: string | undefined) {
     throw new VoiceInputError("The call duration is invalid.");
   return Number(raw);
 }
+// Only a verified customer leg establishes a prospect dial. The parent
+// can complete without ever reaching a prospect (personal callback mode).
+async function recordProspectLeg(db: PoolClient, call: CallRow, status: string, seconds: number | null, timestamp?: string) {
+  const at = timestamp && Number.isFinite(Date.parse(timestamp)) ? new Date(timestamp) : new Date();
+  await db.query(`UPDATE outreach_attempts SET
+    prospect_started=LEAST(prospect_started,$2::timestamptz - make_interval(secs=>CASE WHEN $3='completed' THEN COALESCE($4::int,0) ELSE 0 END)),
+    prospect_answered=CASE WHEN $3 IN ('in-progress','completed') THEN LEAST(prospect_answered,
+      $2::timestamptz - make_interval(secs=>COALESCE($4::int,0))) ELSE prospect_answered END,
+    prospect_seconds=CASE WHEN $3='completed' THEN GREATEST(prospect_seconds,$4) ELSE prospect_seconds END,
+    prospect_ended=CASE WHEN $5>=4 THEN LEAST(prospect_ended,$2) ELSE prospect_ended END,
+    prospect_status=CASE WHEN prospect_status='completed' THEN prospect_status
+      WHEN $3='completed' OR prospect_ended IS NULL AND ($5>=4 OR prospect_answered IS NULL AND
+        (prospect_status IS DISTINCT FROM 'ringing' OR $5>=2)) THEN $3 ELSE prospect_status END
+    WHERE call_id=$1 AND tracking_started`, [call.id,at,status,seconds,ranks[status]]);
+}
+
 export async function receiveVoiceStatus(
   p: Record<string, string>,
   context: {
@@ -1108,7 +1125,7 @@ export async function receiveVoiceStatus(
   } = {},
 ) {
   const c = await callForCallback(p, context);
-  const status = statusSchema.parse(p.CallStatus);
+  const status = statusSchema.parse(p.CallStatus === "initiated" ? "queued" : p.CallStatus);
   return tx(c.workspace_id, null, async (db) => {
     const live = await getCallDb(db, c.workspace_id, c.id),
       leg = await bindLeg(db, live, p, context.leg);
@@ -1119,6 +1136,7 @@ export async function receiveVoiceStatus(
     )
       return;
     if (leg === "staff" && live.staff_sid !== p.CallSid) return;
+    if (leg === "customer") await recordProspectLeg(db,live,status,durationOf(p.CallDuration),p.Timestamp);
     const effectiveStatus = live.callback_phone && leg === "parent" && status === "completed" && !live.answered_at ? "no-answer" : status;
     await applyStatus(db, live, effectiveStatus, live.callback_phone && leg === "parent" ? null : durationOf(p.CallDuration), leg);
   });
@@ -1247,12 +1265,13 @@ export async function receiveVoiceDialAction(
       const childParams: Record<string,string> = { ...p, CallSid: p.DialCallSid, ParentCallSid: live.parent_sid! };
       // Dial action fields describe the parent; child identity is verified separately.
       delete childParams.From; delete childParams.To;
-      await bindLeg(
+      const leg = await bindLeg(
         db,
         live,
         childParams,
         live.direction === "outbound" ? "customer" : "staff",
       );
+      if (leg === "customer") await recordProspectLeg(db,live,status,duration,p.Timestamp);
     }
     const unacceptedForward = Boolean(live.forward_phone && !live.answered_at);
     await applyStatus(

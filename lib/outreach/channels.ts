@@ -28,8 +28,15 @@ export async function channelHistory(c: DashboardContext, memberId: string, phon
   const voiceLine=voice.webhookReady ? (await db.query(`SELECT l.id FROM voice_lines l JOIN voice_line_grants g ON g.line_id=l.id AND g.workspace_id=l.workspace_id
     WHERE l.workspace_id=$1 AND g.user_id=$2 AND l.account_sid=$3 AND l.phone=$4 AND g.can_read`,[ws,user,voice.accountSid,voice.phoneNumber])).rows[0] : null;
   const calls=[];
+  const pending:{id:string;phone:string;at:string}[]=[];
   if(voiceLine){
     const access=await lineAccess(db,c,voiceLine.id);
+    pending.push(...(await db.query(`SELECT v.id,a.phone,a.occurred_at::text AS at FROM outreach_attempts a
+      JOIN voice_calls v ON v.id=a.call_id JOIN voice_conversations t ON t.id=v.voice_conversation_id
+      WHERE a.member_id=$1 AND v.workspace_id=$2 AND v.actor_user_id=$3 AND v.line_id=$4 AND t.deleted_at IS NULL
+      AND a.prospect_started IS NOT NULL AND v.ended_at IS NOT NULL AND a.occurred_at>now()-interval '24 hours'
+      AND NOT EXISTS (SELECT FROM outreach_attempts r WHERE r.source_call_id=v.id)
+      ORDER BY a.occurred_at DESC LIMIT 10`,[memberId,ws,user,voiceLine.id])).rows);
     const ids=await db.query(`SELECT v.id FROM voice_calls v JOIN voice_conversations t ON t.id=v.voice_conversation_id
       LEFT JOIN outreach_attempts a ON a.call_id=v.id WHERE v.workspace_id=$1 AND v.line_id=$2 AND t.deleted_at IS NULL
       AND (a.member_id=$3 OR (a.id IS NULL AND t.remote_phone=ANY($4))) ORDER BY v.created_at DESC LIMIT 20`,[ws,voiceLine.id,memberId,phones]);
@@ -38,5 +45,5 @@ export async function channelHistory(c: DashboardContext, memberId: string, phon
   const blocks=(await db.query<{phone:string;channel:string}>("SELECT normalized_address AS phone,channel FROM crm_channel_preferences WHERE workspace_id=$1 AND normalized_address=ANY($2) AND status='blocked'",[ws,phones])).rows;
   const notes=(await db.query<{id:string;outcome:string;note:string;phone:string;at:string;actor:string}>(`SELECT a.id,a.outcome,a.note,a.phone,a.occurred_at::text AS at,u.name AS actor
     FROM outreach_attempts a JOIN outreach_members m ON m.id=a.member_id LEFT JOIN "user" u ON u.id=a.actor_user_id WHERE a.member_id=$1 AND m.workspace_id=$2 AND a.outcome IS NOT NULL ORDER BY a.occurred_at DESC LIMIT 30`,[memberId,ws])).rows;
-  return {number,messages,drafts,calls,blocks,notes,user};
+  return {number,messages,drafts,calls,blocks,notes,user,pending};
 }

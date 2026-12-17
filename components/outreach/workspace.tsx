@@ -3,6 +3,7 @@
 import { useConversationViewport } from "@/components/conversations/use-conversation-viewport";
 import { displayPhone } from "@/lib/conversations/phone-options";
 import { businessDateKey } from "@/lib/time";
+import { Performance } from "./performance";
 import { FollowUp } from "./follow-up";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -349,6 +350,7 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
           )}
         </div>
         <div className="conversation-header-actions">
+          {active && <Performance lists={data.lists}/>}
           <button className="conversation-icon-button" aria-label="Refresh history" onClick={() => router.refresh()}>
             <RefreshCw size={17} />
           </button>

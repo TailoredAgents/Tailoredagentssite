@@ -1,3 +1,6 @@
+import { bookOutreach,outreachTimes } from "@/lib/outreach/bookings";
+import { performanceReport } from "@/lib/outreach/performance";
+import { checkCall } from "@/lib/outreach/results";
 import { channelHistory } from "@/lib/outreach/channels";
 import { savePhoneNumber } from "@/lib/conversations/phone-numbers";
 import { deleteLead } from "@/lib/operations/delete-lead";
@@ -312,7 +315,57 @@ describe.skipIf(!url)(
       expect((await pool.query("SELECT id FROM outreach_attempts WHERE member_id=$1 AND call_id=$2",[id,intent.callId])).rowCount).toBe(1);
       await receiveVoiceOutbound({AccountSid:account,CallSid:sid(42),From:`client:${identity()}`,IntentToken:intent.intentToken});
       expect((await channelHistory(owner,id,[remote])).calls[0]).toMatchObject({id:intent.callId,conversationId:intent.conversationId});
+      const day=(offset:number)=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
+      const report=async()=> (await performanceReport(owner,{list,start:day(-1),end:day(1)})).rows;
+      expect(await report()).toMatchObject([{status:null,answered:false}]);
+      provider.fetch.mockResolvedValue({...phoneParent(43),parentCallSid:sid(42),to:remote,direction:"outbound-dial"});
+      const event={AccountSid:account,CallSid:sid(43),From:phone,To:remote,ParentCallSid:sid(42)};
+      for(const CallStatus of ["completed","completed","ringing"])
+        await receiveVoiceStatus({...event,CallStatus,CallDuration:"24"},{callId:intent.callId,leg:"customer"});
+      expect(await report()).toMatchObject([{status:"completed",answered:true,seconds:24}]);
+      const db=await pool.connect();
+      try {
+        expect(await checkCall(db,member,id,remote,intent.callId)).toBe(false);
+        expect(await checkCall(db,owner,id,remote,intent.callId)).toBe(true);
+      } finally {db.release();}
+      await pool.query("UPDATE booking_schedules SET generated_through=NULL WHERE workspace_id=$1 AND profile_slug='jeffrey'",[ws]);
+      const slot=(await outreachTimes(owner,"jeffrey",""))[0];
+      const revision=(await pool.query("SELECT xmin::text revision FROM outreach_members WHERE id=$1",[id])).rows[0].revision;
+      const booking={member:id,slot:slot.id,profile:"jeffrey",request:randomUUID(),kind:"call",person:"Fictional contact",phone:remote,address:"",note:"Check demo",
+        wrap:{outcome:"Reached owner",phone:remote,note:"Discuss scheduling",revision,callId:intent.callId}};
+      await bookOutreach(owner,booking);
+      expect(await bookOutreach(owner,booking)).toBe(slot.id);
+      expect(await report()).toMatchObject([{kind:"booking",booked:true},{kind:"call",role:"Owner",booked:true}]);
+      await pool.query("UPDATE outreach_members SET assigned_user_id=$2 WHERE id=$1",[id,member.user.id]);
+      expect((await performanceReport(member,{list,start:day(-1),end:day(1)})).rows).toHaveLength(0);
+      await pool.query("UPDATE booking_slots SET status='cancelled' WHERE id=$1",[slot.id]);
+      expect(await report()).toMatchObject([{kind:"booking",cancelled:true},{kind:"call",booked:false}]);
+      const follow=(await pool.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,phone,callback_due) VALUES($1,$2,'wrap:callback','Reached owner',$3,now()+interval '1 hour') RETURNING id",[id,owner.user.id,remote])).rows[0];
+      await pool.query("UPDATE outreach_members SET callback_at=(SELECT callback_due FROM outreach_attempts WHERE id=$2) WHERE id=$1",[id,follow.id]);
+      const retry=await createVoiceIntent(owner,{...input,requestId:randomUUID()});
+      expect((await report()).find(r=>r.kind==="callback")?.result).toBe("Upcoming");
+      await receiveVoiceOutbound({AccountSid:account,CallSid:sid(44),From:`client:${identity()}`,IntentToken:retry.intentToken});
+      provider.fetch.mockResolvedValue({...phoneParent(45),parentCallSid:sid(44),to:remote,direction:"outbound-dial"});
+      await receiveVoiceStatus({...event,CallSid:sid(45),ParentCallSid:sid(44),CallStatus:"no-answer"},{callId:retry.callId,leg:"customer"});
+      expect((await report()).find(r=>r.kind==="callback")?.result).toBe("On time");
+      expect((await report()).filter(r=>r.kind==="call")).toHaveLength(2);
       await expect(createVoiceIntent(owner,{...input,to:"+14045550199",requestId:randomUUID()})).rejects.toThrow("current number");
+    });
+    it("keeps missed personal callbacks out of dials, enforces Eastern dates and revokes report access",async()=>{
+      const list=(await pool.query("INSERT INTO outreach_lists(workspace_id,name) VALUES($1,$2) RETURNING id",[ws,randomUUID()])).rows[0].id;
+      const id=(await pool.query("INSERT INTO outreach_members(list_id,workspace_id,identity_key,details) VALUES($1,$2,'test',$3) RETURNING id",[list,ws,{phone:remote}])).rows[0].id;
+      await saveCallingPhone(owner,{lineId,phone:"4045550199"});
+      const intent=await createVoiceIntent(owner,{lineId,to:remote,outreachId:id,mode:"phone",requestId:randomUUID()});
+      provider.create.mockResolvedValue(phoneParent());
+      provider.fetch.mockResolvedValue(phoneParent());
+      await startPhoneCall(owner,{callId:intent.callId});
+      await receiveVoiceStatus({...phoneParams(),CallStatus:"no-answer"},{callId:intent.callId,leg:"parent"});
+      await pool.query("UPDATE outreach_attempts SET occurred_at='2026-03-09T03:59:59Z' WHERE call_id=$1",[intent.callId]);
+      const report=async(day:string)=>(await performanceReport(owner,{list,start:day,end:day})).rows;
+      expect(await report("2026-03-08")).toMatchObject([{status:null,answered:false}]);
+      expect(await report("2026-03-09")).toEqual([]);
+      await pool.query("DELETE FROM voice_line_grants WHERE line_id=$1 AND user_id=$2",[lineId,owner.user.id]);
+      expect(await report("2026-03-08")).toEqual([]);
     });
     it("uses each signed-in teammate's personal phone without changing incoming routing",async()=>{
       await saveVoiceGrant(owner,{lineId,userId:member.user.id,canRead:true,canCall:true,canReceive:false,canManageVoicemail:false});

@@ -8,6 +8,7 @@ import {authorizeSales} from "@/lib/sales/data";
 import {salesTransaction} from "@/lib/sales/service";
 import {CARD_WORKSPACE} from "@/lib/smart-cards/types";
 import {CardError} from "@/lib/smart-cards/http";
+import {checkCall, linkSchema, respondent} from "./results";
 import {outcomes} from "./outcomes";
 import {normalizePhone} from "@/lib/sales/import";
 
@@ -16,7 +17,7 @@ const inputSchema=z.object({
   member:z.uuid(),request:z.uuid(),slot:z.uuid(),profile:profileSchema,kind:z.enum(["visit","call"]),
   person:z.string().trim().max(300),phone:z.string().trim().max(50),address:z.string().trim().max(200),
   note:z.string().trim().max(2000),
-  wrap:z.object({outcome:z.enum(outcomes),note:z.string().trim().max(4000),phone:z.string().max(50),revision:z.string()}).optional(),
+  wrap:linkSchema.extend({outcome:z.enum(outcomes),note:z.string().trim().max(4000),phone:z.string().max(50),revision:z.string()}).optional(),
 });
 
 export async function outreachTimes(c:DashboardContext,profile:string,day:string){
@@ -43,13 +44,12 @@ export async function bookOutreach(c:DashboardContext,raw:unknown){
     const row=(await db.query("SELECT details,xmin::text AS revision FROM outreach_members WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[ws,v.member])).rows[0];
     if(!row)throw new CardError("This outreach entry is unavailable.",404);
     if(v.wrap){
-      const {outcome,note,phone:called,revision}=v.wrap;
+      const {outcome,phone:called,revision}=v.wrap;
       if(revision!==row.revision)throw new CardError("This contact changed. Refresh and review before booking.",409);
       if(!["Reached staff","Reached owner"].includes(outcome) ||
          (called && ![row.details.phone,row.details.ownerPhone,row.details.alternatePhone].includes(called)))
         throw new CardError("Check the call outcome and selected number.");
-      await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone) VALUES($1,$2,$3,$4,$5,$6)",
-        [v.member,c.user.id,"wrap:booking:"+v.request,outcome,note || null,called || null]);
+      if(!await checkCall(db,c,v.member,called,v.wrap.callId))throw new CardError("This call changed or already has a result.",409);
     }
     const existing=await db.query("SELECT id FROM booking_slots WHERE workspace_id=$1 AND outreach_member_id=$2 AND status='booked' AND ends_at>now()",[ws,v.member]);
     if(existing.rowCount)throw new CardError("This contact already has an upcoming appointment. Refresh to see it.",409);
@@ -60,7 +60,9 @@ export async function bookOutreach(c:DashboardContext,raw:unknown){
       event_notes=$5,outreach_contact=$6,outreach_phone=$7,outreach_member_id=$8,outreach_request_id=$9,outreach_request_hash=$10,
       updated_at=now() WHERE workspace_id=$1 AND id=$2`,[ws,slot.id,title,v.kind==="visit"?v.address:"By phone",v.note,v.person,phone,v.member,v.request,hash]);
     await db.query("UPDATE outreach_members SET worked_at=now(),callback_at=NULL,assigned_user_id=$3,outcome='Meeting booked' WHERE workspace_id=$1 AND id=$2",[ws,v.member,c.user.id]);
-    await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone) VALUES($1,$2,$3,'Meeting booked',$4,$5)",[v.member,c.user.id,"book:"+slot.id,v.note,phone]);
+    await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone,booking_id,internal_test) VALUES($1,$2,$3,'Meeting booked',$4,$5,$6,$7)",[v.member,c.user.id,"book:"+slot.id,v.note,phone,slot.id,!!v.wrap?.internal]);
+    if(v.wrap)await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone,source_call_id,answered_by,booking_id,internal_test) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      [v.member,c.user.id,"wrap:booking:"+v.request,v.wrap.outcome,v.wrap.note || null,v.wrap.phone || null,v.wrap.callId,respondent(v.wrap.outcome,v.wrap.answeredBy),slot.id,!!v.wrap.internal]);
     await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:"outreach.booked",targetType:"booking_slot",targetId:slot.id,metadata:{memberId:v.member,profile:v.profile}});
     return slot.id;
   });

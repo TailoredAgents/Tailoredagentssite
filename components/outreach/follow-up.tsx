@@ -213,7 +213,14 @@ export function FollowUp({
   const [reveal, setReveal] = useState(0);
   const key = useRef(""),
     revision = useRef(member.revision);
-  const pendingCall = useRef<string | null>(null);
+  const pendingCall = useRef<typeof voice.outreachCall>(null);
+  const [ended,setEnded]=useState<{id:string;phone:string;at:string}>();
+  const [source,setSource]=useState<string>();
+  const [respondent,setRespondent]=useState("");
+  const [internal,setInternal]=useState(false);
+  const choices = [ ...(ended ? [ended] : []), ...channels.pending.filter(c=>c.id!==ended?.id) ].filter(c=>c.phone===phone);
+  const callId = choices.find(c=>c.id===(source ?? (choices.length===1?choices[0].id:"")))?.id;
+  const wrap = {outcome:result,note,phone,revision:revision.current,callId,answeredBy:respondent||undefined,internal};
   const [visited, setVisited] = useState<string[]>([]);
   const wrong = member.wrong.includes(phone);
   const blocked = (channel: string, num = phone) =>
@@ -226,12 +233,17 @@ export function FollowUp({
     setReveal((v) => v + 1);
   }
   useEffect(() => {
-    if (voice.outreachCall?.memberId === member.id) pendingCall.current = voice.outreachCall.phone;
+    if (voice.outreachCall?.memberId === member.id) pendingCall.current = voice.outreachCall;
     if (voice.phase !== "idle" || !pendingCall.current || !editable) return;
-    const called = pendingCall.current;
+    const {phone:called,callId:id} = pendingCall.current;
     pendingCall.current = null;
     if (voice.error || ![d.phone, d.ownerPhone, d.alternatePhone].includes(called)) return;
-    if (!booking && !result && !note) choose(called);
+    if (!booking && !result && !note) {
+      choose(called);
+      setEnded({id,phone:called,at:new Date().toISOString()});
+      setSource(id);
+      setInternal(false);
+    }
     voice.setExpanded(false);
     setTab("log");
     setReveal((v) => v + 1);
@@ -246,6 +258,7 @@ export function FollowUp({
         onChange={(e) => {
           setVisited((prev) => [...new Set([...prev, phone])]);
           choose(e.target.value);
+          setSource("");
         }}
       >
         {phones.map((n) => (
@@ -317,7 +330,7 @@ export function FollowUp({
               aria-label="Book appointment"
               onClick={() => {
                 if (!booking && canBookWithOutcome)
-                  setBooking({ outcome: result, note, phone, revision: revision.current });
+                  setBooking(wrap);
                 else if (!booking && !result && !note) setBooking("direct");
                 else if (!booking) setFeedback("Choose Reached owner or Reached staff to book with this note.");
                 showLog();
@@ -441,6 +454,8 @@ export function FollowUp({
                 form.set("id", member.id);
                 form.set("revision", revision.current);
                 form.set("phone", phone);
+                if(callId) form.set("callId",callId);
+                if(respondent) form.set("answeredBy",respondent);
                 setBusy(true);
                 try {
                   const receipt = await saveOutreachOutcome(form);
@@ -457,6 +472,12 @@ export function FollowUp({
             >
               <div className="out-fields">
                 {phones.length > 0 && picker("Outcome number")}
+                {choices.length>0 && <label>Link to call
+                  <select value={callId||""} onChange={e=>setSource(e.target.value)}>
+                    <option value="">Manual outcome</option>
+                    {choices.map((c,i)=><option key={c.id} value={c.id}>{ended?.id===c.id?"Just ended":formatEasternTime(c.at,{year:false})}{choices.length>1?" · #"+(choices.length-i):""}</option>)}
+                  </select>
+                </label>}
                 <label>
                   Call outcome
                   <select
@@ -466,6 +487,7 @@ export function FollowUp({
                     onChange={(e) => {
                       if (!result) revision.current = member.revision;
                       setResult(e.target.value);
+                      setRespondent("");
                       setFeedback("");
                     }}
                   >
@@ -475,6 +497,12 @@ export function FollowUp({
                     ))}
                   </select>
                 </label>
+                {["Not interested","Do not contact","Reached staff"].includes(result) && <label>Spoke with
+                  <select value={respondent} onChange={e=>setRespondent(e.target.value)}>
+                    <option value="">{result==="Reached staff"?"Staff":"Unknown"}</option>
+                    {["Owner","Decision-maker","Staff","Unknown"].filter(r=>r!==(result==="Reached staff"?"Staff":"Unknown")).map(r=><option key={r}>{r}</option>)}
+                  </select>
+                </label>}
                 {!["Wrong number", "Do not contact", "Not interested"].includes(result) && (
                   <label>
                     Callback (Eastern)
@@ -482,6 +510,7 @@ export function FollowUp({
                   </label>
                 )}
               </div>
+              {callId && <label className="out-test"><input type="checkbox" name="internal" checked={internal} onChange={e=>setInternal(e.target.checked)}/>Internal test · exclude from Performance</label>}
               <label>
                 Call note
                 <textarea
@@ -503,7 +532,7 @@ export function FollowUp({
                     className="conversation-button"
                     disabled={busy}
                     onClick={() => {
-                      setBooking({ outcome: result, note, phone, revision: revision.current });
+                      setBooking(wrap);
                       showLog();
                     }}
                   >

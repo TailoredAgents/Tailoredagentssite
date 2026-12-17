@@ -6,7 +6,7 @@ import type { PublicSlot } from "@/lib/booking/calendar";
 import type { Workspace } from "@/lib/outreach/workspace";
 
 type Entry = NonNullable<Workspace["selected"]>;
-export type WrapUp = { outcome: string; note: string; phone: string; revision: string };
+export type WrapUp = { callId?: string; answeredBy?: string; internal?: boolean; outcome: string; note: string; phone: string; revision: string };
 export function Booking({
   entry,
   wrap,

@@ -40,6 +40,35 @@
 
 .outreach dialog { width:min(94vw,620px); margin:auto; padding:16px; border:1px solid var(--workspace-line); border-radius:14px; background:var(--workspace-surface); color:var(--workspace-ink); }
 .outreach dialog::backdrop { background:rgb(10 20 40 / .48); }
+.outreach .out-form .out-test { display:flex; align-items:center; gap:6px; font-size:12px; }
+.outreach .out-form .out-test input { width:16px; min-height:16px; }
+.outreach dialog.perf { width:min(940px,95vw); max-height:92dvh; padding:clamp(14px,3vw,28px); overscroll-behavior:contain; white-space:normal; text-align:left; }
+.outreach .perf header,.outreach .perf li,.outreach .perf-filters { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.outreach .perf h3 { scroll-margin-bottom:180px; }
+.outreach .perf header { position:sticky; top:-1px; z-index:2; background:var(--workspace-surface); }
+.outreach .perf h2 { font-size:22px; margin:0; }
+.outreach .perf h3 { font-size:16px; margin:22px 0 6px; }
+.outreach .perf-filters { margin-top:14px; flex-wrap:wrap; justify-content:flex-start; }
+.outreach .perf-filters :is(select,input) { min-width:0; max-width:100%; padding:7px; font-size:14px; border-radius:8px; background:var(--workspace-field); border:1px solid var(--workspace-control-line); color:inherit; min-height:40px; }
+.outreach .perf-filters select:last-of-type { flex:1; }
+.outreach .perf p,.outreach .perf small { display:block; color:var(--workspace-muted); font-size:13px; font-weight:400; line-height:1.45; }
+.outreach .perf p { margin:12px 0; }
+.outreach .perf-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.outreach .perf-grid button { display:flex; flex-direction:column; gap:3px; text-align:left; padding:12px; border:1px solid transparent; border-radius:10px; background:var(--workspace-soft); color:inherit; font-size:14px; }
+.outreach .perf-grid button:hover,.outreach .perf-grid button[aria-pressed=true] { border-color:var(--workspace-blue); color:var(--workspace-blue); }
+.outreach .perf-grid strong { font-size:24px; line-height:1.2; font-variant-numeric:tabular-nums; }
+.outreach .perf-grid button:nth-child(n+9) { flex-direction:row; align-items:center; justify-content:space-between; padding-block:7px; font-size:13px; }
+.outreach .perf-grid button:nth-child(n+9) strong { font-size:15px; }
+.outreach .perf ul { list-style:none; padding:0; margin:0; }
+.outreach .perf li { font-size:14px; padding:10px 0; border-bottom:1px solid var(--workspace-line); overflow-wrap:anywhere; }
+.outreach .perf li select { display:block; margin-left:auto; background:var(--workspace-field); color:inherit; border:1px solid var(--workspace-control-line); border-radius:6px; padding:4px; max-width:100%; }
+.outreach .perf li div:last-child { text-align:right; }
+@media(max-width:760px){
+  .outreach .out-performance span { display:none; }
+  .outreach .perf-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .outreach .perf-grid button { padding:8px; }
+  .outreach .perf-filters select:last-of-type { min-width:105px; }
+}
 .outreach dialog > button { float:right; }
 .outreach dialog .out-import { clear:both; }
 .outreach .out-import h2 { font-size:20px; font-weight:650; }

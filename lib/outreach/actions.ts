@@ -3,10 +3,36 @@
 import { requireDashboardContext } from "@/lib/dashboard/data";
 import { z } from "zod";
 import { easternInputCandidates } from "@/lib/time";
+import {checkCall, linkSchema, respondent} from "./results";
+import { performanceReport } from "./performance";
+import { insertAuditLog } from "@/lib/dashboard/db";
+import { lineAccess } from "@/lib/voice/data";
 import { outcomes } from "./outcomes";
 import { normalizePhone, normalizeEmail } from "@/lib/sales/import";
 import { salesTransaction } from "@/lib/sales/service";
 import { importOutreachCsv } from "./import";
+
+export async function myPerformance(input:unknown) {
+  return performanceReport(await requireDashboardContext(),input);
+}
+
+export async function correctRespondent(raw:unknown) {
+  const context=await requireDashboardContext();
+  const {id,previous,role}=z.object({id:z.uuid(),previous:z.string(),role:linkSchema.shape.answeredBy.unwrap()}).parse(raw);
+  return salesTransaction(context,async db=>{
+    const ws=context.workspace.id,user=context.user.id;
+    const row=(await db.query(`SELECT v.line_id,r.answered_by FROM outreach_attempts r
+      JOIN voice_calls v ON v.id=r.source_call_id AND v.workspace_id=$1 AND v.actor_user_id=$2
+      JOIN voice_conversations t ON t.id=v.voice_conversation_id AND t.deleted_at IS NULL
+      JOIN outreach_members m ON m.id=r.member_id AND m.workspace_id=$1
+      WHERE r.id=$3 AND r.actor_user_id=$2 AND r.answered_by IS NOT NULL FOR UPDATE OF r`,[ws,user,id])).rows[0];
+    if(!row||row.answered_by!==previous)return false;
+    await lineAccess(db,context,row.line_id);
+    await db.query("UPDATE outreach_attempts SET answered_by=$2 WHERE id=$1",[id,role]);
+    await insertAuditLog(db,{workspaceId:ws,actorUserId:user,action:"outreach.respondent.corrected",targetType:"outreach_attempt",targetId:id,metadata:{previous,role}});
+    return true;
+  });
+}
 
 export async function importOutreachFile(form: FormData) {
   const context = await requireDashboardContext();
@@ -64,13 +90,15 @@ export async function saveOutreachOutcome(form: FormData) {
     const numbers=[member.details.phone,member.details.ownerPhone,member.details.alternatePhone].filter(Boolean);
     if ((phone && !numbers.includes(phone)) || (!phone && ["Wrong number","Do not contact"].includes(outcome)))
       return {error:"Choose a saved phone number for this result."};
+    const link=linkSchema.parse({callId:field("callId")||undefined,answeredBy:field("answeredBy")||undefined,internal:field("internal")==="on"});
+    if(!await checkCall(db,context,id,phone,link.callId))return {error:"This call changed or already has a result. Review its history before saving."};
     if(outcome==="Do not contact") await db.query(`INSERT INTO crm_channel_preferences(workspace_id,channel,normalized_address,status,evidence,actor_user_id)
       SELECT $1,c,$2,'blocked','Do not contact requested during outreach',$3 FROM unnest(ARRAY['call','sms']) c
       ON CONFLICT(workspace_id,channel,normalized_address) DO UPDATE SET status='blocked',evidence=EXCLUDED.evidence,actor_user_id=$3,updated_at=now()`,[ws,phone,actor]);
     await db.query(`UPDATE outreach_members SET assigned_user_id=$2,outcome=$3,callback_at=$4,worked_at=now(),
       wrong_phones=CASE WHEN $3='Wrong number' AND NOT ($5=ANY(wrong_phones)) THEN array_append(wrong_phones,$5) ELSE wrong_phones END WHERE id=$1`,
       [id,actor,outcome,times[0] || null,phone]);
-    await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone) VALUES($1,$2,$3,$4,$5,$6)",[id,actor,key,outcome,note || null,phone || null]);
+    await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone,source_call_id,answered_by,callback_due,internal_test) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",[id,actor,key,outcome,note || null,phone || null,link.callId,respondent(outcome,link.answeredBy),times[0]||null,!!link.internal]);
     return {error:""};
   });
 }
