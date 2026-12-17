@@ -19,7 +19,7 @@ const records=[
 const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
 const due=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
 const change={leadId:first,nextAction:'Prepare damaged-volume inventory',nextActionAt:due};
-function configure(database:'test'|'live',suite:'next'|'handoff'|'booking'|'reply'='next'){
+function configure(database:'test'|'live',suite:'next'|'handoff'|'booking'|'reply'|'team'='next'){
  const env={DATABASE_URL:url.replace('ta_next_',`ta_${suite}_`)+database,TA_AGENT_BOOKINGS:'[]',TA_AGENT_HANDOFFS:'[]',DASHBOARD_AUTH_MODE:'password',BETTER_AUTH_URL:'http://localhost:3162',
   BETTER_AUTH_SECRET:'synthetic-prospect-test-employee-only',DASHBOARD_ALLOWED_EMAILS:owner.user.email,
   TA_AGENT_MEETING_ENABLED:'true',TA_AGENT_ANALYSIS_ENABLED:'true',TA_AGENT_MEETING_STOP:'false',TA_AGENT_PRIVATE_WORK:'',

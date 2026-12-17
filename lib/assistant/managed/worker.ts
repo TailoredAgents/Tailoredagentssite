@@ -9,6 +9,7 @@ import {principal} from '../oauth';
 import {assertTurnActive} from '../chat-store';
 import {chatLease} from '../chat-lease';
 import {DEFAULT_PROFILE} from '../model-policy';
+import {proposedRevision} from './company';
 import {analyst,executeRead,verifyAnalysis,type RecordView} from './analysis';
 import type {AgentSession} from 'openai/resources/beta/agents/agents';
 import {readCollection,runtimeName,limitCents,readMeeting,reserveMicros,verifyAnswer} from './meeting';
@@ -179,6 +180,15 @@ async function advance(job:Job,provider:ReturnType<typeof managedProvider>){
  let evidence;
  try{evidence=job.brief?verifyAnalysis(output,fresh,reads):verifyAnswer(output,fresh[0].lines);}
  catch{return checkpoint(job,{stage:'cleaning',event:'invalid_quotes',failure,cost});}
+ if(job.brief?.company){
+  try{
+   if(!('references' in evidence))throw new InvalidSession();
+   const revision=proposedRevision(output,evidence,job.brief.company);
+   return await checkpoint(job,{stage:'cleaning',event:'verified',active:true,evidence,cost,revision});
+  }catch{
+   return checkpoint(job,{stage:'cleaning',event:'company_rejected',cost,failure:'Check the source records and current permissions. No change was prepared.'});
+  }
+ }
  if(job.brief?.prospects){
   try{
    if(!('references' in evidence))throw new InvalidSession();

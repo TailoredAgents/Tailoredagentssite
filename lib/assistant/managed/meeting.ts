@@ -4,6 +4,7 @@ import type {PoolClient} from 'pg';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {prospectPilot,prospectScope,prospectRecords,stepStatus} from './prospects';
+import {companyScope,companyRecords} from './company';
 import {calendarScope,readCalendar} from './calendar';
 import {styleVersion,styleRecord,enrolled} from './style';
 import {enrollment,prepareFollowUp,readFollowUp,type Wake} from './responsibility';
@@ -91,16 +92,23 @@ export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:
    [p.grantId,'prospect-'+parent]);
  }
  const calendar=calendarScope(p);
+ const company=await companyScope(p,db);
+ if(history.some(t=>!!t.engine_state.brief.company!==!!company)||company&&(work||followUp||style||prospects||calendar||
+   history.some(t=>t.grant_id!==p.grantId||t.engine_state.brief.company.some((s:import('./company').CompanySource)=>
+    !company.some(n=>n.id===s.id&&n.kind===s.kind&&n.sha256===s.sha256)))))throw unavailable();
+ if(company&&parent)await db.query(`UPDATE assistant_actions SET status='cancelled',error_code='superseded',updated_at=now()
+   WHERE grant_id=$1 AND idempotency_key=$2 AND tool='rename_managed_opportunity' AND status='awaiting_approval'`,[p.grantId,'rename-'+parent]);
  if(calendar&&(work||followUp||style||prospects))throw unavailable();
  if(calendar)await readCalendar(p,calendar);
  if(style&&(work||followUp)||history.some(t=>!!t.engine_state.brief.style!==!!style))throw unavailable();
  // The preference cohort uses fresh requests. Do not replay forgotten preferences from old instructions.
- return {sources,calendar,work,followUp,style,prospects,prior:style?[]:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&(t.status==='completed'||t.engine_state.redirected)).map(t=>t.user_message)};
+ return {sources,company,calendar,work,followUp,style,prospects,prior:style?[]:history.reverse().filter(t=>!followUp||t.engine_state.brief.followUp.trigger==='employee'&&(t.status==='completed'||t.engine_state.redirected)).map(t=>t.user_message)};
 }
 export async function readCollection(p:Principal,brief:Brief,display=false){
  const records:RecordView[]=[];
  for(const ref of brief.sources)records.push(await readMeeting(p,ref.meeting_id,ref));
  if(brief.prospects)records.push(...await prospectRecords(p,brief.prospects,display));
+ if(brief.company)records.push(...await companyRecords(p,brief.company,display));
  if(brief.calendar)records.push(...await readCalendar(p,brief.calendar));
  if(brief.style&&!display)records.push(await styleRecord(p,brief.style));
  if(brief.followUp)records.push(await readFollowUp(p,brief.followUp,display));
@@ -158,12 +166,20 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  if(run.evidence.references){
   const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
-  if((entry?.engine_state?.brief?.work?.target?.reviewRef||entry?.engine_state?.brief?.prospects||entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
+  if((entry?.engine_state?.brief?.work?.target?.reviewRef||entry?.engine_state?.brief?.prospects||entry?.engine_state?.brief?.company||entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
   const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);
   if(!records)return;
   const check=entry.engine_state.brief.followUp;
   if(check?.trigger==='deadline'&&check.deadline)turn.checkTime={asOf:check.asOf,deadline:check.deadline,timezone:check.timezone};
   const saved=run.evidence as Analysis;
+  if(saved.companyReview){
+   const {readAction}=await import('../actions');
+   const action=await readAction(p,saved.companyReview).catch(()=>null);
+   if(!action)return;
+   turn.waiting_action_id=action.id;
+   turn.prospectStatus=action.status==='succeeded'?'Saved and verified':action.status==='awaiting_approval'?
+    (action.expiresAt<=new Date()?'Expired':'Needs your review'):['cancelled','failed'].includes(action.status)?'Not applied':'Check the outcome';
+  }
   if(saved.prospect){
    const status=await stepStatus(p,saved.prospect).catch(()=>null);
    if(!status)return;

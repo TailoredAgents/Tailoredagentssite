@@ -115,6 +115,10 @@ For A12, reviewed and direct next-step changes each produced one audit row under
 
 Type checking and lint passed. The Assistant regression run passed 157 checks across 15 suites and skipped eight opt-in exercises. Six Playwright checks passed across desktop and phone, including separate coverage for managed and ordinary reviews. A separate voice service run passed 53 checks with simulated providers, including blocked calls, employee confirmation before dialing and recovery without redialing. Real provider delivery, hosted managed communications and employee acceptance remain open.
 
+## December 16 · Scoped A14
+
+[Cross-team work](EMPLOYEE_AGENT_COMPANY.md) passed the four fictional objectives with live managed reasoning. Callback consent, exact CRM revision, unresolved incident and draft discrepancy were checked against sources. Separate employee grants could not read each other's chats. The earlier handoff test covers authorized sharing. The [chat redesign](ASSISTANT_WORKSPACE_UI.md) passed 12 local browser checks across phone and desktop. Employee release remains open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.

@@ -56,6 +56,12 @@ Use the [isolated controller](../lib/assistant/managed/reviewed-reply.integratio
 
 The closed live exercise used the separate loopback `ta_reply_live` database on port 55486, `TA_REPLY_DATABASE`, `TA_REPLY_MAX_USD=4` and a dedicated worker key. For any separately authorized rehearsal check remaining allowance first. Run setup on an empty database and then file, review, revise, unknown, accepted and delivery as individual trial values. The harness simulates human approval and transport. Inspect each result and stop on a discrepancy. Reconcile checks existing sessions without creating a turn. Only after a settled, deleted initial file failure with no saved document can replace-file use one additional turn in the same ledger. Preserve all costs across attempts. Verify session cleanup and retire disposable resources.
 
+## Fictional cross-team records
+
+Use [A14 evidence](EMPLOYEE_AGENT_COMPANY.md) and the [isolated test](../lib/assistant/managed/company.integration.test.ts). Leave `TA_AGENT_COMPANY_RECORDS` unset on production services. A test entry pins workspace, employee, kind, id and SHA-256 of the permitted lines. Only example.test members with matching meeting enrollment can use it. Keep prospect, calendar, memory, follow-up and private-work cohorts separate. Existing finance permission is required for statements. Only an exact reviewed opportunity title change can be written.
+
+Offline `TA_TEAM_TEST` uses the disposable loopback database ta_team_test on port 55486 and resets its public schema. Live opt-in uses a fresh ta_team_live on the same port, `TA_TEAM_DATABASE`, `TA_TEAM_MAX_USD=4` and `TA_TEAM_TRIAL` set to setup, callbacks, revision, incident and statement in separate invocations. Only run within the remaining approved allowance. Setup restricts the ledger to four IDs and sets the fictional company allowance to $4. Use reconcile to finish an interrupted run before starting another. Inspect the evidence and receipts, verify deletion and retire the database. Never put keys in commands, reports or tracked files.
+
 ## Hosted controller and retirement
 
 [December 15 hosted evidence](EMPLOYEE_AGENT_HOSTED.md) records a closed, fictional trial. The controller is a separate executable with no HTTP entry point. It does not create a spend authorization. Reconcile prior estimates and all unresolved holds before reserving funds. Never recreate a database to reset a limit.

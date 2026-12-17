@@ -1,4 +1,5 @@
 import 'server-only';
+import {renameChange} from '../managed/company';
 import {prospectChange,handoffChange,bookingChange} from '../managed/prospects';
 import {outreachRowsSchema,importOutreachRows} from "@/lib/outreach/import";
 import {z} from 'zod';
@@ -62,4 +63,4 @@ export const changeTools:ChangeTool[]=[
  change('cancel_consultation_and_notify','Cancel and notify customer','Cancel a booked consultation and automatically queue a customer text. Requires current updatedAt, owner/admin and configured booking notifications. Check get_booking_notifications; queued is not delivered.',z.object({id:z.uuid(),expectedUpdatedAt:z.iso.datetime({offset:true})}),async(p,v)=>changeCalendar(p.context,{...v,operation:'cancel'},await bookingNotificationHook(p)),['operations:write','conversations:read','conversations:send']),
 ];
 // The managed pilot creates its own bound proposal, outside the general catalog.
-export const findChange=(name:string)=>name===bookingChange.name?bookingChange:name===prospectChange.name?prospectChange:name===handoffChange.name?handoffChange:changeTools.find(t=>t.name===name);
+export const findChange=(name:string)=>name===renameChange.name?renameChange:name===bookingChange.name?bookingChange:name===prospectChange.name?prospectChange:name===handoffChange.name?handoffChange:changeTools.find(t=>t.name===name);

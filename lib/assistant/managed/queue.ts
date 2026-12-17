@@ -6,6 +6,7 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import type {Source,verifyAnswer} from './meeting';
 import type {Brief,ReadReceipt,Analysis} from './analysis';
 import type {prepareWork} from './private-work';
+import {stageRevision,type Revision} from './company';
 import {stageStep,type Step} from './prospects';
 import {commitStyle,type StyleChange} from './style';
 import {publishDecision,type Decision} from './responsibility';
@@ -44,7 +45,7 @@ export async function claim(){
 }
 
 type Change={
- step?:Step;decision?:Decision;style?:StyleChange;
+ revision?:Revision;step?:Step;decision?:Decision;style?:StyleChange;
  stage:Stage;event:string;session?:string;turn?:string;call?:string;
  publish?:Awaited<ReturnType<typeof prepareWork>>;calls?:ReadReceipt[];evidence?:ReturnType<typeof verifyAnswer>|Analysis;failure?:string;cost?:ReturnType<typeof charge>;active?:boolean;
 };
@@ -62,7 +63,11 @@ export async function checkpoint(job:Job,change:Change){
     if(!job.brief?.prospects||!('references' in change.evidence)||!change.active)throw Error('Unbound prospect change');
     change.evidence.prospect=await stageStep(db,p,job,change.step);
    }
-   requireScopes(p,job.brief?.calendar?['meetings:read','operations:read']:['meetings:read']);
+   if(change.revision){
+    if(!job.brief?.company||!('references' in change.evidence)||!change.active)throw Error('Unbound company change');
+    change.evidence.companyReview=await stageRevision(db,p,job,change.revision);
+   }
+   requireScopes(p,job.brief?.company||job.brief?.calendar?['meetings:read','operations:read']:['meetings:read']);
    if(process.env.TA_AGENT_MEETING_STOP==='true'||process.env.ASSISTANT_CHAT_ENABLED==='false')throw Error('Stopped');
   }
   if(job.brief?.style&&change.evidence){
@@ -106,11 +111,11 @@ export async function checkpoint(job:Job,change:Change){
     WHERE id=$1 AND status='running'`,[job.turn_id,change.evidence?'completed':'failed',
      change.failure??'The original meeting is unavailable or has changed.']);
   }
-  if(job.brief?.prospects||job.brief?.work?.target.reviewRef){
+  if(job.brief?.company||job.brief?.prospects||job.brief?.work?.target.reviewRef){
    // No external alert for a pilot action or its chat answer.
    await db.query(`UPDATE assistant_employee_notifications SET external_allowed=false
     WHERE (source_type='turn' AND source_id=$1) OR (source_type='action' AND source_id=$2)`,
-    [job.turn_id,change.evidence&&'references' in change.evidence?(change.evidence.prospect?.id??change.evidence.work?.reviewId):null]);
+    [job.turn_id,change.evidence&&'references' in change.evidence?(change.evidence.companyReview??change.evidence.prospect?.id??change.evidence.work?.reviewId):null]);
   }
   await db.query('COMMIT');
   job.stage=change.stage;

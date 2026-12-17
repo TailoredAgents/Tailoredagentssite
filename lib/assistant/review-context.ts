@@ -169,6 +169,7 @@ export async function reviewContext(p:Principal,tool:string,input:Record<string,
   if(!record)throw new AssistantError('not_found','This sales record is unavailable.',404);
   result.customer=record.business.name;result.opportunity=record.title;
   result.currentStage=record.stage;
+  if(tool==='rename_managed_opportunity')result.revision=record.updatedAt;
   if(typeof input.taskId==='string'){
    const task=record.tasks.find(t=>t.id===input.taskId);
    if(!task)throw new AssistantError('not_found','This task is unavailable.',404);
