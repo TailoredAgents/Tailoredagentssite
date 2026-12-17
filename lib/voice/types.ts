@@ -89,5 +89,6 @@ export type CallRecording = {
   analysisStatus: string; analysisError: string | null;
   analysisAvailable?: boolean;
   transcript: string | null; summary: CallSummary | null;
+  speechState?: "ready"|"queued"|"running"|"failed"|"paused"|null;
   followUpTasks?: {suggestionIndex:number;taskId:string;status:string}[];
 };

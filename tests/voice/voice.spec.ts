@@ -1,3 +1,4 @@
+import {tracks} from "./tracks";
 import { signInForOutreach } from "../outreach/sign-in";
 import { dashboardPreviewPath } from "../dashboard-theme-state";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
@@ -442,4 +443,41 @@ test("Outreach keeps one inline dialer and remembers the device across contacts"
   await expect(thread.getByRole("heading",{name:"Hillside Auto"})).toBeVisible();
   expect((await control(request,"inspect")).connects).toHaveLength(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test("Outreach timed transcript seeks the existing player without replacing notes",async({page,request},info)=>{
+  await signInForOutreach(page,"Voice");
+  const response=await page.request.post("/api/dashboard/outreach/import",{
+    headers:{origin:"http://127.0.0.1:3160"},
+    data:{listName:"Recording "+Date.now(),csv:"business,phone,alternatePhone\nExample Garage,6785550113,6785550101"}
+  });
+  await page.goto("/dashboard/outreach?list="+(await response.json()).listId);
+  await page.addStyleTag({content:"nextjs-portal{display:none!important}"});
+  await page.getByRole("link",{name:/Example Garage/}).click();
+  const call=page.getByRole("tabpanel",{name:"Call",exact:true});
+  await call.getByRole("combobox",{name:"Contact number"}).selectOption("+16785550101");
+  await call.getByRole("button",{name:"Connect phone"}).click();
+  await call.getByRole("button",{name:"Call now"}).click();
+  const panel=page.getByRole("region",{name:"Browser phone",exact:true});
+  await expect(panel.locator(".voice-connection-state")).toContainText("Call in progress",{timeout:35000});
+  await control(request,"connected-recording",{timed:true});
+  await panel.getByRole("button",{name:"End call",exact:true}).click();
+  await expect(page.getByLabel("Call outcome")).toBeVisible({timeout:20000});
+  await page.reload();
+  await page.getByText("Recording & analysis",{exact:true}).click();
+  const recording=page.getByRole("region",{name:"Call recording",exact:true});
+  await recording.getByText("Transcript, summary & follow-ups",{exact:true}).click();
+  await recording.getByText("Timed transcript",{exact:true}).click();
+  const recipient=recording.getByRole("button",{name:/0:04.*Recipient/});
+  await expect(recipient).toBeVisible({timeout:25000});
+  await expect(recording.getByText("Full transcript",{exact:true})).toBeVisible();
+  const audio=recording.locator("audio");
+  await page.route("**/api/dashboard/voice/recordings/*",route=>route.fulfill({contentType:"audio/wav",body:tracks(8,[[0,.2,1.3],[1,4.1,5.7]])}));
+  await audio.evaluate((a:HTMLAudioElement)=>{a.muted=true;});
+  await recipient.click();
+  await expect.poll(()=>audio.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeGreaterThan(3.5);
+  await expect(recipient).toHaveAttribute("aria-current","true");
+  await page.screenshot({path:info.outputPath("turns.png")});
+  await recording.getByRole("button",{name:/0:00.*Caller/}).click();
+  await expect.poll(()=>audio.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeLessThan(1.5);
 });

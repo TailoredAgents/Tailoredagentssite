@@ -1,5 +1,51 @@
 # Connected-call recordings, transcripts and summaries
 
+## Timed transcript pilot
+
+December 17, 2026 · Outreach Phase 2 · Migration `0093_outreach_speech.sql`
+
+The [employee guide](OUTREACH_WORKSPACE_PLAN.md#reviewing-an-eligible-recording) covers playback. This pilot adds a second transcript for explicitly eligible outbound Outreach calls. The original MP3 player, full transcript, summary, tasks and client memory continue as before. The pilot never writes transcript fragments into client memory or Agent sessions.
+
+### Deployment and approval
+
+1. Apply migration 0093 before app activation. Keep the existing voice and scheduled recording services. The authenticated reporting job runs one separate speech batch per invocation. The cron service needs no audio or model credentials.
+2. New processing defaults off. Confirm permission for recording and additional processing, the employee's current line grant, provider retention and a separate allowance before enabling. Keep the existing analysis configuration. Configure the following on the web service only.
+
+| Variable | Meaning |
+| --- | --- |
+| `OUTREACH_SPEECH_WORKSPACE` | One approved workspace UUID. |
+| `OUTREACH_SPEECH_SECONDS` | Positive cumulative ceiling on reserved audio input seconds across all attempts for this workspace. An absent or invalid value stops work. Verify actual charges separately. |
+| `OUTREACH_SPEECH_PILOT_IDS` | Comma-separated internal recording UUIDs approved for the two-person pilot. Use the recording IDs, never provider secrets. These specific recordings can be processed independently of the automatic date window. |
+| `OUTREACH_SPEECH_FROM` | Leave unset during the pilot. For subsequent automatic intake use an approved UTC ISO instant ending in Z. Earlier recordings are excluded except explicitly listed pilot IDs. |
+| `OUTREACH_SPEECH_METHODS` | Leave unset during the pilot. After listening checks, enable only accepted methods with `browser`, `phone` or `browser,phone`. Automatic intake also requires the date, line auto-analysis and completed ordinary analysis. |
+
+3. Use two consenting internal participants. For each method confirm the employee says a known opening, the other participant gives a distinct response and they interrupt once. Verify the destination leg actually connected. My phone must also have the press-one acceptance event. Include short replies, a quiet speaker and a silence. Check all pilot links against the audio. Confirm that pre-call prompts and ringing are absent, both sides match the known phrases and seeking reaches each exchange. Test a declined personal callback separately. Record the method, number of samples, actual and uncertain charges, queue delay, offsets, missing or incorrect words and reviewer decision. Never infer permission to process other calls from one pilot.
+4. Stop new work by removing the cap and restarting the web service. In-flight requests may still be charged. Keep the migration for rollback. Completed evidence follows recording access and retention. Deleting the source removes the derived content. Removing a provider key would also interrupt existing AI notes.
+
+### Evidence and limits
+
+The server validates [Twilio dual recording metadata](https://www.twilio.com/docs/voice/twiml/dial) and asks for [two channels](https://www.twilio.com/docs/voice/recording-settings) in a private WAV. The decoder accepts interleaved 8 kHz 16-bit stereo PCM within one second of the confirmed duration. The parent track is the caller in these two outbound paths. The child track is the recipient. The audio windows use a shared timeline with padding, allow overlap and split long turns at up to 20 seconds. Each mono WAV goes to the existing [file transcription API](https://developers.openai.com/api/docs/guides/speech-to-text). No voiceprints are created. The labels identify call legs only. The worker rejects unsupported files, missing tracks, strong duplication and certain repeated excerpts. It cannot detect every echo, prompt, swapped track, transfer or transcription error. Hold back any questionable route.
+
+The worker keeps only the transcript segments and an audio fingerprint. A batch re-fetches the bounded WAV, checks the fingerprint and submits up to three windows concurrently. Large calls can take multiple scheduled runs. Measure bandwidth and queue age before enabling at volume. The two-minute lease and three attempts per batch allow interrupted work to resume. Incomplete batches remain private. Expiry immediately blocks reads, and maintenance purges expired data. Recording deletion and lead-history deletion trigger a database purge.
+
+Operators can inspect progress without accessing speech. Run the following against the approved workspace using a bound workspace UUID.
+
+```sql
+SELECT method, state, issue, count(*), min(created_at) AS oldest
+FROM outreach_speech WHERE workspace_id=$1 GROUP BY method,state,issue;
+SELECT reserved_seconds, confirmed_seconds,
+       reserved_seconds-confirmed_seconds AS uncertain_seconds
+FROM outreach_speech_usage WHERE workspace_id=$1;
+```
+
+Reservations round each uploaded window up to a second and include retries. Confirmed seconds count successful provider responses. Keep the remainder reserved even after interruption or deletion. Compare against the provider invoice and [current price](https://developers.openai.com/api/docs/models/gpt-transcribe). The ledger excludes Twilio charges and ordinary analysis. It never resets automatically. A paused job requires operator review of access and remaining capacity. Once resolved, requeue that approved job only with `UPDATE outreach_speech SET state='queued', attempts=0, issue=NULL WHERE workspace_id=$1 AND recording_id=$2 AND version=1 AND state='paused'`. Failed or ambiguous audio requires review before any further processing.
+
+### Verification on December 17
+
+Local checks passed for both calling methods using synthetic PCM and mocked provider responses, repeated claims, interruption recovery, changed media, spending limits, late deletion, expiry and grant revocation. Desktop and phone Chromium checks used a simulated call, test transcript and muted fixture audio to verify forward and backward seeking. No live calls, customer recordings or paid API requests were used. Live speaker accuracy, commercial usage and employee acceptance remain open.
+
+## Original recording rollout
+
 **Owner confirmation, October 22, 2026:** following deployment and the activation instructions, the owner reports that the recording/analysis setup is verified. Treat initial OpenAI activation and the basic live recording/analysis check as completed by the owner. This is owner-reported acceptance; it does not claim independent production testing of every deletion, retention or access-control scenario. The setup instructions below remain a reference for future configuration.
 
 October 22, 2026. The owner reports live calling and two-way SMS are working. This increment adds automatic connected-call recordings and optional OpenAI analysis to that existing Inbox. New recording/transcript acceptance is separate from that earlier calling confirmation.

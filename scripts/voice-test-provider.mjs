@@ -116,6 +116,11 @@ createServer(async (request, response) => {
         const recording=(await pool.query("SELECT id FROM voice_call_recordings WHERE call_id=$1",[parent.callId])).rows[0];
         const quote="Please send a website proposal next week.";
         await pool.query("UPDATE voice_call_recordings SET transcript=$2,summary=$3,analysis_status='ready' WHERE id=$1",[recording.id,quote,JSON.stringify({summary:"Jordan requested a website proposal for next week.",highlights:[{text:"Website development inquiry",quote}],followUps:[{text:"Prepare the website proposal for Jordan.",quote}]})]);
+        if(input.timed)await pool.query(`INSERT INTO outreach_speech(recording_id,workspace_id,state,method,segments)
+          SELECT id,workspace_id,'ready','browser',$2 FROM voice_call_recordings WHERE id=$1`,[recording.id,JSON.stringify([
+          {id:"0-10",role:"caller",startMs:200,endMs:1300,text:"When would you like a proposal?"},
+          {id:"1-205",role:"recipient",startMs:4100,endMs:5700,text:quote}
+        ])]);
         return reply(response,{recordingId:recording.id});
       }
       const stored = (await pool.query("SELECT c.id,c.status,c.direction,c.answered_at,v.id AS voicemail_id,v.status AS voicemail_status FROM voice_calls c LEFT JOIN voice_voicemails v ON v.call_id=c.id ORDER BY c.created_at")).rows;

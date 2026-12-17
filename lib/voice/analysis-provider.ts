@@ -20,11 +20,11 @@ async function providerJson(path: "audio/transcriptions" | "responses", body: Fo
   finally { reader.releaseLock(); }
   return JSON.parse(text+decoder.decode()) as unknown;
 }
-export async function transcribeCallAudio(audio: Uint8Array) {
+export async function transcribeCallAudio(audio: Uint8Array, format:"mp3"|"wav"="mp3") {
   if (!audio.byteLength || audio.byteLength>24*1024*1024) throw new Error("Call audio is empty or too large.");
   const form=new FormData();
   form.append("model","gpt-transcribe");
-  form.append("file",new Blob([new Uint8Array(audio)],{type:"audio/mpeg"}),"call.mp3");
+  form.append("file",new Blob([new Uint8Array(audio)],{type:format==="wav"?"audio/wav":"audio/mpeg"}),"call."+format);
   const result=z.object({text:z.string().trim().min(1).max(150000)}).parse(await providerJson("audio/transcriptions",form));
   return {text:result.text,model:"gpt-transcribe"};
 }

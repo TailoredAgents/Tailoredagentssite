@@ -11,6 +11,12 @@ describe("bounded call analysis provider",()=>{
     expect((await transcribeCallAudio(new Uint8Array([1,2,3]))).text).toBe(transcript);
     const [url,options]=request.mock.calls[0];expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");expect(options.redirect).toBe("error");expect(options.body.get("model")).toBe("gpt-transcribe");expect(options.body.get("file").name).toBe("call.mp3");
   });
+  it("labels extracted speech as WAV",async()=>{
+    const request=vi.fn().mockResolvedValue(Response.json({text:transcript}));
+    vi.stubGlobal("fetch",request);
+    await transcribeCallAudio(new Uint8Array([1,2,3]),"wav");
+    expect(request.mock.calls[0][1].body.get("file").type).toBe("audio/wav");
+  });
   it("requires enabled configuration and bounds media and transcript size",async()=>{
     const request=vi.fn().mockResolvedValue(Response.json({text:"x".repeat(150001)}));vi.stubGlobal("fetch",request);
     await expect(transcribeCallAudio(new Uint8Array())).rejects.toThrow();await expect(transcribeCallAudio(new Uint8Array(24*1024*1024+1))).rejects.toThrow();expect(request).not.toHaveBeenCalled();

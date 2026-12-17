@@ -310,7 +310,7 @@ export function validMediaRange(value: string | null, maximum = MAX_MEDIA_BYTES)
 /** URLs and credentials stay server-side. The caller must verify live grants. */
 export async function fetchVoicemailMedia(
   reference: VoicemailReference,
-  input: { range?: string } = {},
+  input: { range?: string; stereo?: boolean } = {},
 ): Promise<Response> {
   try {
     const { config, raw } = await recording(reference);
@@ -319,10 +319,11 @@ export async function fetchVoicemailMedia(
         "rejected",
         "The voicemail audio is not ready.",
       );
-    const maximum = reference.kind === "call" ? MAX_CALL_MEDIA_BYTES : MAX_MEDIA_BYTES;
+    const stereo = input.stereo && reference.kind === "call";
+    const maximum = stereo ? (Number(raw.duration)+1)*32000+65536 : reference.kind === "call" ? MAX_CALL_MEDIA_BYTES : MAX_MEDIA_BYTES;
     const range = validMediaRange(input.range ?? null, maximum);
     const response = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Recordings/${reference.recordingSid}.mp3`,
+      `https://api.twilio.com/2010-04-01/Accounts/${config.accountSid}/Recordings/${reference.recordingSid}.${stereo ? "wav?RequestedChannels=2" : "mp3"}`,
       {
         headers: {
           authorization:
@@ -346,7 +347,7 @@ export async function fetchVoicemailMedia(
     const contentRange = response.headers.get("content-range");
     if (
       ![200, 206].includes(response.status) ||
-      !["audio/mpeg", "audio/mp3"].includes(type ?? "") ||
+      !(stereo ? ["audio/wav","audio/x-wav","audio/wave"] : ["audio/mpeg", "audio/mp3"]).includes(type ?? "") ||
       !response.body ||
       (length !== null &&
         (!/^\d+$/.test(length) || Number(length) > maximum)) ||
@@ -376,11 +377,11 @@ export async function fetchVoicemailMedia(
     return new Response(bounded, {
       status: response.status,
       headers: {
-        "content-type": "audio/mpeg",
+        "content-type": stereo ? "audio/wav" : "audio/mpeg",
         "cache-control": "private, no-store",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
-        "content-disposition": reference.kind === "call" ? 'inline; filename="call.mp3"' : 'inline; filename="voicemail.mp3"',
+        "content-disposition": stereo ? 'attachment; filename="tracks.wav"' : reference.kind === "call" ? 'inline; filename="call.mp3"' : 'inline; filename="voicemail.mp3"',
         ...(length ? { "content-length": length } : {}),
         ...(response.status === 206 && contentRange
           ? { "content-range": contentRange, "accept-ranges": "bytes" }
@@ -391,6 +392,7 @@ export async function fetchVoicemailMedia(
     throw providerError(error);
   }
 }
+export const fetchStereoMedia = (ref: VoicemailReference) => fetchVoicemailMedia({...ref,kind:"call"},{stereo:true});
 export const fetchCallRecording = (ref: VoicemailReference) => fetchVoicemailRecording({ ...ref, kind: "call" });
 export const fetchCallRecordingMedia = (ref: VoicemailReference, input: { range?: string } = {}) => fetchVoicemailMedia({ ...ref, kind: "call" }, input);
 export const deleteCallRecordingMedia = (ref: VoicemailReference) => deleteVoicemailMedia({ ...ref, kind: "call" });

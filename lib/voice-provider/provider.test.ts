@@ -37,7 +37,7 @@ import {
   fetchVoicemailRecording,
   lookupOwnedVoiceNumber,
   validMediaRange,
-  fetchCallRecording, fetchCallRecordingMedia, MAX_CALL_MEDIA_BYTES, findCallRecording,
+  fetchStereoMedia, fetchCallRecording, fetchCallRecordingMedia, MAX_CALL_MEDIA_BYTES, findCallRecording,
 } from "./provider";
 const account = "AC" + "a".repeat(32),
   key = "SK" + "c".repeat(32),
@@ -84,6 +84,11 @@ describe("voice provider transport and private voicemail media", () => {
     sdk.recordFetch.mockResolvedValue({...recording,source:"DialVerb",channels:2,duration:"3600"});
     expect((await fetchCallRecording(reference)).duration).toBe(3600);
     const response=await fetchCallRecordingMedia(reference);expect(response.headers.get("content-disposition")).toContain("call.mp3");expect(response.headers.get("cache-control")).toContain("no-store");expect(await response.text()).toBe("synthetic audio");
+    vi.mocked(fetch).mockResolvedValueOnce(new Response("pcm",{headers:{"content-type":"audio/x-wav"}}));
+    const stereo=await fetchStereoMedia(reference);
+    expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0])).toMatch(/\.wav\?RequestedChannels=2$/);
+    expect(stereo.headers.get("content-type")).toBe("audio/wav");
+    await expect(fetchStereoMedia(reference)).rejects.toThrow();
     sdk.recordFetch.mockResolvedValue({...recording,source:"DialVerb",channels:1});await expect(fetchCallRecording(reference)).rejects.toThrow();
     sdk.recordFetch.mockResolvedValue(recording);await expect(fetchCallRecording(reference)).rejects.toThrow();
     sdk.recordFetch.mockResolvedValue({...recording,source:"DialVerb",channels:2,callSid:"CA"+"0".repeat(32)});await expect(fetchCallRecording(reference)).rejects.toThrow();

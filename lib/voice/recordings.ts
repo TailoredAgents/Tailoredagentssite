@@ -64,6 +64,21 @@ export async function getCallRecordingDownload(context: DashboardContext, id: st
   if (row.status!=="ready" || !row.recording_sid || row.expires_at.getTime()<=Date.now()) throw new VoiceInputError("The recording is not ready or has expired.");
   return {recordingSid:row.recording_sid,callSid:row.parent_sid};
 }
+export async function readSpeakerTurns(context:DashboardContext,id:string){
+  const db=getDatabasePool();
+  await authorizedRecording(db,context,id);
+  const result=await db.query<{segments:import("./speech-audio").SpeechSegment[]}>(`
+    SELECT s.segments FROM outreach_speech s
+    JOIN voice_call_recordings r ON r.id=s.recording_id AND r.workspace_id=s.workspace_id
+    JOIN voice_calls c ON c.id=r.call_id AND c.workspace_id=s.workspace_id
+    JOIN voice_conversations t ON t.id=c.voice_conversation_id AND t.deleted_at IS NULL
+    JOIN voice_line_grants g ON g.workspace_id=s.workspace_id AND g.line_id=c.line_id AND g.can_read
+    JOIN workspace_memberships m ON m.workspace_id=s.workspace_id AND m.user_id=g.user_id AND m.status='active'
+    JOIN workspaces w ON w.id=m.workspace_id AND w.status='active'
+    WHERE s.workspace_id=$1 AND s.recording_id=$2 AND g.user_id=$3 AND s.version=1 AND s.state='ready'
+      AND r.status='ready' AND r.expires_at>now()`,[context.workspace.id,id,context.user.id]);
+  return result.rows[0]?.segments??[];
+}
 export async function requestCallAnalysis(context: DashboardContext, input: unknown) {
   const {recordingId} = z.object({recordingId:z.uuid()}).parse(input);
   if (!analysisConfigured()) throw new VoiceInputError("Add the OpenAI API key and enable call analysis in Render first.");

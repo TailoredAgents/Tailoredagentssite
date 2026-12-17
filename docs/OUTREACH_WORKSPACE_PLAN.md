@@ -1,5 +1,9 @@
 # Outreach workspace implementation plan
 
+## Reviewing an eligible recording
+
+Open **Recording & analysis → Transcript, summary & follow-ups**. If the [Phase 2 pilot](CALL_RECORDINGS.md#timed-transcript-pilot) has processed this call, expand **Timed transcript**. Select a passage to play it with half a second of lead-in. The highlighted passage follows playback. Caller means the employee side of the line. Recipient can include multiple people or an automated system. Check the audio before relying on the text. Existing recordings keep their normal playback, notes and full transcript.
+
 ## My performance — December 17, 2026
 
 Open **Outreach → Performance**. On phones, open **Contacts** and tap the chart icon. The report starts with your calls today across all lists. Choose This week (Monday onward) or Date range, then a list if desired. Dates use Eastern time. Select any metric for its records. Refresh for new results. Closing the report keeps the current contact and your work in place.

@@ -6,7 +6,7 @@ import { VoiceAccessError, VoiceInputError, getVoiceCall } from "./data";
 import { VoiceProviderError } from "@/lib/voice-provider/provider";
 import * as service from "./service";
 import type { VoiceActionState } from "./types";
-import { saveRecordingPreferences, requestCallAnalysis, deleteCallRecording } from "./recordings";
+import { readSpeakerTurns, saveRecordingPreferences, requestCallAnalysis, deleteCallRecording } from "./recordings";
 function failure(e: unknown): VoiceActionState {
   return {
     status: "error",
@@ -71,6 +71,9 @@ export async function saveVoiceRoutingAction(_: VoiceActionState, f: FormData) {
 }
 export async function saveRecordingPreferencesAction(_: VoiceActionState, f: FormData) {
   return change(f,saveRecordingPreferences,"Call recording preferences updated. Changes apply to new calls.");
+}
+export async function speakerTurnsAction(id:string){
+  return readSpeakerTurns(await requireDashboardContext(),id);
 }
 export async function requestCallAnalysisAction(_: VoiceActionState, f: FormData) {
   return change(f,requestCallAnalysis,"Transcript and summary queued.");

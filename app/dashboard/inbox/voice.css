@@ -19,6 +19,12 @@
 .voice-analysis-summary small { color: var(--workspace-muted); font-size: 14px; }
 .voice-call-analysis details > summary { cursor: pointer; min-height: 36px; color: var(--workspace-blue); font-size: 14px; line-height: 1.6; }
 .voice-call-analysis blockquote { margin: 6px 0 12px; padding: 10px 12px; border-left: 3px solid var(--workspace-control-line); border-radius: 0 6px 6px 0; background: var(--workspace-soft); color: var(--workspace-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.voice-turns > div { max-height:340px; overflow:auto; }
+.voice-turns > div button { display:grid; grid-template-columns:auto minmax(0,1fr); gap:12px; width:100%; padding:10px 8px; color:var(--workspace-ink); background:transparent; border:0; border-radius:8px; text-align:left; font:inherit; font-size:14px; line-height:1.45; overflow-wrap:anywhere; cursor:pointer; }
+.voice-turns > div button:is(:hover,:focus-visible,[aria-current]) { background:var(--workspace-soft); }
+.voice-turns button span:first-child { display:flex; align-items:center; gap:4px; align-self:start; color:var(--workspace-blue); font-variant-numeric:tabular-nums; }
+.voice-turns button strong { display:block; font-size:13px; }
+.voice-turns p { font-size:13px; color:var(--workspace-muted); margin:8px 0; }
 .voice-transcript > summary { display: flex; align-items: center; gap: 7px; }
 .voice-transcript > div { max-height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--workspace-line); border-radius: 6px; background: var(--workspace-field); color: var(--workspace-ink); font-size: 14px; line-height: 1.7; }
 .voice-suggested-follow-up { display: grid; gap: 6px; margin-top: 10px; }

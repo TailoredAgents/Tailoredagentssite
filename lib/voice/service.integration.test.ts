@@ -43,7 +43,9 @@ import {
 } from "./service";
 import { getVoiceWorkspace, getVoiceCall } from "./data";
 import { runVoiceMaintenance } from "./maintenance";
-import { receiveCallRecording, saveRecordingPreferences, getCallRecordingDownload, requestCallAnalysis, deleteCallRecording } from "./recordings";
+import {tracks} from "../../tests/voice/tracks";
+import {runSpeechWorker} from "./speech-worker";
+import {readSpeakerTurns, receiveCallRecording, saveRecordingPreferences, getCallRecordingDownload, requestCallAnalysis, deleteCallRecording } from "./recordings";
 import { runCallRecordingWorker } from "./recording-worker";
 import { createCallFollowUpTask, getCallFollowUpOptions, getCallFollowUpTask, updateCallFollowUpTask, completeCallFollowUpTask } from "./follow-up-tasks";
 import {registerClient,validateAuthorization,createConsent,finishConsent,exchange,authenticate} from '@/lib/assistant/oauth';
@@ -76,6 +78,7 @@ vi.mock("@/lib/voice-provider/provider", () => ({
   endVoiceCall: provider.end,
   fetchCallRecording: provider.recording,
   fetchCallRecordingMedia: provider.media,
+  fetchStereoMedia: provider.media,
   deleteCallRecordingMedia: provider.deleteRecording,
   findCallRecording: provider.findRecording,
 }));
@@ -306,6 +309,100 @@ describe.skipIf(!url)(
       await pool.query("UPDATE voice_call_recordings SET transcript=$2,summary=$3,analysis_status='ready' WHERE id=$1",[r.id,quote,JSON.stringify({summary:"Website proposal requested.",highlights:[],followUps:[{text:"Prepare the website proposal.",quote}]})]);
       return {...r,input:{recordingId:r.id,suggestionIndex:0,title:"Review the website proposal",ownerUserId:member.user.id,dueAt:new Date(Date.now()+86400000).toISOString(),notes:"Review the site scope first."}};
     }
+    async function speechFixture(mode:"browser"|"phone"){
+      await pool.query("DELETE FROM outreach_speech_usage");
+      const list=(await pool.query("INSERT INTO outreach_lists(workspace_id,name) VALUES($1,$2) RETURNING id",[ws,randomUUID()])).rows[0].id;
+      const outreachId=(await pool.query("INSERT INTO outreach_members(list_id,workspace_id,identity_key,details) VALUES($1,$2,'fixture',$3) RETURNING id",[list,ws,{phone:remote}])).rows[0].id;
+      if(mode==="phone")await saveCallingPhone(owner,{lineId,phone:"4045550199"});
+      const intent=await createVoiceIntent(owner,{outreachId,mode,lineId,to:remote,requestId:randomUUID()});
+      if(mode==="phone"){
+        provider.create.mockResolvedValue(phoneParent());provider.fetch.mockResolvedValue(phoneParent());
+        await startPhoneCall(owner,{callId:intent.callId});
+        await receivePhoneAnswer(intent.callId,{...phoneParams(),Digits:"1"},true);
+      }else await receiveVoiceOutbound({AccountSid:account,CallSid:sid(90),From:`client:${identity()}`,IntentToken:intent.intentToken});
+      provider.fetch.mockResolvedValue({...phoneParent(91),parentCallSid:sid(90),to:remote,direction:"outbound-dial"});
+      await receiveVoiceStatus({AccountSid:account,CallSid:sid(91),From:phone,To:remote,ParentCallSid:sid(90),CallStatus:"completed",CallDuration:"4"},{callId:intent.callId,leg:"customer"});
+      provider.recording.mockResolvedValue({recordingSid:rec(90),callSid:sid(90),status:"completed",duration:4,channels:2});
+      await receiveCallRecording(intent.callId,{AccountSid:account,CallSid:sid(90),RecordingSid:rec(90),RecordingStatus:"completed"});
+      const id=(await pool.query("UPDATE voice_call_recordings SET transcript='original',analysis_status='ready' WHERE call_id=$1 RETURNING id",[intent.callId])).rows[0].id;
+      vi.stubEnv("CALL_ANALYSIS_ENABLED","true");vi.stubEnv("OPENAI_API_KEY","synthetic");
+      vi.stubEnv("OUTREACH_SPEECH_WORKSPACE",ws);vi.stubEnv("OUTREACH_SPEECH_SECONDS","10");
+      vi.stubEnv("OUTREACH_SPEECH_PILOT_IDS",id);
+      provider.media.mockImplementation(()=>new Response(new Uint8Array(tracks())));
+      provider.transcribe.mockImplementation(async(bytes:Buffer)=>({text:bytes.readInt16LE(44+140*16+2)>1920?"Caller phrase":"Recipient phrase"}));
+      return id;
+    }
+    it.each(["browser","phone"] as const)("checkpoints %s speech with exact leg mapping, grants and deletion",async mode=>{
+      const id=await speechFixture(mode);
+      await Promise.all([runSpeechWorker(),runSpeechWorker()]);
+      expect(provider.transcribe).toHaveBeenCalledTimes(3);
+      expect(await readSpeakerTurns(owner,id)).toEqual([]);
+      await pool.query("UPDATE outreach_speech SET state='running',lease_until=now()-interval '1 minute' WHERE recording_id=$1",[id]);
+      await runSpeechWorker();
+      const turns=await readSpeakerTurns(owner,id);
+      expect(turns.map(t=>[t.role,t.text])).toEqual([["caller","Caller phrase"],["recipient","Recipient phrase"],["caller","Caller phrase"],["recipient","Recipient phrase"]]);
+      await expect(readSpeakerTurns(actor("foreign",otherWs),id)).rejects.toThrow();
+      expect((await pool.query("SELECT transcript FROM voice_call_recordings WHERE id=$1",[id])).rows[0].transcript).toBe("original");
+      await runSpeechWorker();
+      expect(provider.transcribe).toHaveBeenCalledTimes(4);
+      await deleteCallRecording(owner,id);
+      expect(await readSpeakerTurns(owner,id)).toEqual([]);
+      expect((await pool.query("SELECT FROM outreach_speech WHERE recording_id=$1",[id])).rowCount).toBe(0);
+    });
+    it("gates spending, preserves uncertain reservations and stops on expiry",async()=>{
+      const id=await speechFixture("browser");
+      vi.stubEnv("OUTREACH_SPEECH_SECONDS","");
+      expect((await runSpeechWorker()).checked).toBe(0);
+      vi.stubEnv("OUTREACH_SPEECH_SECONDS","4");
+      provider.transcribe.mockRejectedValueOnce(new Error("timeout"));
+      await runSpeechWorker();await runSpeechWorker();
+      expect(provider.transcribe).toHaveBeenCalledTimes(3);
+      expect((await pool.query("SELECT reserved_seconds,confirmed_seconds FROM outreach_speech_usage")).rows[0]).toMatchObject({reserved_seconds:"3",confirmed_seconds:"2"});
+      await pool.query("UPDATE voice_call_recordings SET expires_at=now() WHERE id=$1",[id]);
+      expect((await pool.query("SELECT FROM outreach_speech WHERE recording_id=$1",[id])).rowCount).toBe(0);
+    });
+
+    it("withholds partial text if a grant is revoked during transcription",async()=>{
+      const id=await speechFixture("browser");
+      provider.transcribe.mockImplementationOnce(async()=>{
+        await pool.query("DELETE FROM voice_line_grants WHERE line_id=$1 AND user_id=$2",[lineId,owner.user.id]);
+        return {text:"Restricted"};
+      });
+      await runSpeechWorker();
+      await expect(readSpeakerTurns(owner,id)).rejects.toThrow();
+      expect((await pool.query("SELECT state,segments FROM outreach_speech WHERE recording_id=$1",[id])).rows)
+        .toEqual([{state:"paused",segments:[]}]);
+    });
+    it("cannot recreate speaker evidence after deletion while a request is in flight",async()=>{
+      const id=await speechFixture("phone");
+      provider.transcribe.mockImplementationOnce(async()=>{
+        await deleteCallRecording(owner,id);
+        return {text:"Deleted"};
+      });
+      await runSpeechWorker();
+      await runSpeechWorker();
+      expect((await pool.query("SELECT FROM outreach_speech WHERE recording_id=$1",[id])).rowCount).toBe(0);
+      expect(await readSpeakerTurns(owner,id)).toEqual([]);
+    });
+    it("automates only the approved routing method and date, and rejects changed media",async()=>{
+      const id=await speechFixture("browser");
+      vi.stubEnv("OUTREACH_SPEECH_PILOT_IDS","");
+      vi.stubEnv("OUTREACH_SPEECH_FROM",new Date(Date.now()+60000).toISOString());
+      vi.stubEnv("OUTREACH_SPEECH_METHODS","browser");
+      expect((await runSpeechWorker()).checked).toBe(0);
+      vi.stubEnv("OUTREACH_SPEECH_FROM",new Date(Date.now()-60000).toISOString());
+      vi.stubEnv("OUTREACH_SPEECH_METHODS","phone");
+      expect((await runSpeechWorker()).checked).toBe(0);
+      vi.stubEnv("OUTREACH_SPEECH_METHODS","browser");
+      expect((await runSpeechWorker()).checked).toBe(1);
+      const changed=tracks();changed[100]=88;
+      provider.media.mockResolvedValueOnce(new Response(new Uint8Array(changed)));
+      expect((await runSpeechWorker()).failed).toBe(1);
+      expect(await readSpeakerTurns(owner,id)).toEqual([]);
+      expect((await pool.query("SELECT state,segments FROM outreach_speech WHERE recording_id=$1",[id])).rows)
+        .toEqual([{state:"failed",segments:[]}]);
+    });
+
     it("links an outreach call once and exposes the same authorized Inbox call",async()=>{
       const list=(await pool.query("INSERT INTO outreach_lists(workspace_id,name) VALUES($1,$2) RETURNING id",[ws,randomUUID()])).rows[0].id;
       const id=(await pool.query("INSERT INTO outreach_members(list_id,workspace_id,identity_key,details) VALUES($1,$2,'test',$3) RETURNING id",[list,ws,{phone:remote}])).rows[0].id;
