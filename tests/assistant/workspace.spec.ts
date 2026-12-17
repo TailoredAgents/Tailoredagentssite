@@ -12,11 +12,13 @@ test('workspace keeps a draft across sections and supports keyboard, mobile hist
   const chat = page.getByRole('region', {name:'Employee assistant'});
   const draft = chat.getByLabel('Message your assistant');
   await expect(chat.getByRole('heading',{name:/What’s on your mind/})).toBeVisible();
-  await chat.getByRole('button',{name:/Review a prospect/}).click();
+  await expect.poll(async()=>draft.evaluate(el=>el.clientWidth)).toBeGreaterThan(160);
+  await chat.getByRole('button',{name:/Prepare for my next meeting/}).click();
   await expect(draft).toBeFocused();
-  await expect(draft).toHaveValue(/Help me review a prospect/);
+  await expect(draft).toHaveValue(/Help me prepare for my next meeting/);
   await draft.fill('Keep this unsent while I look at my work.');
-  await page.getByRole('tab',{name:/My work/}).click();
+  await chat.getByLabel('Assistant options').click();
+  await chat.getByRole('button',{name:'My work',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Needs your review',exact:true})).toBeVisible();
   await page.getByRole('tab',{name:'Files',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Your files & results'})).toBeVisible();
@@ -41,12 +43,12 @@ test('workspace keeps a draft across sections and supports keyboard, mobile hist
 
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.getByRole('tab',{name:'Settings',exact:true}).press('Home');
-  await expect(page.getByRole('tab',{name:'Chat',exact:true})).toBeFocused();
+  await expect(chat.getByLabel('Assistant options')).toBeFocused();
   await expect(draft).toHaveValue('Keep this unsent while I look at my work.');
   await page.goBack();
   await expect(page.getByRole('tab',{name:'Settings',exact:true})).toHaveAttribute('aria-selected','true');
   await page.getByRole('tab',{name:'Chat',exact:true}).click();
-  if(testInfo.project.name==='phone') {
+  {
     await chat.getByRole('button',{name:'Conversations',exact:true}).click();
     await expect(page.getByRole('dialog',{name:'Conversations',exact:true})).toBeVisible();
     await page.keyboard.press('Escape');

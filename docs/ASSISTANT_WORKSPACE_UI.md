@@ -1,10 +1,12 @@
 # Assistant workspace
 
-Updated November 11, 2026.
+Updated December 16, 2026.
 
 ## Layout and behavior
 
-- **Chat** is the default: searchable personal conversation history, starter prompts, readable responses, and a composer anchored below the conversation.
+- **Chat** opens to a centered conversation. The optional meeting prompt fills an editable draft. Type any assignment in the composer. Use the paperclip for files and the microphone for a voice note.
+- The header has **New conversation**, **Conversations** and **Assistant options** (…). Pending reviews stay visible in the header. Search private history in the Conversations dialog on desktop or phone.
+- Open **Assistant options** to check access, refresh or go to the sections below. Each section has tabs to move between sections and return to Chat.
 - **My work** puts exact approval requests first, followed by assignments, notifications, private goals, and recurring work. Assignment filters separate work needing attention from completed work; older notifications expand on request.
 - **Files** provides the existing private document library, generated results, and the Company knowledge link. Selected files carry back into Chat.
 - **Activity** contains action receipts and a collapsed technical access log.
@@ -12,7 +14,9 @@ Updated November 11, 2026.
 
 Switching sections preserves the current chat draft, selected files, and conversation. Switching conversations starts a separate draft. The URL records the selected section and conversation; browser Back works between sections. Existing action links open the appropriate review or activity section. Form submissions stay in their relevant section.
 
-Desktop history can collapse. Mobile history uses a dismissible dialog; the Phone launcher moves away from the chat composer. Tabs support arrow keys, Home, and End. Ctrl/Cmd+Enter submits the composer. Starter cards only fill a draft.
+Use Escape to close history or options. Tabs support arrow keys, Home and End. Desktop Enter sends and Shift+Enter inserts a line break. On touch devices use the send button. Ctrl/Cmd+Enter also sends. Completed generic actions have an expandable receipt. Pending approvals still show their full proposed change.
+
+The December 16 local browser run passed all 12 desktop and phone checks with fictional records and simulated providers. This includes keyboard navigation, draft retention, safe replies, automated accessibility checks on the chat view, assignments, uploads, private downloads, email review and dictation. See [browser tests](../tests/assistant/workspace.spec.ts).
 
 November 11 polish: Chat measures the available viewport below the workspace header, keeps a shorter composer, and presents voice/files in a compact tools row. File selection and size limits stay visible; retention, processing cost guidance and Company knowledge are under **File limits, privacy & retention**. This disclosure also appears in Files. [Implementation and visual checks](SOFTWARE_DAILY_WORK_POLISH_2026-11-11.md).
 

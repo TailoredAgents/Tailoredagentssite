@@ -28,6 +28,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["twilio", "@napi-rs/canvas"],
   outputFileTracingIncludes: {"/api/agreements": ["./assets/assistant/NotoSans-Regular.ttf"], "/api/revenue-share/admin": ["./assets/assistant/NotoSans-Regular.ttf"], "/api/assistant/**/*": ["./scripts/assistant/document-*.mjs", "./assets/assistant/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/{yauzl,saxes,xmlchars,fflate,pdf-lib,pako,tslib,sharp}/**/*", "./node_modules/@pdf-lib/**/*", "./node_modules/@img/**/*"], "/api/cron/search-console": ["./scripts/assistant/document-*.mjs", "./assets/assistant/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/{yauzl,saxes,xmlchars,fflate,pdf-lib,pako,tslib,sharp}/**/*", "./node_modules/@pdf-lib/**/*", "./node_modules/@img/**/*"]},
   ...(voiceFixture ? { webpack: fixtureWebpack, turbopack: { resolveAlias: { "@twilio/voice-sdk": { browser: "./scripts/voice-browser-sdk-fixture.ts" } } } } : {}),
+  // The development badge covers the mobile attachment control in browser tests.
+  ...(process.env.ASSISTANT_BROWSER_TEST === "true" ? { devIndicators: false as const } : {}),
   poweredByHeader: false,
   compress: true,
   async redirects() {

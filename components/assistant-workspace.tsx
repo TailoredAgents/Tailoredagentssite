@@ -2,7 +2,7 @@
 
 import {useEffect, useRef, type ReactNode} from 'react';
 import {useRouter, useSearchParams} from 'next/navigation';
-import {BriefcaseBusiness, Files, History, MessageSquare, Settings2, Sparkles} from 'lucide-react';
+import {BriefcaseBusiness, Files, History, MessageSquare, Settings2} from 'lucide-react';
 import {AssistantChat} from './assistant-chat';
 
 export type AssistantSection = 'chat' | 'work' | 'files' | 'activity' | 'settings';
@@ -41,17 +41,14 @@ export function AssistantWorkspace({name, initialSection, pendingCount, work, ac
 
   useEffect(() => {
     if (previousSection.current !== section) {
-      tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      if(section==='chat')document.getElementById('assistant-options')?.focus({preventScroll:true});
+      else tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
       previousSection.current = section;
     }
   }, [section]);
 
   return <div className="assistant-workspace" data-section={section}>
-    <header className="assistant-workspace-heading">
-      <div className="assistant-workspace-title"><span className="assistant-brand-icon"><Sparkles size={22} aria-hidden="true"/></span><div><h1>Assistant</h1><p>A little context. A useful next step.</p></div></div>
-      <span className="assistant-private-label">Your personal workspace</span>
-    </header>
-    <nav className="assistant-workspace-tabs" aria-label="Assistant workspace" role="tablist" ref={tabs}>
+    <nav hidden={section==='chat'} className="assistant-workspace-tabs" aria-label="Assistant workspace" role="tablist" ref={tabs}>
       {sections.map(({id, label, icon: Icon}, index) => <button key={id} id={'assistant-tab-' + id} role="tab" aria-selected={section === id} aria-controls={'assistant-view-' + id} tabIndex={section === id ? 0 : -1} onClick={() => navigate(id)} onKeyDown={event => {
         const next = event.key === 'ArrowRight' ? (index + 1) % sections.length : event.key === 'ArrowLeft' ? (index + sections.length - 1) % sections.length : event.key === 'Home' ? 0 : event.key === 'End' ? sections.length - 1 : null;
         if (next === null) return;
@@ -60,6 +57,6 @@ export function AssistantWorkspace({name, initialSection, pendingCount, work, ac
         tabs.current?.querySelector<HTMLButtonElement>('#assistant-tab-' + sections[next].id)?.focus();
       }}><Icon size={17} aria-hidden="true"/><span>{label}</span>{id === 'work' && pendingCount > 0 && <span className="assistant-tab-count" aria-label={pendingCount + (pendingCount === 1 ? ' change awaiting review' : ' changes awaiting review')}>{pendingCount}</span>}</button>)}
     </nav>
-    <AssistantChat firstName={name.split(' ')[0]} section={section} onNavigate={navigate} workContent={work} activityContent={activity} settingsContent={settings}/>
+    <AssistantChat pendingCount={pendingCount} firstName={name.split(' ')[0]} section={section} onNavigate={navigate} workContent={work} activityContent={activity} settingsContent={settings}/>
   </div>;
 }

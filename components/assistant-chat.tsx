@@ -2,7 +2,7 @@
 import supportStyles from './assistant-support.module.css';
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type FormEvent,type ReactNode} from 'react';
 import {useRouter,useSearchParams} from 'next/navigation';
-import {ArrowUp,ArrowUpRight,BriefcaseBusiness,CalendarDays,CheckCheck,Clock3,LockKeyhole,MessageSquare,PanelLeft,Plus,RefreshCw,Search,Settings2,ShieldCheck,Sparkles,Target,X} from 'lucide-react';
+import {ArrowUp,ArrowUpRight,BriefcaseBusiness,CalendarDays,Files,Clock3,Ellipsis,History,LockKeyhole,MessageSquare,SquarePen,Plus,RefreshCw,Search,Settings2,ShieldCheck,Sparkles,X} from 'lucide-react';
 import type {AssistantSection} from './assistant-workspace';
 import {AssistantMessage} from './assistant-message';
 import {AssistantWork} from './assistant-work';
@@ -19,9 +19,11 @@ async function request(payload?:unknown,thread?:string){
  if(!response.ok)throw new Error(result.error_description??'The assistant is unavailable. Try refreshing.');
  return result as ChatState;
 }
-export function AssistantChat({firstName='there',section='chat',onNavigate,workContent,activityContent,settingsContent}:{firstName?:string;section?:AssistantSection;onNavigate:(section:AssistantSection)=>void;workContent:{reviews:ReactNode;goals:ReactNode};activityContent:ReactNode;settingsContent:ReactNode}){
+export function AssistantChat({pendingCount=0,firstName='there',section='chat',onNavigate,workContent,activityContent,settingsContent}:{pendingCount?:number;firstName?:string;section?:AssistantSection;onNavigate:(section:AssistantSection)=>void;workContent:{reviews:ReactNode;goals:ReactNode};activityContent:ReactNode;settingsContent:ReactNode}){
  const router=useRouter(),searchParams=useSearchParams();
- const [historyVisible,setHistoryVisible]=useState(true),[historyQuery,setHistoryQuery]=useState('');
+ const [historyQuery,setHistoryQuery]=useState('');
+ const [newReply,setNewReply]=useState(false);
+ const options=useRef<HTMLDetailsElement>(null);
  const historyDialog=useRef<HTMLDialogElement>(null),composer=useRef<HTMLTextAreaElement>(null),messages=useRef<HTMLDivElement>(null),followLatest=useRef(true);
  const chatLayout=useRef<HTMLDivElement>(null);
  const [state,setState]=useState<ChatState|null>(null),[thread,setThread]=useState<string>(),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
@@ -51,11 +53,11 @@ export function AssistantChat({firstName='there',section='chat',onNavigate,workC
    if(viewport&&viewport.scale!==1)return;
    const top=element.getBoundingClientRect().top+window.scrollY;
    const height=(viewport?.height??window.innerHeight)+(viewport?.offsetTop??0)-top-16;
-   element.style.setProperty('--assistant-chat-height',`${Math.max(360,height)}px`);
+   element.style.setProperty('--assistant-chat-height',`${Math.max(215,height)}px`);
   };
   resize();
   const observer=new ResizeObserver(resize);
-  document.querySelectorAll('.dashboard-sidebar,.dashboard-topbar,.dashboard-readonly,.assistant-workspace-heading,.assistant-workspace-tabs').forEach(node=>observer.observe(node));
+  document.querySelectorAll('.dashboard-sidebar,.dashboard-topbar,.dashboard-readonly,.assistant-workspace-tabs').forEach(node=>observer.observe(node));
   window.addEventListener('resize',resize);viewport?.addEventListener('resize',resize);viewport?.addEventListener('scroll',resize);
   return()=>{observer.disconnect();window.removeEventListener('resize',resize);viewport?.removeEventListener('resize',resize);viewport?.removeEventListener('scroll',resize);};
  },[section,ready]);
@@ -75,12 +77,33 @@ export function AssistantChat({firstName='there',section='chat',onNavigate,workC
   const timeout=settling?setTimeout(()=>setReviewed(undefined),45000):undefined;
   return()=>{clearInterval(timer);clearTimeout(timeout);};
  },[thread,running?.id,busy,settling,applying,tracking,load,state?.responsibility?.state]);
- useEffect(()=>{if(section==='chat'&&state?.turns.length&&followLatest.current&&messages.current)messages.current.scrollTop=messages.current.scrollHeight;},[state?.turns.length,running?.activity.length,section,thread]);
+ useLayoutEffect(()=>{
+  const field=composer.current;
+  if(field&&section==='chat'){
+   field.style.height='auto';
+   field.style.height=field.scrollHeight+'px';
+  }
+ },[message,section,ready]);
+ useLayoutEffect(()=>{
+  const list=messages.current;
+  if(!list||section!=='chat')return;
+  if(followLatest.current){list.scrollTop=list.scrollHeight;setNewReply(false);}
+  else if(list.scrollHeight-list.clientHeight-list.scrollTop>80)setNewReply(true);
+ },[state?.turns.length,running?.id,running?.activity.length,section,thread]);
+ useEffect(()=>{
+  const dismiss=(event:Event)=>{
+   if(options.current?.open&&!options.current.contains(event.target as Node))options.current.open=false;
+  };
+  document.addEventListener('pointerdown',dismiss);
+  document.addEventListener('focusin',dismiss);
+  return()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('focusin',dismiss);};
+ },[]);
  function updateThreadUrl(id?:string){const url=new URL(window.location.href);url.searchParams.delete('relationship');if(id)url.searchParams.set('thread',id);else url.searchParams.delete('thread');window.history.replaceState(null,'',url.pathname+url.search);}
  function select(id?:string){setPilot(undefined);setFileIds([]);setMessage('');followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);setError('');updateThreadUrl(id);void load(id);historyDialog.current?.close();}
  function suggest(prompt:string){setMessage(prompt);composer.current?.focus();}
- function openHistory(){if(window.matchMedia('(max-width: 900px)').matches)historyDialog.current?.showModal();else setHistoryVisible(!historyVisible);}
-
+ function closeOptions(){
+  if(options.current){options.current.open=false;options.current.querySelector('summary')?.focus();}
+ }
  async function control(payload:unknown){
   setBusy(true);setError('');
   try{await request(payload);await load(currentThread.current);if((payload as {operation?:string}).operation!=='budget')router.refresh();}catch(e){setError(e instanceof Error?e.message:'The change could not be saved.');}finally{setBusy(false);}
@@ -108,20 +131,33 @@ export function AssistantChat({firstName='there',section='chat',onNavigate,workC
  const accessLabel=!state.connection?'Set up access':state.connection.paused?'Changes paused':state.connection.mode==='direct'?'Direct actions enabled':state.connection.mode==='review'?'Changes need your review':'Read-only access';
  const threadTitle=state.threads.find(t=>t.id===thread)?.title??'New conversation';
  const recent=state.threads.filter(t=>t.title.toLowerCase().includes(historyQuery.toLowerCase()));
- const prompts=[
-  {title:'Plan my day',description:'Priorities, meetings, and next steps',icon:CalendarDays,prompt:'Help me plan my day. Review my calendar and priorities, then suggest what to focus on.'},
-  {title:'Prepare for a meeting',description:'Get the context before your next call',icon:BriefcaseBusiness,prompt:'Help me prepare for my next meeting using the client details and history I can access.'},
-  {title:'Review a prospect',description:'Find a useful next step',icon:Target,prompt:'Help me review a prospect and plan a useful follow-up. Ask which person if needed.'},
-  {title:'Summarize client work',description:'See progress and what needs attention',icon:CheckCheck,prompt:'Summarize this week’s client work and highlight anything that needs my attention.'},
- ];
+ const showTools=!meetingThread&&!state.analysisContext;
+ const sendLabel=redirecting?'Update instructions':busy||running?'Working…':activeWork?.status==='waiting_input'?'Reply and resume':'Send';
  function history(){return <><button type="button" disabled={busy} className="assistant-new-chat" onClick={()=>select()}><Plus size={17} aria-hidden="true"/>New conversation</button><label className="assistant-history-search"><Search size={15} aria-hidden="true"/><input aria-label="Search conversations" value={historyQuery} onChange={e=>setHistoryQuery(e.target.value)} placeholder="Search conversations"/></label><p className="assistant-history-label">Recent conversations</p><nav aria-label="Conversation history">{recent.map(t=><button key={t.id} disabled={busy} aria-current={thread===t.id?'page':undefined} onClick={()=>select(t.id)}><MessageSquare size={15} aria-hidden="true"/><span>{t.follow_up?'Follow-up '+t.follow_up+' · ':''}{t.title}</span></button>)}</nav>{!recent.length&&<p className="assistant-history-empty">{historyQuery?'No conversations match your search.':'Your conversations will appear here. Start with a question or a task.'}</p>}{state!.hasMore&&<p className="assistant-chat-meta">Your 100 most recent conversations.</p>}<span className="assistant-history-private"><LockKeyhole size={13} aria-hidden="true"/>Private to your account</span></>;}
  return <>
   <section id="assistant-view-chat" role="tabpanel" aria-labelledby="assistant-tab-chat" hidden={section!=='chat'}>
    <section className="assistant-chat" aria-label="Employee assistant">
-    <div className="assistant-chat-layout" data-history={historyVisible} ref={chatLayout}>
-     <aside aria-label="Your conversations">{history()}</aside>
+    <div className="assistant-chat-layout" ref={chatLayout}>
      <div className="assistant-chat-main">
-      <header className="assistant-chat-toolbar"><div className="assistant-chat-toolbar-title"><button type="button" className="assistant-icon-button" aria-label="Conversations" title="Conversations" onClick={openHistory}><PanelLeft size={19} aria-hidden="true"/></button><div><strong>{threadTitle}</strong><span>Tailored Agents · Personal assistant</span></div></div><div className="assistant-chat-toolbar-actions"><button type="button" className="assistant-access-badge" onClick={()=>onNavigate('settings')} title="Open your access settings"><ShieldCheck size={14} aria-hidden="true"/>{accessLabel}</button><button type="button" className="assistant-icon-button" aria-label="Refresh conversation" title="Refresh conversation" onClick={()=>void load(thread)} disabled={busy}><RefreshCw size={16} aria-hidden="true"/></button><button type="button" className="assistant-icon-button" aria-label="Chat settings" title="Chat settings" onClick={()=>onNavigate('settings')}><Settings2 size={17} aria-hidden="true"/></button></div></header>
+      <header className="agent-head">
+       <h1><span className="agent-mark"><Sparkles size={18} aria-hidden="true"/></span>AI Agent</h1>
+       <div className="agent-actions">
+        {pendingCount>0&&<button type="button" className="agent-reviews" onClick={()=>onNavigate('work')}>{pendingCount} to review</button>}
+        <button type="button" className="assistant-icon-button" aria-label="New conversation" title="New conversation" disabled={busy} onClick={()=>{select();composer.current?.focus();}}><SquarePen size={19}/></button>
+        <button type="button" className="assistant-icon-button" aria-label="Conversations" title="Conversations" onClick={()=>{setHistoryQuery('');historyDialog.current?.showModal();}}><History size={20}/></button>
+        <details ref={options} className="agent-options" onKeyDown={e=>{if(e.key==='Escape')closeOptions();}}>
+         <summary id="assistant-options" className="assistant-icon-button" aria-label="Assistant options" title="Assistant options"><Ellipsis size={22}/></summary>
+         <div className="agent-menu" onClick={e=>{if((e.target as Element).closest('button'))closeOptions();}}>
+          <small><ShieldCheck size={15}/>{accessLabel}</small>
+          <button type="button" onClick={()=>onNavigate('work')}><BriefcaseBusiness size={17}/>My work</button>
+          <button type="button" onClick={()=>onNavigate('files')}><Files size={17}/>Files</button>
+          <button type="button" onClick={()=>onNavigate('activity')}><Clock3 size={17}/>Activity</button>
+          <button type="button" onClick={()=>onNavigate('settings')}><Settings2 size={17}/>Settings</button>
+          <button type="button" onClick={()=>void load(thread)} disabled={busy}><RefreshCw size={17}/>Refresh conversation</button>
+         </div>
+        </details>
+       </div>
+      </header>
       {(!state.configured||(!state.uncapped&&state.monthlyLimit===0)||!state.connection)&&<div className="assistant-chat-alert" role="status"><span>{!state.configured?'The server’s OpenAI connection needs to be enabled.':!state.connection?'Choose what your assistant may access to start a conversation.':state.canManageBudget?'Set a monthly company allowance to begin.':'An owner or administrator needs to set the monthly company allowance.'}</span><button type="button" onClick={()=>onNavigate('settings')}>Open settings <ArrowUpRight size={14} aria-hidden="true"/></button></div>}
       {error&&<p role="alert" className="assistant-notice">{error}</p>}
       {responsibility&&<div className="assistant-chat-alert" role="status">
@@ -132,22 +168,29 @@ export function AssistantChat({firstName='there',section='chat',onNavigate,workC
        {['checking','waiting'].includes(responsibility.state)&&<button type="button" disabled={busy} onClick={()=>void control({operation:'responsibility',threadId:thread,revision:responsibility.revision,action:'paused'})}>Pause</button>}
        {!['cancelled','completed'].includes(responsibility.state)&&<button type="button" disabled={busy} onClick={()=>void control({operation:'responsibility',threadId:thread,revision:responsibility.revision,action:'cancelled'})}>Cancel follow-up</button>}
       </div>}
-      <div ref={messages} onScroll={e=>{const el=e.currentTarget;followLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;}} className="assistant-chat-messages" aria-label="Conversation" aria-busy={!!running||busy}>
-       {loading?<p role="status">Loading conversation…</p>:state.turns.length===0?<div className="assistant-chat-empty"><h2>What’s on your mind, {firstName}?</h2><p className="assistant-welcome-description">Make a plan, prepare for a conversation, or move client work forward.</p><p className="assistant-welcome-mobile">Choose a starting point, or ask below.</p><div className="assistant-starter-grid">{prompts.map(({title,description,icon:Icon,prompt})=><button key={title} disabled={busy} onClick={()=>suggest(prompt)}><Icon size={20} aria-hidden="true"/><span><strong>{title}</strong><small>{description}</small></span><ArrowUpRight size={15} aria-hidden="true"/></button>)}</div></div>:state.turns.map(t=><article className="assistant-chat-turn" key={t.id}>
+      <div ref={messages} onScroll={e=>{const el=e.currentTarget;followLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followLatest.current)setNewReply(false);}} className="assistant-chat-messages" aria-label={threadTitle} aria-busy={!!running||busy}>
+       {loading?<p role="status">Loading conversation…</p>:state.turns.length===0?<div className="assistant-chat-empty"><h2>What’s on your mind{firstName==='there'?'':', '+firstName}?</h2><button type="button" className="agent-starter" disabled={busy} onClick={()=>suggest('Help me prepare for my next meeting using the client details and history I can access.')}><CalendarDays size={17} aria-hidden="true"/>Prepare for my next meeting</button></div>:state.turns.map(t=><article className="assistant-chat-turn" key={t.id}>
         {t.automatic?<p className="assistant-chat-meta"><span>Background check</span>{t.checkTime&&
          ' · Due '+new Date(t.checkTime.deadline).toLocaleString(undefined,{timeZone:t.checkTime.timezone,timeZoneName:'short'})+
-         ' · Checked '+new Date(t.checkTime.asOf).toLocaleString(undefined,{timeZone:t.checkTime.timezone,timeZoneName:'short'})}</p>:<div className="assistant-chat-message assistant-chat-user"><div className="assistant-message-author"><span className="assistant-message-avatar">{firstName.slice(0,1).toUpperCase()}</span><strong>You</strong></div><p>{t.user_message}</p>{t.file_ids?.map((id,i)=><a key={id} href={'/dashboard/assistant/documents/'+id}>Attachment {i+1}{' · '}</a>)}</div>}
-        <div className="assistant-chat-message assistant-chat-reply"><div className="assistant-message-author"><span className="assistant-message-avatar"><Sparkles size={15} aria-hidden="true"/></span><strong>Assistant</strong><span className="assistant-status" data-tone={t.prospectStatus&&!['Delivered','Saved and verified','Booked and verified','Rescheduled and verified','Handoff accepted','Handoff completed'].includes(t.prospectStatus)?'warning':t.status==='completed'?'success':['waiting','waiting_input','blocked','outcome_unknown','failed','interrupted'].includes(t.status)?'warning':'neutral'}>{t.prospectStatus??(t.privateWork?'Results':({waiting:'Needs your review',waiting_input:'Needs your input',outcome_unknown:'Check the outcome',completed:'Completed',queued:'Queued',running:'Working',failed:'Needs attention',interrupted:'Interrupted',blocked:'Blocked',paused:'Paused'} as Record<string,string>)[t.status])}</span></div>{t.privateWork&&<PrivateResults work={t.privateWork}/>}<AssistantMessage text={t.assistant_message||(['queued','running'].includes(t.status)?'Working in the background. You can leave this page.':'No reply was saved.')}/>{t.commitments?.length?<ul className="assistant-turn-activity" aria-label="Commitments">{t.commitments.map(item=><li key={item.label}><span>{item.label}</span> <strong>{item.status==='done'?'Done':item.status==='open'?'Open':'Cancelled'}</strong></li>)}</ul>:null}{t.citations?.length?<details><summary>Sources · {t.citations.length}</summary>{t.citations.map((c,i)=><blockquote key={i}>{c.quote} {c.kind==='lead'?<a href={'/dashboard/leads/'+c.id}>Open lead</a>:c.kind==='teammate'?'Teammate':c.kind==='handoff'?'Handoff at time of check':c.kind==='receipt'?'Mail status at time of check':c.kind==='email'?'Incoming email':c.kind==='booking'||c.kind==='availability'?'Calendar at time of check':c.kind==='calendar'?'Calendar entry':<a href={'/dashboard/meetings/'+c.id}>Open meeting</a>}</blockquote>)}</details>:null}{t.meetingEvidence&&<div>{t.meetingEvidence.quotes.map(q=><blockquote key={q}>{q}</blockquote>)}<p className="assistant-chat-meta">{t.meetingEvidence.partial?'Some audio is missing. ':''}Check speaker names in the machine transcript. <a href={'/dashboard/meetings/'+t.meetingEvidence.id}>Open meeting</a></p></div>}<AssistantWorkPlan steps={t.work_plan??[]}/>{(t.waiting_action_id||t.activity.some(a=>a.reviewUrl))&&<AssistantInlineReview key={t.prospectStatus} id={t.waiting_action_id??(t.activity.filter(a=>a.reviewUrl).at(-1)!.reviewUrl!.match(/action=([0-9a-f-]{36})/i)?.[1]??'')} onChanged={resolved=>{if(resolved)setReviewed(t.id);void load(thread);}}/>}{t.employee_replies?.map((r,i)=><p className="assistant-clarification" key={i}><strong>Your clarification:</strong> {r.text}</p>)}{t.activity.length>0&&<details className="assistant-turn-activity" open={['queued','running','failed','interrupted'].includes(t.status)}><summary>Activity · {t.activity.length} {t.activity.length === 1 ? 'update' : 'updates'}</summary><ul>{t.activity.map((a,i)=><li key={i}>{a.label}: {a.status.replaceAll('_',' ')}{a.reviewUrl&&<>{' · '}<a href={a.reviewUrl}>View action</a></>}</li>)}</ul></details>}</div>
+         ' · Checked '+new Date(t.checkTime.asOf).toLocaleString(undefined,{timeZone:t.checkTime.timezone,timeZoneName:'short'})}</p>:<div className="assistant-chat-message assistant-chat-user"><span className="assistant-sr-only">You</span><p>{t.user_message}</p>{t.file_ids?.map((id,i)=><a key={id} href={'/dashboard/assistant/documents/'+id}>Attachment {i+1}{' · '}</a>)}</div>}
+        <div className="assistant-chat-message assistant-chat-reply"><div className="assistant-message-author"><span className="assistant-message-avatar"><Sparkles size={15} aria-hidden="true"/></span><strong className="assistant-sr-only">Assistant</strong><span hidden={t.status==='completed'&&!t.prospectStatus} className="assistant-status" data-tone={t.prospectStatus&&!['Delivered','Saved and verified','Booked and verified','Rescheduled and verified','Handoff accepted','Handoff completed'].includes(t.prospectStatus)?'warning':t.status==='completed'?'success':['waiting','waiting_input','blocked','outcome_unknown','failed','interrupted'].includes(t.status)?'warning':'neutral'}>{t.prospectStatus??(t.privateWork?'Results':({waiting:'Needs your review',waiting_input:'Needs your input',outcome_unknown:'Check the outcome',completed:'Completed',queued:'Queued',running:'Working',failed:'Needs attention',interrupted:'Interrupted',blocked:'Blocked',paused:'Paused'} as Record<string,string>)[t.status])}</span></div>{t.privateWork&&<PrivateResults work={t.privateWork}/>}<AssistantMessage text={t.assistant_message||(['queued','running'].includes(t.status)?'Working in the background. You can leave this page.':'No reply was saved.')}/>{t.commitments?.length?<ul className="assistant-turn-activity" aria-label="Commitments">{t.commitments.map(item=><li key={item.label}><span>{item.label}</span> <strong>{item.status==='done'?'Done':item.status==='open'?'Open':'Cancelled'}</strong></li>)}</ul>:null}{t.citations?.length?<details><summary>Sources · {t.citations.length}</summary>{t.citations.map((c,i)=><blockquote key={i}>{c.quote} {c.kind==='lead'?<a href={'/dashboard/leads/'+c.id}>Open lead</a>:c.kind==='teammate'?'Teammate':c.kind==='handoff'?'Handoff at time of check':c.kind==='receipt'?'Mail status at time of check':c.kind==='email'?'Incoming email':c.kind==='booking'||c.kind==='availability'?'Calendar at time of check':c.kind==='calendar'?'Calendar entry':c.kind==='opportunity'?'Opportunity at time of check':c.kind==='service'?'Service incident':c.kind==='statement'?'Statement':<a href={'/dashboard/meetings/'+c.id}>Open meeting</a>}</blockquote>)}</details>:null}{t.meetingEvidence&&<div>{t.meetingEvidence.quotes.map(q=><blockquote key={q}>{q}</blockquote>)}<p className="assistant-chat-meta">{t.meetingEvidence.partial?'Some audio is missing. ':''}Check speaker names in the machine transcript. <a href={'/dashboard/meetings/'+t.meetingEvidence.id}>Open meeting</a></p></div>}<AssistantWorkPlan steps={t.work_plan??[]}/>{(t.waiting_action_id||t.activity.some(a=>a.reviewUrl))&&<AssistantInlineReview key={t.prospectStatus} id={t.waiting_action_id??(t.activity.filter(a=>a.reviewUrl).at(-1)!.reviewUrl!.match(/action=([0-9a-f-]{36})/i)?.[1]??'')} onChanged={resolved=>{if(resolved)setReviewed(t.id);void load(thread);}}/>}{t.employee_replies?.map((r,i)=><p className="assistant-clarification" key={i}><strong>Your clarification:</strong> {r.text}</p>)}{t.activity.length>0&&<details className="assistant-turn-activity" open={['queued','running','failed','interrupted'].includes(t.status)}><summary>Activity · {t.activity.length} {t.activity.length === 1 ? 'update' : 'updates'}</summary><ul>{t.activity.map((a,i)=><li key={i}>{a.label}: {a.status.replaceAll('_',' ')}{a.reviewUrl&&<>{' · '}<a href={a.reviewUrl}>View action</a></>}</li>)}</ul></details>}</div>
        </article>)}{state.historyLimited&&<p className="assistant-chat-meta">Showing the latest 100 turns. The assistant uses recent conversation context.</p>}<div ref={bottom}/>
       </div>
+      {newReply&&<button type="button" className="agent-jump" onClick={()=>{followLatest.current=true;setNewReply(false);bottom.current?.scrollIntoView({block:'nearest'});}}>Latest reply ↓</button>}
       <form className="assistant-chat-composer" onSubmit={send}>
        {!thread&&state.meetingPilot&&<label className="assistant-chat-meta"><input type="checkbox" checked={!!pilot} disabled={busy||fileIds.length>0} onChange={e=>setPilot(e.target.checked?state.meetingPilot?.id:undefined)}/> Ask about this meeting · {state.meetingPilot.title} · Read-only pilot for fictional questions</label>}
        {state.analysisContext&&<p className="assistant-chat-meta">{state.analysisContext.reviewReplies?'Fictional email pilot · Sending requires your review. A new message cancels a pending email proposal.':state.analysisContext.prospects?'Prospect pilot · Fictional data only. A new message replaces a pending proposal in this chat.':state.analysisContext.style?'Private writing preference pilot · Use fictional examples. Each request starts fresh with your saved preference.':state.analysisContext.followUp?'Follow-up pilot · Fictional records only. Updates stay in this chat.':state.analysisContext.privateWork?'Private pilot · Fictional records only. Files and replies stay private. Nothing is sent.':'Read-only pilot · Use fictional questions only. I can compare the approved meeting records.'}</p>}
-       {finishedPilot&&!running?<button type="button" className="dashboard-secondary-button" onClick={()=>select()}>Start a new chat</button>:<div className="assistant-compose-box"><label className="assistant-sr-only" htmlFor="assistant-message">Message your assistant</label><textarea ref={composer} id="assistant-message" rows={2} maxLength={8000} value={message} onChange={e=>setMessage(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}} placeholder={redirecting?'Update the instructions for this assignment…':'Ask a question, share context, or give me a task…'} disabled={busy||!!running&&!redirecting}/><div className="assistant-composer-toolbar"><span className="assistant-compose-shortcut">Ctrl / ⌘ + Enter</span><button type="submit" className="dashboard-primary-button assistant-send" disabled={disabled||!message.trim()}><span>{redirecting?'Update instructions':busy||running?'Working…':activeWork?.status==='waiting_input'?'Reply and resume':'Send'}</span><ArrowUp size={17} aria-hidden="true"/></button></div></div>}
-       {!meetingThread&&!state.analysisContext&&<div className="assistant-composer-tools"><AssistantDictation disabled={disabled||state.dictationAvailable===false||section!=='chat'} onUse={text=>{const combined=message?message+'\n'+text:text;if(combined.length>8000)return false;setMessage(combined);composer.current?.focus();return true;}}/>
-        <AssistantDocuments selected={fileIds} onChange={setFileIds} disabled={!!pilot||busy||!!activeWork||state.viewer}/></div>}
+       {finishedPilot&&!running?<button type="button" className="dashboard-secondary-button" onClick={()=>select()}>Start a new chat</button>:<div className="agent-compose" data-tools={showTools}>
+        {showTools&&<AssistantDocuments selected={fileIds} onChange={setFileIds} disabled={!!pilot||busy||!!activeWork||state.viewer}/>}
+        <label className="assistant-sr-only" htmlFor="assistant-message">Message your assistant</label>
+        <textarea ref={composer} id="assistant-message" rows={1} maxLength={8000} value={message} onChange={e=>setMessage(e.target.value)}
+         onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey||!window.matchMedia('(pointer: coarse)').matches)){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}
+         placeholder={redirecting?'Update the instructions…':'Ask your agent…'} disabled={busy||!!running&&!redirecting}/>
+        {showTools&&<AssistantDictation disabled={disabled||state.dictationAvailable===false||section!=='chat'} onUse={text=>{const combined=message?message+'\n'+text:text;if(combined.length>8000)return false;setMessage(combined);composer.current?.focus();return true;}}/>}
+        <button type="submit" className="agent-send" aria-label={sendLabel} title={sendLabel} disabled={disabled||!message.trim()}><ArrowUp size={21} aria-hidden="true"/></button>
+       </div>}
        {activeWork&&<div className="assistant-controls assistant-work-controls">{running&&!meetingThread&&<button type="button" className="dashboard-secondary-button" disabled={busy} onClick={()=>void control({operation:'assignment',threadId:thread,id:running.id,action:'pause'})}>Pause</button>}{['paused','blocked'].includes(activeWork.status)&&<button type="button" className="dashboard-secondary-button" disabled={busy} onClick={()=>void control({operation:'assignment',threadId:thread,id:activeWork.id,action:'resume',message:message.trim(),...(!activeWork.budget_managed?{maxCostDollars:Number(maxCost)}:{})})}>Resume saved work</button>}<button type="button" className="dashboard-secondary-button" disabled={busy} onClick={()=>void control({operation:'stop',threadId:thread,requestId:activeWork.id})}>Stop</button><button type="button" className="assistant-text-button" onClick={()=>onNavigate('work')}>View my work <ArrowUpRight size={14} aria-hidden="true"/></button></div>}
-       <p className="assistant-composer-note"><LockKeyhole size={12} aria-hidden="true"/>Private conversation · Uses your account permissions</p>
+       {redirecting&&<p className="assistant-composer-note">Sending replaces the current instructions.</p>}
       </form>
      </div>
     </div>
