@@ -1,4 +1,5 @@
 "use server";
+import {dispute,myCoaching} from "./coaching-worker";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { requireDashboardContext } from "@/lib/dashboard/data";
@@ -72,8 +73,13 @@ export async function saveVoiceRoutingAction(_: VoiceActionState, f: FormData) {
 export async function saveRecordingPreferencesAction(_: VoiceActionState, f: FormData) {
   return change(f,saveRecordingPreferences,"Call recording preferences updated. Changes apply to new calls.");
 }
+export async function requestCoachingReviewAction(id:string,review:string,reason:string){
+  return dispute(await requireDashboardContext(),id,review,reason);
+}
 export async function speakerTurnsAction(id:string){
-  return readSpeakerTurns(await requireDashboardContext(),id);
+  const context=await requireDashboardContext();
+  const turns=await readSpeakerTurns(context,id);
+  return {turns,coach:turns.length?await myCoaching(context,id).catch(()=>null):null};
 }
 export async function requestCallAnalysisAction(_: VoiceActionState, f: FormData) {
   return change(f,requestCallAnalysis,"Transcript and summary queued.");

@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+December 17, 2026 — [Outreach Phase 3](CALL_RECORDINGS.md#private-coaching-pilot) adds a caller-only feedback pilot and server-side calibration with migration 0094. Separate approval and recording allowlists are required. No real calls or provider spending in local checks. Timed speech verification, live coaching quality and blind human review remain open. Scores never go to the dashboard.
+
 December 17, 2026 — [Outreach Phase 2](CALL_RECORDINGS.md#timed-transcript-pilot) adds an optional two-track transcript to existing recordings with migration 0093. Synthetic speaker, queue, retention and browser checks passed. The new processing path defaults off pending approved internal recordings, a separate allowance and verification of each dialing method. Existing AI notes and playback continue independently. No prospecting ratings are generated.
 
 December 17, 2026 — [My performance](OUTREACH_WORKSPACE_PLAN.md#my-performance--december-17-2026) implements [Outreach Phase 1](OUTREACH_COACHING_PLAN.md) with migration 0092. Personal reporting uses prospect-leg evidence, explicit outcome and booking links, and callback commitments. List totals and existing recording analysis remain separate. Production call reconciliation and employee acceptance are open. Coaching and scores are later milestones.

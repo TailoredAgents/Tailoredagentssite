@@ -10,7 +10,7 @@ export function validateCallSummary(input: unknown, transcript: string): CallSum
   if ([...result.highlights,...result.followUps].some(item=>!transcript.includes(item.quote))) throw new Error("Summary evidence is missing from the transcript.");
   return result;
 }
-async function providerJson(path: "audio/transcriptions" | "responses", body: FormData | string) {
+export async function providerJson(path: "audio/transcriptions" | "responses", body: FormData | string) {
   if (!analysisConfigured()) throw new Error("Call analysis is not configured.");
   const response = await fetch(`https://api.openai.com/v1/${path}`,{method:"POST",redirect:"error",cache:"no-store",headers:{authorization:`Bearer ${process.env.OPENAI_API_KEY!.trim()}`,...(typeof body==='string'?{"content-type":"application/json"}:{})},body,signal:AbortSignal.timeout(40000)});
   if (!response.ok) { await response.body?.cancel(); throw new Error("The analysis provider did not complete the request."); }

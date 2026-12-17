@@ -7,6 +7,7 @@ import { runReportingMaintenance } from "@/lib/reporting/maintenance";
 import { getDatabasePool } from "@/lib/dashboard/db";
 import { privateJson } from "@/lib/reporting/http";
 import { runVoiceMaintenance } from "@/lib/voice/maintenance";
+import { runCoachingWorker } from "@/lib/voice/coaching-worker";
 import { runSpeechWorker } from "@/lib/voice/speech-worker";
 import { runCallRecordingWorker } from "@/lib/voice/recording-worker";
 import { runMetaLeadWorker } from "@/lib/meta/service";
@@ -46,9 +47,10 @@ export async function POST(request: Request) {
       voice = { checked: 0, failed: 1 };
       console.error("voice_retention_worker_failed");
     }
-    const [outcomes,callRecordings,speech,metaLeads,metaConversions,assistant,intelligence] = await Promise.all([
+    const [outcomes,callRecordings,speech,coaching,metaLeads,metaConversions,assistant,intelligence] = await Promise.all([
       syncAllSearchConsoleConnections(),
       runCallRecordingWorker().catch(()=>{console.error("call_recording_worker_failed");return {checked:0,failed:1,more:false};}),
+      runCoachingWorker().catch(()=>{console.error("outreach_coaching_worker_failed");return {checked:0,failed:1,more:false};}),
       runSpeechWorker().catch(()=>{console.error("outreach_speech_worker_failed");return {checked:0,failed:1,more:false};}),
       runMetaLeadWorker().catch(()=>{console.error("meta_lead_worker_failed");return {checked:0,failed:1,more:false};}),
       runMetaConversionWorker().catch(()=>{console.error("meta_conversion_worker_failed");return {checked:0,failed:1,more:false};}),
@@ -64,7 +66,7 @@ export async function POST(request: Request) {
       AND (lease_expires_at IS NULL OR lease_expires_at < now()) LIMIT 1`);
     return privateJson({
       ok: true,
-      more: speech.more || intelligence.more || assistant.more || introductions.more || Boolean(due.rowCount) || callRecordings.more || metaLeads.more || metaConversions.more || leadAlerts.more || textAlerts.more,
+      more: coaching.more || speech.more || intelligence.more || assistant.more || introductions.more || Boolean(due.rowCount) || callRecordings.more || metaLeads.more || metaConversions.more || leadAlerts.more || textAlerts.more,
       assistant,
       intelligence,
       clientSuccess,
@@ -74,6 +76,7 @@ export async function POST(request: Request) {
       voice,
       callRecordings,
       speech,
+      coaching,
       metaLeads,
       metaConversions,
       leadAlerts,

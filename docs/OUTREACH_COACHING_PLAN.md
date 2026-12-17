@@ -79,6 +79,8 @@ Use half-open business-time intervals in America/New_York, including daylight sa
 
 ## 3 · Pilot private reviews and calibrate scores
 
+**Implementation, December 17** · [Pilot controls and recovery](CALL_RECORDINGS.md#private-coaching-pilot) cover migration 0094, the separate scheduled review, the caller-only card inside Timed transcript and the dispute queue. The service calculates a provisional total only on eligible reviews for offline calibration. There is no employee score release switch. Synthetic checks cover calculation, strict citations, role exclusions, request isolation, PostgreSQL concurrency and retention, desktop and phone interactions. Live speaker attribution, model judgment, review operations and the blind acceptance set below remain unverified. Keep both pilots off pending authorization.
+
 Recommend one short card under **Recording & analysis**. Show a strength, one useful improvement, evidence with playback, an optional alternative phrase and **Request review**. Distinguish hypothetical wording from actual speech. Keep feedback out of the dialer's way.
 
 ### Draft rubric for decision-maker conversations

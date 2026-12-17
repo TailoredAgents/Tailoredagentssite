@@ -477,7 +477,17 @@ test("Outreach timed transcript seeks the existing player without replacing note
   await recipient.click();
   await expect.poll(()=>audio.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeGreaterThan(3.5);
   await expect(recipient).toHaveAttribute("aria-current","true");
+  const coach=recording.getByRole("region",{name:"Private coaching"});
+  await expect(coach).toContainText("Would Tuesday work?");
+  await expect(coach).not.toContainText("88");
+  await coach.scrollIntoViewIfNeeded();
   await page.screenshot({path:info.outputPath("turns.png")});
+  await coach.getByRole("button",{name:/0:04.*Other side/}).click();
+  await expect.poll(()=>audio.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeGreaterThan(3.5);
+  await coach.getByText("Request review",{exact:true}).click();
+  await coach.getByRole("button",{name:"Wrong speaker"}).click();
+  await expect(coach).toContainText("Feedback hidden");
+  await expect(coach).not.toContainText("Would Tuesday work?");
   await recording.getByRole("button",{name:/0:00.*Caller/}).click();
   await expect.poll(()=>audio.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeLessThan(1.5);
 });

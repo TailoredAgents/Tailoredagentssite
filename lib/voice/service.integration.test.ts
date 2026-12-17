@@ -44,6 +44,9 @@ import {
 import { getVoiceWorkspace, getVoiceCall } from "./data";
 import { runVoiceMaintenance } from "./maintenance";
 import {tracks} from "../../tests/voice/tracks";
+import {dispute,myCoaching,runCoachingWorker} from "./coaching-worker";
+import {reviewCall} from "./coaching";
+vi.mock("./coaching",async importOriginal=>({...await importOriginal<typeof import("./coaching")>(),reviewCall:vi.fn()}));
 import {runSpeechWorker} from "./speech-worker";
 import {readSpeakerTurns, receiveCallRecording, saveRecordingPreferences, getCallRecordingDownload, requestCallAnalysis, deleteCallRecording } from "./recordings";
 import { runCallRecordingWorker } from "./recording-worker";
@@ -332,6 +335,49 @@ describe.skipIf(!url)(
       provider.transcribe.mockImplementation(async(bytes:Buffer)=>({text:bytes.readInt16LE(44+140*16+2)>1920?"Caller phrase":"Recipient phrase"}));
       return id;
     }
+    it("reserves once, isolates private coaching and suppresses corrected, disputed and deleted evidence",async()=>{
+      await pool.query("DELETE FROM outreach_coaching_usage");
+      const id=await speechFixture("browser");
+      await runSpeechWorker();await runSpeechWorker();
+      const turns=await readSpeakerTurns(owner,id);
+      const evidence=turns.slice(0,2).map(({id,role,text})=>({id,role,quote:text}));
+      await pool.query(`INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,source_call_id,answered_by)
+        SELECT a.member_id,a.actor_user_id,'wrap-coach','Reached staff',a.call_id,'Staff' FROM outreach_attempts a
+        JOIN voice_call_recordings r ON r.call_id=a.call_id WHERE r.id=$1`,[id]);
+      vi.stubEnv("OUTREACH_COACHING_WORKSPACE",ws);
+      vi.stubEnv("OUTREACH_COACHING_METHODS","browser");
+      vi.stubEnv("OUTREACH_COACHING_MAX_REQUESTS","1");
+      vi.stubEnv("OUTREACH_COACHING_PILOT_IDS","");
+      expect((await runCoachingWorker()).checked).toBe(0);
+      vi.stubEnv("OUTREACH_COACHING_PILOT_IDS",id);
+      const note={text:"Ask for timing",evidence};
+      vi.mocked(reviewCall).mockResolvedValue({status:"completed",usage:{input_tokens:20,output_tokens:30},
+        output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({
+          kind:"staff",strength:note,improvement:note,ratings:[],alternative:null
+        })}]}]});
+      await Promise.all([runCoachingWorker(),runCoachingWorker()]);
+      expect(reviewCall).toHaveBeenCalledTimes(1);
+      const review=await myCoaching(owner,id);
+      expect(review?.feedback?.strength).toEqual(note);
+      expect(JSON.stringify(review)).not.toMatch(/ratings|score/);
+      expect(await myCoaching(reader,id)).toBeNull();
+      expect(await dispute(reader,id,review!.id,"speaker")).toBe(false);
+      await pool.query("UPDATE outreach_attempts SET outcome='Not interested' WHERE event_key='wrap-coach'");
+      expect(await myCoaching(owner,id)).toBeNull();
+      expect((await runCoachingWorker()).checked).toBe(0);
+      vi.stubEnv("OUTREACH_COACHING_MAX_REQUESTS","2");
+      await pool.query("UPDATE outreach_attempts SET outcome='Reached staff' WHERE event_key='wrap-coach'");
+      await runCoachingWorker();
+      const revised=await myCoaching(owner,id);
+      expect(await dispute(owner,id,review!.id,"speaker")).toBe(false);
+      expect(await dispute(owner,id,revised!.id,"speaker")).toBe(true);
+      expect((await myCoaching(owner,id))?.feedback).toBeNull();
+      await pool.query("DELETE FROM voice_line_grants WHERE line_id=$1 AND user_id=$2",[lineId,owner.user.id]);
+      expect(await myCoaching(owner,id)).toBeNull();
+      await pool.query("UPDATE voice_call_recordings SET expires_at=now() WHERE id=$1",[id]);
+      expect((await pool.query("SELECT FROM outreach_coaching WHERE recording_id=$1",[id])).rowCount).toBe(0);
+      expect((await pool.query("SELECT reserved,confirmed FROM outreach_coaching_usage WHERE workspace_id=$1",[ws])).rows[0]).toEqual({reserved:2,confirmed:2});
+    });
     it.each(["browser","phone"] as const)("checkpoints %s speech with exact leg mapping, grants and deletion",async mode=>{
       const id=await speechFixture(mode);
       await Promise.all([runSpeechWorker(),runSpeechWorker()]);

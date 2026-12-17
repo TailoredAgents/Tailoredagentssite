@@ -1,5 +1,18 @@
 # Connected-call recordings, transcripts and summaries
 
+## Private coaching pilot
+
+December 17, 2026 · Outreach Phase 3 · Migration `0094_outreach_coaching.sql`
+
+**Activation stays off.** Verify [timed speech](#timed-transcript-pilot) against approved reference audio first. Obtain distinct approval for coaching, processing scope and cost. Configure the existing scheduled route and dashboard with the same settings. Keep normal AI notes independent.
+
+- Require working call analysis and line credentials. Set `OUTREACH_COACHING_WORKSPACE` to the approved workspace UUID, `OUTREACH_COACHING_PILOT_IDS` to comma-separated approved recording UUIDs and `OUTREACH_COACHING_METHODS` to verified methods (`browser`, `phone` or both). No bulk intake. Unset the pilot IDs to stop new reviews and hide the card. In-flight requests can still finish.
+- Set `OUTREACH_COACHING_MAX_REQUESTS` to a positive cumulative workspace ceiling only after pricing the approved workload. Each request allows 48,000 UTF-8 bytes of segments plus context, instructions and schema, and 3,600 output tokens. This is a request limit, not a dollar cap. Include corrected revisions and uncertain attempts. Monitor reserved, confirmed and token counts in `outreach_coaching_usage` against provider billing. Never draw from the employee Agent pilot. No additional infrastructure required.
+- Each scheduled pass claims at most one eligible revision and commits its reservation before sending. Only bounded turns, duration, respondent category, outcome and callback flag enter the tool-free review with storage disabled. Speech may contain sensitive data. No raw audio, CRM notes or identifiers from the surrounding records are appended. Confirm provider handling separately.
+- Require a linked, known human outcome and ready two-sided transcript. Exclude internal tests, unknown roles, no answer, wrong numbers and voicemail. Corrections invalidate the old review. Access, source revision and expiry are checked again at publication and read. Deleting or expiring the recording removes the review with its speech data. A failed or interrupted request stays charged against the ceiling. Pending jobs older than five minutes become failed on a subsequent enabled pass. No automatic paid retry. Reconcile failures and provider usage before authorizing a new version.
+- Only the originating caller with active access sees feedback under **Recording & analysis → Transcript, summary & follow-ups → Timed transcript**. **Request review** hides feedback and records the reason. The designated pilot reviewer must check disputed rows by requested time within their authorized scope. There is no automated notification or manager feed. Verify the audio and disposition with the caller, retain the evidence under the recording policy and keep disputes suppressed pending adjudication. No automated reinstatement.
+- The [rubric and release gates](OUTREACH_COACHING_PLAN.md#acceptance-before-showing-numbers) require independent human checks. Quote matching verifies provenance only. A misleading interpretation or incorrect transcription can still occur. Never use pilot output for employment decisions.
+
 ## Timed transcript pilot
 
 December 17, 2026 · Outreach Phase 2 · Migration `0093_outreach_speech.sql`
