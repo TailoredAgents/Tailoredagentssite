@@ -119,6 +119,10 @@ Type checking and lint passed. The Assistant regression run passed 157 checks ac
 
 [Cross-team work](EMPLOYEE_AGENT_COMPANY.md) passed the four fictional objectives with live managed reasoning. Callback consent, exact CRM revision, unresolved incident and draft discrepancy were checked against sources. Separate employee grants could not read each other's chats. The earlier handoff test covers authorized sharing. The [chat redesign](ASSISTANT_WORKSPACE_UI.md) passed 12 local browser checks across phone and desktop. Employee release remains open.
 
+## December 16 · First A16 check
+
+[Disposable guest recovery](EMPLOYEE_AGENT_COMPUTER.md) restored the selected private file after a forced exit. Separate workers, versions, authorization and cleanup were checked locally. This deterministic test does not establish managed tool choice, verified workbook production, hosted sandbox replacement or duplicate-free publication. A15 and A16 remain open.
+
 ## Record each run
 
 Capture the case ID, exact request or redacted fixture reference, environment, build, model and settings, tool versions, acting role, source revisions, expected result, observed record or artifact links, cost, elapsed time, interruptions, failures, cleanup and reviewer decision. Keep sensitive evidence in the authorized system. In the release log link only to redacted evidence. Distinguish local checks, hosted synthetic results and real employee acceptance.
