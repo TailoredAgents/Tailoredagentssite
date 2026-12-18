@@ -130,7 +130,7 @@ createServer(async (request, response) => {
             SELECT a.member_id,a.actor_user_id,'wrap-coach','Reached owner',a.call_id,'Owner' FROM outreach_attempts a WHERE a.call_id=$1`,[parent.callId]);
           const caller={id:"0-10",role:"caller",quote:"When would you like a proposal?"};
           await pool.query(`INSERT INTO outreach_coaching(recording_id,revision,model,state,assessment,score,prompt)
-            SELECT recording_id,revision,'gpt-6-luna','ready',$2,88,2 FROM outreach_coaching_sources WHERE recording_id=$1`,
+            SELECT recording_id,revision,'gpt-6-luna','ready',$2,88,3 FROM outreach_coaching_sources WHERE recording_id=$1`,
             [recording.id,{pivot:null,strength:{text:"You asked about timing.",evidence:[caller]},
               improvement:{text:"Narrow down the delivery date.",evidence:[caller,{id:"1-205",role:"recipient",quote}]},
               alternative:"Would Tuesday work?",ratings:[]}]);

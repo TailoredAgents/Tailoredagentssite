@@ -10,7 +10,7 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
-December 17, 2026 — [Referral conversations](OUTREACH_COACHING_PLAN.md#referral-conversations) separate partner offers, agreed next steps and appointments from sales bookings. Migration 0095 and coaching prompt 2 extend the private pilot. Existing approval gates remain in place. No agreements, commissions or public terms change.
+December 17, 2026 — [Referral conversations](OUTREACH_COACHING_PLAN.md#referral-conversations) separate partner offers, agreed next steps and appointments from sales bookings. Migration 0095 and coaching prompt 3 extend the private pilot. Only approved live Finance terms effective at call time can inform referral pricing feedback. Existing approval gates remain in place. No agreements, commissions or public terms change.
 
 December 17, 2026 — [Outreach Phase 3](CALL_RECORDINGS.md#private-coaching-pilot) adds a caller-only feedback pilot and server-side calibration with migration 0094. Separate approval and recording allowlists are required. No real calls or provider spending in local checks. Timed speech verification, live coaching quality and blind human review remain open. Scores never go to the dashboard.
 

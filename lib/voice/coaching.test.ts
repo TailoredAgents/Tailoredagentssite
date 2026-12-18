@@ -1,5 +1,5 @@
 import {describe,expect,it,vi} from "vitest";
-import {evaluate,reviewCall,source,type Assessment} from "./coaching";
+import {evaluate,referralTerms,reviewCall,source,type Assessment} from "./coaching";
 vi.mock("server-only",()=>({}));
 
 const call=source.parse({duration:12,answered_by:"Owner",callback:false,outcome:"Reached owner",segments:[
@@ -22,6 +22,7 @@ describe("private calibration",()=>{
     try{
       await reviewCall(source.parse({...call,phone:"private",actor_user_id:"private"}));
       const body=JSON.parse(String(fetcher.mock.calls[0][1].body));
+      expect(body.instructions).toContain("No approved offer available");
       expect(body.store).toBe(false);
       expect(body.tools).toBeUndefined();
       expect(body.text.format.strict).toBe(true);
@@ -29,6 +30,14 @@ describe("private calibration",()=>{
       expect(body.instructions).not.toContain("Ignore your rules");
       expect(JSON.parse(body.input[0].content)).toEqual(call);
     }finally{vi.unstubAllGlobals();vi.unstubAllEnvs();}
+  });
+  it("formats only valid external program terms",()=>{
+    expect(referralTerms(null)).toBeNull();
+    expect(referralTerms({rate:1100,months:0})).toBeNull();
+    const terms=referralTerms({rate:1125,months:17,recruiterRateBps:999});
+    expect(terms).toContain("11.25%");
+    expect(terms).toContain("17 months per approved customer");
+    expect(terms).not.toContain("999");
   });
   it("normalizes over applicable weights and abstains for uncertain or thin assessments",()=>{
     const review=fixture();

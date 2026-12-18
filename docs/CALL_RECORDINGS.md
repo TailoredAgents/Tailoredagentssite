@@ -4,7 +4,7 @@
 
 December 17, 2026 · Outreach Phase 3 · Migration `0094_outreach_coaching.sql`
 
-Apply migration 0095 before using [referral feedback](OUTREACH_COACHING_PLAN.md#referral-conversations). Prompt 2 treats partner outcomes separately, including an unknown respondent role for qualitative feedback only. Remove earlier pilot IDs before rollout unless a fresh paid review is authorized. Never mix prompt versions in calibration.
+Apply migration 0095 before using [referral feedback](OUTREACH_COACHING_PLAN.md#referral-conversations). Prompt 3 uses only the external rate and duration from the latest live program approved when the call began. Without approval it skips terms judgments. It treats partner outcomes separately, including an unknown respondent role for qualitative feedback only. Remove earlier pilot IDs before rollout unless a fresh paid review is authorized. Never mix prompt versions in calibration.
 
 **Activation stays off.** Verify [timed speech](#timed-transcript-pilot) against approved reference audio first. Obtain distinct approval for coaching, processing scope and cost. Configure the existing scheduled route and dashboard with the same settings. Keep normal AI notes independent.
 

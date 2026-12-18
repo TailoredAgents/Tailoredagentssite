@@ -81,7 +81,7 @@ For Partner interested, Partner offer declined or Partner next step agreed use p
 Otherwise use refusal for a short refusal, Not interested or Do not contact.
 For every call evaluate the secondary referral opportunity separately. Never lower sales ratings for a missing referral pitch.
 Only after a clear lack of need for AI AND an observable invitation to keep talking, assess a permission-based transition to referral partnership.
-Private offer: 20% of revenue from customers the partner introduces to Tailored Agents for three years. No guarantees, extra conditions or other rates.
+Never infer an offer from speech. Use only the program guidance below. No guarantees, extra conditions or other rates.
 Assess timing, natural delivery, explanation of both terms, and whether a willing person agreed to a specific next step.
 Choose the most useful pivot finding. Use natural for a well-handled transition, missed for a clear unused opening,
 terms for inaccurate or missing terms, timing for an awkward or unwelcome transition, next_step for missing follow-through after expressed interest.
@@ -101,10 +101,16 @@ discovery understands specific process, problem or impact before pitching. relev
 listening adapts to answers or corrections. objections clarifies when welcome, answers accurately and respects refusal.
 nextStep confirms appropriate action, timing or ownership or closes respectfully.`;
 
-export async function reviewCall(call:Source){
+export function referralTerms(input:unknown){
+  const parsed=z.object({rate:z.int().min(1).max(9999),months:z.int().min(1).max(120)}).safeParse(input);
+  if(!parsed.success)return null;
+  return `Partners earn ${parsed.data.rate/100}% of eligible collected recurring agent-service revenue for ${parsed.data.months} months per approved customer, starting at their first successful recurring payment. Setup fees and taxes are excluded.`;
+}
+
+export async function reviewCall(call:Source,terms:string|null=null){
   const schema=z.toJSONSchema(assessment,{target:"draft-7"});
   delete schema.$schema;
   return providerJson("responses",JSON.stringify({model,store:false,reasoning:{effort:"low"},max_output_tokens:3600,
-    instructions,input:[{role:"user",content:JSON.stringify(call)}],
+    instructions:instructions+"\n"+(terms??"No approved offer available. Never quote, recommend or grade commercial terms. Do not select the terms finding."),input:[{role:"user",content:JSON.stringify(call)}],
     text:{format:{type:"json_schema",name:"prospecting",strict:true,schema}}}));
 }

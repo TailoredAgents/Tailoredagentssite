@@ -22,7 +22,7 @@ December 17, 2026 · Use the existing **Call outcome** menu when the prospect ha
 
 My performance shows partner conversion as agreed next steps divided by partner offers among verified linked human conversations. This measures call outcomes, not signed agreements, unique partners or earned revenue. Use the offer detail for declines and interest. Sales conversion keeps all human conversations in its denominator and counts only active, linked non-partner meetings. Standalone appointments count toward the appropriate booking total without retroactive call attribution. Cancellation removes an active meeting while preserving the original agreement to take a next step.
 
-Coaching prompt 2 assesses a welcome transition, correct private terms, next steps and respectful stopping. Only flag a missed opening with evidence of continued openness. A partner outcome receives qualitative feedback only. No sales penalty for skipping a pivot. Recheck live against role-plays with a soft decline, a hard stop, inaccurate terms, an accepted follow-up and an uninterested referral prospect before acceptance. Existing activation gates apply.
+Coaching prompt 3 reads approved external terms from Finance at call time. Draft and sandbox terms are excluded. It assesses a welcome transition, correct private terms, next steps and respectful stopping. Only flag a missed opening with evidence of continued openness. A partner outcome receives qualitative feedback only. No sales penalty for skipping a pivot. Recheck live against role-plays with a soft decline, a hard stop, inaccurate terms, an accepted follow-up and an uninterested referral prospect before acceptance. Existing activation gates apply.
 
 ## First calling session with today's product
 
