@@ -268,6 +268,24 @@ test("handles denied microphones and keeps the public microphone policy restrict
  });
 
 
+test("Inbox opens a prefilled partner prospect from Details",async({page,request})=>{
+  await control(request,"voicemail");await signIn(page);await openCustomer(page);
+  const nav=page.getByRole("navigation",{name:"Conversation panes",exact:true});
+  if(await nav.isVisible())await nav.getByRole("button",{name:"Details",exact:true}).click();
+  else await page.getByRole("button",{name:"Show customer details"}).click();
+  await page.getByRole("button",{name:"Add to Partners",exact:true}).click();
+  await expect(page).toHaveURL(/partners\?focus=/,{timeout:25000});
+  const prospect=page.locator('details[id^="prospect-"][open]');
+  await expect(prospect).toContainText("Inbox");
+  await expect(prospect.getByLabel("Phone",{exact:true})).not.toHaveValue("");
+  await prospect.getByLabel("Signer’s full name").fill("Example Signer");
+  await prospect.getByLabel("Signer email").fill("signer@example.test");
+  await prospect.getByRole("button",{name:"Save contact"}).click();
+  await expect(prospect).toContainText("Details submitted");
+  await page.reload();
+  await expect(prospect.getByLabel("Signer email")).toHaveValue("signer@example.test");
+});
+
 test("chooses a labeled alternate phone and calls it inside the same customer conversation",async({page,request},info)=>{
   await control(request,"voicemail");await signIn(page);await openCustomer(page);
   await expect(page).toHaveURL(/conversation=/);
@@ -372,10 +390,12 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   await call.click();
   const panel=page.getByRole("region",{name:"Browser phone",exact:true});
   await expect(panel.locator(".voice-connection-state")).toContainText("Call in progress",{timeout:35000});
+  await control(request,"connected-recording",{pivot:true});
   await panel.getByRole("button",{name:"End call",exact:true}).click();
   await expect(page.getByLabel("Outcome number")).toHaveValue("+16785550101",{timeout:20000});
   await expect(page.getByLabel("Link to call")).not.toHaveValue("");
-  await expect(page.getByLabel("Call outcome")).toHaveValue("");
+  await expect(page.getByLabel("Call outcome")).toHaveValue("Partner interested",{timeout:30000});
+  await expect(page.getByText(/AI suggests/)).toBeVisible();
   await page.getByLabel("Call outcome").selectOption("Partner offer declined");
   await expect(page.getByLabel("Callback (Eastern)")).toHaveCount(0);
   await page.getByLabel("Call outcome").selectOption("Partner next step agreed");
@@ -403,6 +423,13 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   await perf.getByRole("button",{name:"Close performance"}).click();
   if(info.project.name==="phone")await page.getByRole("button",{name:"Thread",exact:true}).click();
   await expect(page.getByRole("region",{name:"Conversation",exact:true}).getByRole("heading",{name:"Second Shop"})).toBeVisible();
+  await page.goto("/dashboard/partners");
+  const prospect=page.locator('details[id^="prospect-"]').filter({hasText:"Example Garage"});
+  await expect(prospect).toHaveCount(1);
+  await expect(prospect).toContainText("Next step agreed");
+  await prospect.locator("summary").click();
+  await expect(prospect.getByLabel("Legal organization")).toHaveValue("Example Garage");
+  await page.screenshot({path:info.outputPath("partners.png")});
 });
 
 test("Outreach keeps one inline dialer and remembers the device across contacts",async({page,request},info)=>{

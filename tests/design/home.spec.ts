@@ -14,9 +14,9 @@ test("Home brings daily work and workspace totals together and preserves both ol
   const scope = page.getByRole("navigation", { name: "Daily work scope" });
   await expect(scope.getByRole("link", { name: "Mine" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("#dashboard-nav-daily-work a")).toHaveText(["Home", "Inbox", "Team calendar", "Meetings & notes", "Assistant"]);
-  await expect(page.locator("#dashboard-nav-prospecting a")).toHaveText(["Social Opportunities", "Outreach"]);
+  await expect(page.locator("#dashboard-nav-prospecting a")).toHaveText(["Social Opportunities", "Outreach", "Partners"]);
   await expect(page.locator("#dashboard-nav-sales a")).toHaveText(["Leads & prospects", "Deal pipeline"]);
-  await expect(page.locator('#dashboard-nav-workspace a[href="/dashboard/partners"]')).toHaveText("Partners");
+  await expect(page.locator('#dashboard-nav-prospecting a[href="/dashboard/partners"]')).toHaveText("Partners");
   await expect(page.getByRole("heading", { name: "Today’s priorities" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Quick capture", exact: true })).toHaveAttribute("href", "/dashboard/capture");
   await expect(page.getByRole("link", { name: "Walk through the Cedar website preview" })).toHaveCount(1);

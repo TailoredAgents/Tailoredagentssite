@@ -1,3 +1,7 @@
+import {outreachProspect,prospects} from "../partners/prospects";
+import {saveProspect} from "../partners/onboarding";
+import {sendAsRecruiter} from "./signing";
+import {workTransaction} from "../relationships/transactions";
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {beforeAll,beforeEach,afterAll,describe,it,expect,vi} from 'vitest';
@@ -27,6 +31,52 @@ async function source(enrollmentId:string,refunded=0,pending=false){const e=(awa
 describe.skipIf(!url)('Native agreements and agent commissions',()=>{
  beforeAll(async()=>{const parsed=new URL(url!);if(!['127.0.0.1','localhost'].includes(parsed.hostname)||parsed.pathname!=='/ta_agreements_test')throw new Error('Use the isolated local ta_agreements_test database.');vi.stubEnv('DATABASE_URL',url!);vi.stubEnv('NODE_ENV','test');vi.stubEnv('REVENUE_SHARE_ARTIFACT_KEY',Buffer.alloc(32,7).toString('base64'));vi.stubEnv('REVENUE_SHARE_WORKSPACE_ID',ws);vi.stubEnv('REVENUE_SHARE_TEST_ACCOUNT_ID','acct_synthetic');vi.stubEnv('REVENUE_SHARE_TEST_POSTING_ENABLED','true');vi.stubEnv('REVENUE_SHARE_EMAIL_ENABLED','false');db=getDatabasePool();await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY,applied_at timestamptz DEFAULT now())');for(const f of (await readdir('db/migrations')).filter(f=>f.endsWith('.sql')).sort()){if((await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount)continue;await db.query(await readFile('db/migrations/'+f,'utf8'));await db.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);}},30000);
  beforeEach(async()=>{await db.query('TRUNCATE "user",leads,clients,crm_businesses,crm_opportunities,audit_logs CASCADE');await db.query('TRUNCATE crm_agent_rate_limits,crm_agent_provider_operations CASCADE');await db.query("INSERT INTO workspaces(id,slug,name,kind,status) VALUES($1,'agreement-other','Other','internal','active') ON CONFLICT(id) DO NOTHING",[foreignWs]);for(const a of [owner,member,foreign]){await db.query('INSERT INTO "user"(id,name,email) VALUES($1,$2,$3)',[a.user.id,a.user.name,a.user.email]);await db.query("INSERT INTO workspace_memberships(id,workspace_id,user_id,role,status) VALUES($1,$2,$3,$4,'active')",[req(),a.workspace.id,a.user.id,a.role]);}client=req();partner=req();await db.query("INSERT INTO clients(id,workspace_id,name) VALUES($1,$2,'Synthetic customer')",[client,ws]);await db.query("INSERT INTO crm_referral_partners(id,workspace_id,name,organization) VALUES($1,$2,'Synthetic partner','Synthetic organization')",[partner,ws]);program=(await saveProgram(owner,{requestId:req(),mode:'test',settings,templates:starterTemplates})).id;const p=(await db.query('SELECT fingerprint FROM crm_agent_programs WHERE id=$1',[program])).rows[0];await approveProgram(owner,{id:program,fingerprint:p.fingerprint,confirm:true});partnerIdentity=(await saveIdentity(owner,{requestId:req(),kind:'partner',entityId:partner,name:'Synthetic partner',email:'partner@example.test'})).id;recruiterIdentity=(await saveIdentity(owner,{requestId:req(),kind:'recruiter',entityId:member.user.id,name:'Synthetic recruiter',email:'recruiter@example.test'})).id;customerIdentity=(await saveIdentity(owner,{requestId:req(),kind:'customer',entityId:client,name:'Synthetic customer',email:'customer@example.test'})).id;await db.query("INSERT INTO crm_agent_controls(workspace_id,mode,posting_enabled) VALUES($1,'test',true)",[ws]);});
+ it("deduplicates partner interest, prepares once and releases only the signed invitation to the recruiter",async()=>{
+   const list=req(),entry=req();
+   await db.query("INSERT INTO outreach_lists(id,workspace_id,name) VALUES($1,$2,$3)",[list,ws,"Partner test "+list]);
+   await db.query("INSERT INTO outreach_members(id,list_id,workspace_id,identity_key,details) VALUES($1,$2,$3,$5,$4)",[entry,list,ws,{contactName:"Test Lead",businessName:"Test Co",email:"lead@example.test"},entry]);
+   const id=await workTransaction(member,true,d=>outreachProspect(d,member,entry,false));
+   expect(await workTransaction(member,true,d=>outreachProspect(d,member,entry,true))).toBe(id);
+   expect(await workTransaction(owner,true,d=>outreachProspect(d,owner,entry,true))).toBeNull();
+   expect((await prospects(foreign)).rows).toHaveLength(0);
+   const [row]=(await prospects(member)).rows;
+   expect(row).toMatchObject({id,mine:true,next_step:true,email:"lead@example.test"});
+   const live=await saveProgram(owner,{requestId:req(),mode:"live",settings,templates:starterTemplates});
+   const form={...row,title:"Owner",address:"100 Example Street",programId:live.id,
+     effectiveOn:fields.effectiveOn,scope:fields.scope,cancellation:fields.cancellation,taxEvidence:fields.taxEvidence,
+     representativeLegalName:owner.user.name,representativeTitle:"Director"};
+   await expect(saveProspect(owner,form,true)).rejects.toThrow();
+   const {fingerprint}=(await db.query("SELECT fingerprint FROM crm_agent_programs WHERE id=$1",[live.id])).rows[0];
+   await approveProgram(owner,{id:live.id,fingerprint,confirm:true});
+   await expect(saveProspect(member,form,true)).rejects.toThrow();
+   const agreement=(await saveProspect(owner,form,true))!;
+   await expect(saveProspect(owner,form,true)).rejects.toThrow();
+   const draft=await getAgreement(owner,agreement);
+   expect(draft.sender).toBe(member.user.name);
+   await expect(sendAsRecruiter(member,agreement,row.email)).rejects.toThrow();
+   await signAndSend(owner,agreement,{name:owner.user.name,digest:draft.agreement.digest,consent:true,delegate:true});
+   expect((await prospects(member)).rows[0].ready).toBe(true);
+   expect((await db.query("SELECT FROM crm_agent_outbox WHERE dedupe_key LIKE $1",["agreement-invite:"+agreement+":%"])).rowCount).toBe(0);
+   await expect(sendAsRecruiter(owner,agreement,row.email)).rejects.toThrow();
+   await expect(sendAsRecruiter(member,agreement,"changed@example.test")).rejects.toThrow();
+   await sendAsRecruiter(member,agreement,row.email);
+   await expect(sendAsRecruiter(member,agreement,row.email)).rejects.toThrow();
+   expect((await db.query("SELECT FROM crm_agent_outbox WHERE dedupe_key LIKE $1",["agreement-invite:"+agreement+":%"])).rowCount).toBe(1);
+   const inviteRow=(await db.query("SELECT ciphertext FROM crm_agent_outbox WHERE dedupe_key LIKE $1",["agreement-invite:"+agreement+":%"])).rows[0];
+   const invite=JSON.parse(unseal(inviteRow.ciphertext).toString()).text.match(/\/sign\/([a-f0-9]+)/)[1];
+   const challenge=await requestCode({invite},"127.0.0.1");
+   const otp=(await db.query("SELECT ciphertext FROM crm_agent_outbox WHERE dedupe_key=$1",["verification:"+challenge.challengeId])).rows[0];
+   const code=JSON.parse(unseal(otp.ciphertext).toString()).text.match(/\b\d{6}\b/)[0];
+   const session=(await portalSession(await verifyCode(challenge.challengeId!,code)))!;
+   await signAgreement(session,agreement,{name:row.name,digest:draft.agreement.digest,consent:true});
+   expect((await prospects(owner)).rows[0].recruiterAgreement).toBeNull();
+   program=live.id;
+   const recruiter=await complete("internal_commission",recruiterIdentity);
+   expect((await prospects(owner)).rows[0].recruiterAgreement).toBe(recruiter.id);
+   expect((await prospects(member)).rows[0].recruiterAgreement).toBeNull();
+   await linkRecruitment(owner,{requestId:req(),partnerAgreementId:agreement,recruiterAgreementId:recruiter.id});
+   expect((await prospects(member)).rows[0].linked).toBe(true);
+ });
  afterAll(async()=>{await db?.end();vi.unstubAllEnvs();});
  it('attempts only the authorized invitation, records provider acceptance and never sends it twice',async()=>{
   const a=await createAgreement(owner,{requestId:req(),programId:program,identityId:partnerIdentity,representativeId:owner.user.id,representativeTitle:'Director',kind:'external_referral',fields});

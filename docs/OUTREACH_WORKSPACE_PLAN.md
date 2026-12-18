@@ -1,5 +1,11 @@
 # Outreach workspace implementation plan
 
+## Saving a result
+
+Review the suggested outcome and quote in the wrap-up when available. With no recording, verified busy and no-answer prospect calls can still suggest No answer. A manual choice takes precedence. Wrong number and Do not contact require manual selection. Save the correct result even if notes have not arrived. Later analysis cannot change a saved outcome.
+
+Saving **Partner interested**, **Partner next step agreed** or a referral booking puts that entry in [Partners](AGREEMENT_AUTOMATION.md#prospecting-to-agreement). Internal tests and declines do not add prospects. See **Prospecting → Partners** to confirm the details. Historical outcomes are not imported automatically.
+
 ## Reviewing an eligible recording
 
 Open **Recording & analysis → Transcript, summary & follow-ups**. If the [Phase 2 pilot](CALL_RECORDINGS.md#timed-transcript-pilot) has processed this call, expand **Timed transcript**. Select a passage to play it with half a second of lead-in. The highlighted passage follows playback. Caller means the employee side of the line. Recipient can include multiple people or an automated system. Check the audio before relying on the text. Existing recordings keep their normal playback, notes and full transcript.

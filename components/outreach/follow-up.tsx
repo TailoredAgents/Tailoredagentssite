@@ -207,7 +207,7 @@ export function FollowUp({
   const [tab, setTab] = useState<Tab>(member.reply ? "sms" : !phone && d.email ? "email" : "call");
   const [busy, setBusy] = useState(false),
     [feedback, setFeedback] = useState(""),
-    [result, setResult] = useState("");
+    [manualResult, setResult] = useState<string|null>(null);
   const [note, setNote] = useState(""),
     [booking, setBooking] = useState<WrapUp | "direct" | null>(null);
   const [reveal, setReveal] = useState(0);
@@ -220,6 +220,23 @@ export function FollowUp({
   const [internal,setInternal]=useState(false);
   const choices = [ ...(ended ? [ended] : []), ...channels.pending.filter(c=>c.id!==ended?.id) ].filter(c=>c.phone===phone);
   const callId = choices.find(c=>c.id===(source ?? (choices.length===1?choices[0].id:"")))?.id;
+  const recording=channels.calls.find(c=>c.id===callId)?.recording;
+  const suggestion = recording?.summary?.outcome;
+  const unanswered=!suggestion&&channels.pending.some(c=>c.id===callId&&c.unanswered);
+  const awaitingNotes=!unanswered&&tab==="log"&&!!callId&&manualResult===null&&!booking&&!busy&&!recording?.summary&&
+    (!recording||["queued","running"].includes(recording.analysisStatus));
+  useEffect(()=>{
+    if(!awaitingNotes)return;
+    let attempts=0;
+    const timer=setInterval(()=>{
+      if(++attempts>=12)clearInterval(timer);
+      if(document.visibilityState==="visible"&&!Array.from(document.querySelectorAll("audio")).some(a=>!a.paused))
+        router.refresh();
+    },5000);
+    return ()=>clearInterval(timer);
+  },[awaitingNotes,callId,router]);
+  const sensitive=suggestion&&["Wrong number","Do not contact"].includes(suggestion.value);
+  const result = manualResult ?? (suggestion&&!sensitive?suggestion.value:unanswered?"No answer":"");
   const wrap = {outcome:result,note,phone,revision:revision.current,callId,answeredBy:respondent||undefined,internal};
   const [visited, setVisited] = useState<string[]>([]);
   const wrong = member.wrong.includes(phone);
@@ -238,7 +255,9 @@ export function FollowUp({
     const {phone:called,callId:id} = pendingCall.current;
     pendingCall.current = null;
     if (voice.error || ![d.phone, d.ownerPhone, d.alternatePhone].includes(called)) return;
-    if (!booking && !result && !note) {
+    if (!booking && !manualResult && !note) {
+      setResult(null);
+      setRespondent("");
       choose(called);
       setEnded({id,phone:called,at:new Date().toISOString()});
       setSource(id);
@@ -247,7 +266,7 @@ export function FollowUp({
     voice.setExpanded(false);
     setTab("log");
     setReveal((v) => v + 1);
-  }, [voice.phase, voice.outreachCall, voice.error, voice.setExpanded, member.id, editable, d, booking, result, note]);
+  }, [voice.phase, voice.outreachCall, voice.error, voice.setExpanded, member.id, editable, d, booking, manualResult, note]);
   const picker = (label: string) => (
     <label className="out-number">
       <span>{label === "Outcome number" ? "Number" : "To"}</span>
@@ -259,6 +278,8 @@ export function FollowUp({
           setVisited((prev) => [...new Set([...prev, phone])]);
           choose(e.target.value);
           setSource("");
+          setResult(null);
+          setRespondent("");
         }}
       >
         {phones.map((n) => (
@@ -434,7 +455,7 @@ export function FollowUp({
                   if (booking !== "direct") onNext("Appointment booked.");
                   else {
                     setBooking(null);
-                    setResult("");
+                    setResult(null);
                     setNote("");
                     setFeedback("Appointment booked.");
                     router.refresh();
@@ -462,7 +483,7 @@ export function FollowUp({
                   if (receipt.error) {
                     key.current = "";
                     setFeedback(receipt.error);
-                  } else onNext("Outcome saved.");
+                  } else onNext(!internal&&["Partner interested","Partner next step agreed"].includes(result)?"Saved to Partners.":"Outcome saved.");
                 } catch {
                   setFeedback("Could not confirm the save. Retry to check the same result.");
                 } finally {
@@ -473,7 +494,7 @@ export function FollowUp({
               <div className="out-fields">
                 {phones.length > 0 && picker("Outcome number")}
                 {choices.length>0 && <label>Link to call
-                  <select value={callId||""} onChange={e=>setSource(e.target.value)}>
+                  <select value={callId||""} onChange={e=>{setSource(e.target.value);setResult(null);setRespondent("");}}>
                     <option value="">Manual outcome</option>
                     {choices.map((c,i)=><option key={c.id} value={c.id}>{ended?.id===c.id?"Just ended":formatEasternTime(c.at,{year:false})}{choices.length>1?" · #"+(choices.length-i):""}</option>)}
                   </select>
@@ -506,10 +527,13 @@ export function FollowUp({
                 {canScheduleCallback(result) && (
                   <label>
                     Callback (Eastern)
-                    <input name="callback" type="datetime-local" />
+                    <input name="callback" type="datetime-local" onChange={()=>{if(!result)setResult("");}} />
                   </label>
                 )}
               </div>
+              {unanswered&&manualResult===null&&<p>Call status suggests No answer. Review before saving.</p>}
+              {suggestion&&manualResult===null&&<p role="status">AI suggests <strong>{suggestion.value}</strong> · “{suggestion.quote}” {sensitive?"Select manually to confirm.":"Review before saving."}</p>}
+              {["Partner interested","Partner next step agreed"].includes(result)&&!internal&&<p>Saving adds this contact to Partners. No email is sent.</p>}
               {isPartnerOutcome(result)&&<p>{result==="Partner next step agreed"?"Note the agreed referral action. Only schedule a callback if requested.":result==="Partner interested"?"Use Partner next step agreed if they requested a follow-up.":"Respect the decline. No further pitch."}</p>}
               {callId && <label className="out-test"><input type="checkbox" name="internal" checked={internal} onChange={e=>setInternal(e.target.checked)}/>Internal test · exclude from Performance</label>}
               <label>

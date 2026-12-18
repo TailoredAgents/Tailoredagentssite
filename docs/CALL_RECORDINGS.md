@@ -1,5 +1,9 @@
 # Connected-call recordings, transcripts and summaries
 
+## Suggested call outcomes
+
+New AI summaries request a short result and an optional outcome supported by an exact transcript excerpt. This uses the existing notes request independently of speech separation and coaching. Missing or unverified quotes suppress the suggestion. The suggestion can prefill a linked Outreach wrap-up while it is open. No automatic disposition, suppression, assignment or communication occurs. Verify the interpretation before saving. Existing summaries remain readable without reprocessing.
+
 ## Private coaching pilot
 
 December 17, 2026 · Outreach Phase 3 · Migration `0094_outreach_coaching.sql`

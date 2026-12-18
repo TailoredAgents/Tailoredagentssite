@@ -118,8 +118,8 @@ createServer(async (request, response) => {
           await pool.query("UPDATE voice_call_recordings SET id=$2 WHERE id=$1",[recording.id,"00000000-0000-4000-8000-000000000799"]);
           recording.id="00000000-0000-4000-8000-000000000799";
         }
-        const quote="Please send a website proposal next week.";
-        await pool.query("UPDATE voice_call_recordings SET transcript=$2,summary=$3,analysis_status='ready' WHERE id=$1",[recording.id,quote,JSON.stringify({summary:"Jordan requested a website proposal for next week.",highlights:[{text:"Website development inquiry",quote}],followUps:[{text:"Prepare the website proposal for Jordan.",quote}]})]);
+        const quote=input.pivot?"I am interested in the referral program.":"Please send a website proposal next week.";
+        await pool.query("UPDATE voice_call_recordings SET transcript=$2,summary=$3,analysis_status='ready' WHERE id=$1",[recording.id,quote,JSON.stringify(input.pivot?{summary:"Interested in referrals.",outcome:{value:"Partner interested",quote},highlights:[],followUps:[]}:{summary:"Jordan requested a website proposal for next week.",highlights:[{text:"Website development inquiry",quote}],followUps:[{text:"Prepare the website proposal for Jordan.",quote}]})]);
         if(input.timed)await pool.query(`INSERT INTO outreach_speech(recording_id,workspace_id,state,method,segments)
           SELECT id,workspace_id,'ready','browser',$2 FROM voice_call_recordings WHERE id=$1`,[recording.id,JSON.stringify([
           {id:"0-10",role:"caller",startMs:200,endMs:1300,text:"When would you like a proposal?"},

@@ -9,6 +9,7 @@ import {salesTransaction} from "@/lib/sales/service";
 import {CARD_WORKSPACE} from "@/lib/smart-cards/types";
 import {CardError} from "@/lib/smart-cards/http";
 import {checkCall, linkSchema, respondent} from "./results";
+import {outreachProspect} from "../partners/prospects";
 import {outcomes,canBookOutcome,isPartnerOutcome} from "./outcomes";
 import {normalizePhone} from "@/lib/sales/import";
 
@@ -65,6 +66,7 @@ export async function bookOutreach(c:DashboardContext,raw:unknown){
     await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone,booking_id,internal_test) VALUES($1,$2,$3,$8,$4,$5,$6,$7)",[v.member,c.user.id,"book:"+slot.id,v.note,phone,slot.id,!!v.wrap?.internal,partner?"Partner meeting booked":"Meeting booked"]);
     if(v.wrap)await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone,source_call_id,answered_by,booking_id,internal_test) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
       [v.member,c.user.id,"wrap:booking:"+v.request,partner?"Partner next step agreed":v.wrap.outcome,v.wrap.note || null,v.wrap.phone || null,v.wrap.callId,respondent(v.wrap.outcome,v.wrap.answeredBy),slot.id,!!v.wrap.internal]);
+    if(partner&&!v.wrap?.internal)await outreachProspect(db,c,v.member,true);
     await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:"outreach.booked",targetType:"booking_slot",targetId:slot.id,metadata:{memberId:v.member,profile:v.profile}});
     return slot.id;
   });

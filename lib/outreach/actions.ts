@@ -7,6 +7,7 @@ import {checkCall, linkSchema, respondent} from "./results";
 import { performanceReport } from "./performance";
 import { insertAuditLog } from "@/lib/dashboard/db";
 import { lineAccess } from "@/lib/voice/data";
+import {outreachProspect} from "../partners/prospects";
 import { outcomes,canScheduleCallback } from "./outcomes";
 import { normalizePhone, normalizeEmail } from "@/lib/sales/import";
 import { salesTransaction } from "@/lib/sales/service";
@@ -99,6 +100,8 @@ export async function saveOutreachOutcome(form: FormData) {
       wrong_phones=CASE WHEN $3='Wrong number' AND NOT ($5=ANY(wrong_phones)) THEN array_append(wrong_phones,$5) ELSE wrong_phones END WHERE id=$1`,
       [id,actor,outcome,times[0] || null,phone]);
     await db.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,note,phone,source_call_id,answered_by,callback_due,internal_test) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",[id,actor,key,outcome,note || null,phone || null,link.callId,respondent(outcome,link.answeredBy),times[0]||null,!!link.internal]);
+    if(!link.internal&&["Partner interested","Partner next step agreed"].includes(outcome))
+      await outreachProspect(db,context,id,outcome==="Partner next step agreed");
     return {error:""};
   });
 }

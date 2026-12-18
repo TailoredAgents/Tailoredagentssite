@@ -30,7 +30,8 @@ These responsibilities do not automatically grant permissions. Open **Work focus
 | Import a cold list, call or text contacts, and schedule callbacks | Prospecting → Outreach |
 | Review inquiries and referrals, assign a follow-up or update a relationship | Sales → Leads & prospects |
 | Manage opportunities through discovery, proposals and closing | Sales → Deal pipeline |
-| Review referral agreements, earnings and statements within your permissions | Workspace → Partners |
+| Submit a referral prospect or send a released invitation | [Prospecting → Partners](AGREEMENT_AUTOMATION.md#prospecting-to-agreement) |
+| Review referral agreements, earnings and statements within your permissions | Prospecting → Partners |
 
 Use **Add to pipeline** on an eligible prospect in Deal pipeline to connect a deal to its original record. **Import deals** can create opportunities for researched prospects. Use Outreach for cold calling lists.
 

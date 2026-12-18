@@ -79,6 +79,7 @@ export type VoiceCall = {
   } | null;
 };
 export type CallSummary = {
+  outcome?: {value:typeof import("../outreach/outcomes").outcomes[number];quote:string}|null;
   summary: string;
   highlights: { text: string; quote: string }[];
   followUps: { text: string; quote: string }[];

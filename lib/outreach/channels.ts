@@ -28,10 +28,11 @@ export async function channelHistory(c: DashboardContext, memberId: string, phon
   const voiceLine=voice.webhookReady ? (await db.query(`SELECT l.id FROM voice_lines l JOIN voice_line_grants g ON g.line_id=l.id AND g.workspace_id=l.workspace_id
     WHERE l.workspace_id=$1 AND g.user_id=$2 AND l.account_sid=$3 AND l.phone=$4 AND g.can_read`,[ws,user,voice.accountSid,voice.phoneNumber])).rows[0] : null;
   const calls=[];
-  const pending:{id:string;phone:string;at:string}[]=[];
+  const pending:{id:string;phone:string;at:string;unanswered:boolean}[]=[];
   if(voiceLine){
     const access=await lineAccess(db,c,voiceLine.id);
-    pending.push(...(await db.query(`SELECT v.id,a.phone,a.occurred_at::text AS at FROM outreach_attempts a
+    pending.push(...(await db.query(`SELECT v.id,a.phone,a.occurred_at::text AS at,
+      a.prospect_answered IS NULL AND a.prospect_status IN ('no-answer','busy') AS unanswered FROM outreach_attempts a
       JOIN voice_calls v ON v.id=a.call_id JOIN voice_conversations t ON t.id=v.voice_conversation_id
       WHERE a.member_id=$1 AND v.workspace_id=$2 AND v.actor_user_id=$3 AND v.line_id=$4 AND t.deleted_at IS NULL
       AND a.prospect_started IS NOT NULL AND v.ended_at IS NOT NULL AND a.occurred_at>now()-interval '24 hours'

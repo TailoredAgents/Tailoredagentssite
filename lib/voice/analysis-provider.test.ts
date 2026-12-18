@@ -29,6 +29,8 @@ describe("bounded call analysis provider",()=>{
     const body=JSON.parse(request.mock.calls[0][1].body);expect(body.store).toBe(false);expect(body.model).toBe("gpt-6-luna");expect(body.text.format.strict).toBe(true);expect(body.tools).toBeUndefined();expect(body.instructions).toContain("untrusted data");
   });
   it("rejects invented evidence, refusal, incomplete and malformed responses",async()=>{
+    expect(validateCallSummary({...summary,outcome:{value:"Partner interested",quote:"Fabricated"}},transcript).outcome).toBeNull();
+    expect(validateCallSummary({...summary,outcome:{value:"Partner interested",quote:transcript}},transcript).outcome?.value).toBe("Partner interested");
     expect(()=>validateCallSummary({...summary,highlights:[{text:"Invented",quote:"Not in this call."}]},transcript)).toThrow();
     const request=vi.fn().mockResolvedValueOnce(Response.json({status:"incomplete",output:[]})).mockResolvedValueOnce(Response.json({status:"completed",output:[{type:"message",content:[{type:"refusal"}]}]})).mockResolvedValueOnce(new Response("bad",{status:500}));vi.stubGlobal("fetch",request);
     for(let i=0;i<3;i++) await expect(summarizeCallTranscript(transcript)).rejects.toThrow();

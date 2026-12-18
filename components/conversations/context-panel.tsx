@@ -1,5 +1,6 @@
 "use client";
 
+import {ProspectForm} from "@/components/partners/prospect-form";
 import { LeadIntroCard } from "@/components/lead-intro-card";
 import { PhoneNumbers } from "./phone-numbers";
 import Link from "next/link";
@@ -22,6 +23,12 @@ export function ConversationContextPanel({ record, data, readOnly }: { record: C
   return <div className="conversation-context-content">
     <section className="conversation-context-person"><span className="conversation-avatar is-large" aria-hidden="true">{personName.slice(0, 1).toUpperCase()}</span><h2>{personName}</h2>{conversation.businessName ? <p>{conversation.businessName}</p> : null}<span className={`conversation-state is-${conversation.status}`}>{statusLabels[conversation.status]}</span>
       {addresses.length ? <div className="conversation-contact-methods">{addresses.map((address) => <span key={address}>{address.includes("@") ? <Mail size={14} aria-hidden="true" /> : <MessageSquareText size={14} aria-hidden="true" />}{address}</span>)}</div> : null}
+      {!readOnly&&(record.recipient?<ProspectForm id={record.recipient.id} step={record.recipient.kind} label="Add to Partners">{null}</ProspectForm>:<ProspectForm id={conversation.id} step="inbox" label="Add to Partners">
+        <input type="hidden" name="name" value={personName}/>
+        <input type="hidden" name="organization" value={conversation.businessName||""}/>
+        <input type="hidden" name="phone" value={addresses.find(a=>!a.includes("@"))||""}/>
+        <input type="hidden" name="email" value={addresses.find(a=>a.includes("@"))||""}/>
+      </ProspectForm>)}
     </section>
 
     <section className="conversation-context-section"><h3><CalendarClock size={16} aria-hidden="true" />Next action</h3>

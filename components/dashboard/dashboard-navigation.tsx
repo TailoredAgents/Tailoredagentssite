@@ -52,6 +52,7 @@ const navigationGroups = [
     items: [
       { label: "Social Opportunities", href: "/dashboard/intelligence", icon: Sparkles },
       { label: "Outreach", href: "/dashboard/outreach", icon: ContactRound },
+      { label: "Partners", href: "/dashboard/partners", icon: UsersRound },
     ],
   },
   {
@@ -75,7 +76,6 @@ const navigationGroups = [
     id: "workspace",
     label: "Workspace",
     items: [
-      { label: "Partners", href: "/dashboard/partners", icon: UsersRound },
       { label: "Smart Cards", href: "/dashboard/smart-cards", icon: ContactRound },
       { label: "SEO manager", href: "/dashboard/seo", icon: Sparkles },
       { label: "Sites", href: "/dashboard/sites", icon: Globe2 },

@@ -1,0 +1,17 @@
+.queue { padding:20px; margin:16px 0; color:var(--workspace-ink); }
+.queue header,.queue summary { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.queue h2 { margin:0; font-size:18px; }
+.queue details { border-top:1px solid var(--workspace-line,#8884); margin-top:12px; scroll-margin-top:96px; }
+.queue details:target { outline:2px solid var(--workspace-blue); outline-offset:4px; }
+.queue summary { cursor:pointer; padding:14px 2px; font-size:15px; overflow-wrap:anywhere; }
+.queue summary::after { content:"+"; font-size:18px; }
+.queue details[open]>summary::after { content:"−"; }
+.queue summary span { flex:1; min-width:0; }
+.queue small,.queue p { display:block; color:var(--workspace-muted); font-size:14px; margin:5px 0; line-height:1.5; overflow-wrap:anywhere; }
+.queue b,.queue header span { font-size:13px; font-weight:600; background:var(--workspace-soft); border-radius:14px; padding:5px 10px; }
+.queue a { color:var(--workspace-blue); text-decoration:underline; }
+.form { padding:4px 0 14px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr)); gap:12px; margin:12px 0; }
+.grid label { font-weight:500; font-size:13px; }
+.grid :is(input,select,textarea) { margin-top:5px; display:block; width:100%; border:1px solid var(--workspace-line,#8886); border-radius:8px; padding:10px; background:var(--workspace-soft); color:inherit; font-size:15px; }
+.form button { margin:10px 0; cursor:pointer; }

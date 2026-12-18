@@ -6,6 +6,7 @@ import type {DashboardContext} from '@/lib/dashboard/data';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {businessDateKey} from '@/lib/time';
 import {typedSignatureSchema,SIGNING_CONSENT} from './contract';
+import {workTransaction} from "@/lib/relationships/transactions";
 import {finance} from './service';
 import {digest,codeHash,fail,transaction,lock,token,event,enqueueMail,origin,artifact,unseal,keyId} from './core';
 import {agreementPdf} from './pdf';
@@ -18,15 +19,44 @@ async function signRow(db:PoolClient,a:Record<string,any>,role:string,input:z.in
  if(a.digest!==input.digest||digest(a.body)!==a.digest)fail('The agreement changed. Review the current document before signing.');
  await db.query('INSERT INTO crm_agent_signatures(id,agreement_id,role,name,document_digest,consent,authentication,signature_image) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[randomUUID(),a.id,role,input.name,a.digest,SIGNING_CONSENT,authentication,png(input.image)]);
 }
-export async function signAndSend(c:DashboardContext,id:string,input:unknown){const v=typedSignatureSchema.parse(input);z.uuid().parse(id);return finance(c,true,async db=>{
+export async function signAndSend(c:DashboardContext,id:string,input:unknown){const v=typedSignatureSchema.extend({delegate:z.boolean().optional()}).parse(input);z.uuid().parse(id);return finance(c,true,async db=>{
  const a=(await db.query('SELECT a.*,i.email FROM crm_agent_agreements a JOIN crm_agent_identities i ON i.id=a.identity_id WHERE a.workspace_id=$1 AND a.id=$2 FOR UPDATE OF a',[c.workspace.id,id])).rows[0];if(!a||a.representative_id!==c.user.id)fail('Only the named company representative can sign this agreement.');
  if(a.status!=='draft')fail('This agreement has already been issued.');if(v.name!==a.representative_name)fail('The signature name must match the named representative.');
  await signRow(db,a,'representative',v,{method:'authenticated_company_session',userId:c.user.id,email:c.user.email});
+ if(v.delegate){
+   const prospect=await db.query(`UPDATE crm_partner_prospects p SET authorized_sender=recruiter_id,
+     authorized_email=$3,updated_at=now() WHERE p.workspace_id=$1 AND p.agreement_id=$2
+     AND EXISTS(SELECT FROM workspace_memberships m WHERE m.user_id=p.recruiter_id
+       AND m.workspace_id=p.workspace_id AND m.status='active' AND m.role IN ('member','owner','admin'))
+     RETURNING recruiter_id`,[c.workspace.id,id,a.email]);
+   if(!prospect.rowCount||a.kind!=="external_referral")fail("Recruiter unavailable.");
+   await event(db,c.workspace.id,"agreement_delivery_authorized",id,c.user.id,{sender:prospect.rows[0].recruiter_id});
+   return {id,held:true};
+ }
+ return issueInvitation(db,c,id,a);
+ });}
+
+export async function sendAsRecruiter(c:DashboardContext,id:string,email:string){
+ z.uuid().parse(id);
+ return workTransaction(c,true,async db=>{
+  const a=(await db.query(`SELECT a.*,i.email FROM crm_agent_agreements a
+    JOIN crm_partner_prospects p ON p.workspace_id=a.workspace_id AND p.agreement_id=a.id
+    JOIN crm_agent_identities i ON i.id=a.identity_id AND i.workspace_id=a.workspace_id AND i.partner_id=p.partner_id
+    JOIN crm_agent_signatures s ON s.agreement_id=a.id AND s.role='representative' AND s.document_digest=a.digest
+    WHERE a.workspace_id=$1 AND a.id=$2 AND a.kind='external_referral' AND a.status='draft'
+      AND p.recruiter_id=$3 AND p.authorized_sender=$3 AND p.authorized_email=$4
+      AND i.email=$4 AND i.disabled_at IS NULL FOR UPDATE OF a,p,i`,[c.workspace.id,id,c.user.id,email])).rows[0];
+  if(!a||digest(a.body)!==a.digest)fail("This invitation is unavailable or already sent. Refresh Partners.");
+  return issueInvitation(db,c,id,a);
+ });
+}
+
+async function issueInvitation(db:PoolClient,c:DashboardContext,id:string,a:Record<string,any>){
  const invite=token();await db.query("UPDATE crm_agent_agreements SET status='sent',invite_hash=$2,expires_at=now()+interval '14 days' WHERE id=$1",[id,digest(invite)]);
  await db.query("UPDATE crm_commercial_documents SET status='reviewed',revision=revision+1 WHERE id=$1",[id]);
  await enqueueMail(db,c.workspace.id,a.identity_id,`agreement-invite:${id}:${digest(invite)}`,{to:a.email,subject:`${agreementLabel(a.kind)} ready to review — Tailored Agents`,text:`Review and sign your agreement securely: ${origin()}/sign/${invite}\n\nThis link expires in 14 days. You can download a completed copy after signing. If you prefer paper signing, contact the company representative.`});
  await event(db,c.workspace.id,'agreement_sent',id,c.user.id);return {id};
- });}
+ }
 export async function resendAgreement(c:DashboardContext,id:string){z.uuid().parse(id);return finance(c,true,async db=>{const a=(await db.query('SELECT a.*,i.email FROM crm_agent_agreements a JOIN crm_agent_identities i ON i.id=a.identity_id WHERE a.workspace_id=$1 AND a.id=$2 FOR UPDATE OF a',[c.workspace.id,id])).rows[0];if(!a||!['sent','expired'].includes(a.status))fail('Only an unsigned issued agreement can be resent.');const t=token();await db.query("UPDATE crm_agent_agreements SET status='sent',invite_hash=$2,expires_at=now()+interval '14 days' WHERE id=$1",[id,digest(t)]);await db.query('DELETE FROM crm_agent_sessions WHERE agreement_id=$1',[id]);await db.query('UPDATE crm_agent_auth_challenges SET consumed_at=now() WHERE agreement_id=$1 AND consumed_at IS NULL',[id]);await enqueueMail(db,c.workspace.id,a.identity_id,`agreement-invite:${id}:${digest(t)}`,{to:a.email,subject:`New signing link: ${agreementLabel(a.kind)} — Tailored Agents`,text:`Your replacement signing link: ${origin()}/sign/${t}\nThis link expires in 14 days.`});await event(db,c.workspace.id,'agreement_resent',id,c.user.id);});}
 export async function voidAgreement(c:DashboardContext,id:string){z.uuid().parse(id);return finance(c,true,async db=>{const a=(await db.query("UPDATE crm_agent_agreements SET status='void',invite_hash=NULL WHERE workspace_id=$1 AND id=$2 AND status IN ('draft','sent','expired','declined') RETURNING id",[c.workspace.id,id])).rows[0];if(!a)fail('A completed agreement must be replaced by a signed amendment.');await db.query('DELETE FROM crm_agent_sessions WHERE agreement_id=$1',[id]);await event(db,c.workspace.id,'agreement_voided',id,c.user.id);});}
 export async function invitation(invite:string){if(!/^[a-f0-9]{64}$/.test(invite))return null;const a=(await getDatabasePool().query("SELECT a.id,a.identity_id,a.workspace_id,a.status,a.expires_at,i.name,i.email FROM crm_agent_agreements a JOIN crm_agent_identities i ON i.id=a.identity_id WHERE a.invite_hash=$1 AND i.disabled_at IS NULL",[digest(invite)])).rows[0];return a&&a.status==='sent'&&a.expires_at>new Date()?a:null;}

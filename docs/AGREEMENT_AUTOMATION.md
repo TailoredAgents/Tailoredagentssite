@@ -2,6 +2,15 @@
 
 December 4, 2026. This runbook describes the source implementation. Release checks and observed provider results are recorded separately below. Actual company policy, rates, durations and legal profile belong in private program records, never in this public repository.
 
+## Prospecting to agreement
+
+Apply migration 0096 before deployment. Positive Outreach outcomes and partner bookings add prospects to **Prospecting → Partners**. In Inbox, choose **Details → Add to Partners**. Repeat saves reuse a linked CRM contact or the same source identity. Unlinked records from different sources can still be separate. A shared phone or name alone never authorizes access. The original recruiter stays assigned. Only that employee and authorized managers work the prospect. No statement or banking access is added.
+
+1. Review prefilled details and submit the signer information to Finance. The prospect remains separate from a financial partner. No automatic email, entitlement or commission.
+2. A finance manager opens the prospect and selects **Prepare agreement**. This requires an approved live program. Choose an existing partner if applicable. Verify the legal name, address, signer, email, representative, scope, cancellation and tax reference. **Preview agreement** creates or reuses the partner and signing identity and opens the exact draft for that manager to review. Conflicting identities require Finance review.
+3. The named representative can sign and send directly or choose the named recruiter to deliver. In the latter case the company signature is recorded and the document stays in draft until delivery. The recruiter opens **Ready to send** in Partners and selects **Send agreement**. Only that signed document and authorized email are accepted once. Monitor pending, failed or uncertain email in Finance. Void an invalid draft before replacing it.
+4. Once signed, a unique completed internal recruiter agreement for the same program appears for Finance confirmation in Partners. Missing or ambiguous matches require review in Finance. Customer attribution and activation remain separate below.
+
 ## Staff workflow
 
 Open **Finance → Generate & sign agreements** (`/dashboard/finance/agreements`). An owner saves a versioned program and reviews all three reusable templates: partner referral, internal recruitment and customer agent service. Approval locks that exact program. Changes require a new version. Starter wording is a business draft for owner review; the software does not establish legal approval.
