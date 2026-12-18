@@ -6,6 +6,11 @@ import {speakerTurnsAction,requestCoachingReviewAction} from "@/lib/voice/action
 import type {SpeechSegment} from "@/lib/voice/speech-audio";
 import type {CallRecording} from "@/lib/voice/types";
 
+const pivotLabels={
+  natural:"Natural referral transition",missed:"Missed referral opportunity",terms:"Check the referral terms",
+  timing:"Referral timing",next_step:"Agree on a referral next step",respect_stop:"Respect a firm stop"
+};
+
 function time(ms:number){
   const seconds=Math.floor(ms/1000);
   return Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0");
@@ -32,10 +37,14 @@ export function SpeakerTurns({recording,audio}:{recording:CallRecording;audio:Re
     const player=audio.current;
     if(!player)return;
     setNotice("");
+    // The player uses preload="none". A seek before metadata loads can be lost.
+    const seek=()=>{player.currentTime=Math.max(0,t.startMs/1000-.5);};
     try{
-      player.currentTime=Math.max(0,t.startMs/1000-.5);
+      if(player.readyState===0)player.addEventListener("loadedmetadata",seek,{once:true});
+      else seek();
       await player.play();
     }catch{setNotice("Playback unavailable. Check the recording and try again.");}
+    finally{player.removeEventListener("loadedmetadata",seek);}
   }
   const state=recording.speechState;
   useEffect(()=>{
@@ -64,6 +73,8 @@ export function SpeakerTurns({recording,audio}:{recording:CallRecording;audio:Re
     {coach&&<section className="voice-coaching" aria-label="Private coaching">
       <strong>Private AI coaching</strong>
       {!coach.feedback?<p role="status">Review requested. Feedback hidden.</p>:<>
+        {coach.feedback.pivot&&<p><strong>{pivotLabels[coach.feedback.pivot]}</strong>
+          {coach.feedback.terms&&" · "+coach.feedback.terms}</p>}
         {([["What worked",coach.feedback.strength],["Try next time",coach.feedback.improvement]] as const).map(([label,note])=>note&&
           <article key={label}><strong>{label}</strong> {note.text}
             {note.evidence.map((q,i)=>{

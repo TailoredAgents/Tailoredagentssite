@@ -12,6 +12,18 @@ Migration 0092 extends the existing attempts table. The originating attempt hold
 
 Roll out the additive migration before app activation. The earlier app can still write its original columns. If rollback is needed, preserve the migration and flag any gap in customer-leg evidence for review. Never replay a dial to fill a reporting gap. Verify with an approved internal call, a missed employee callback and a saved result on each enabled method before relying on live counts. No new recording processing or model calls are part of Phase 1.
 
+## Referral conversations
+
+December 17, 2026 · Use the existing **Call outcome** menu when the prospect has no need for AI and remains open to discussing introductions. A firm refusal ends the pitch. Use **Do not contact** for a stop request even if another outcome came first. Use **Not interested** if there was no partner offer. Identify who answered when known.
+
+- **Partner offer declined** records an offer with no interest. No callback or booking from this result.
+- **Partner interested** records interest without a commitment. Booking a partner meeting with this result upgrades it to an agreed next step.
+- **Partner next step agreed** means the prospect explicitly agreed to something concrete. Record what and when in the note. Schedule only a requested callback. A later standalone appointment has a referral checkbox. Check its purpose before confirming.
+
+My performance shows partner conversion as agreed next steps divided by partner offers among verified linked human conversations. This measures call outcomes, not signed agreements, unique partners or earned revenue. Use the offer detail for declines and interest. Sales conversion keeps all human conversations in its denominator and counts only active, linked non-partner meetings. Standalone appointments count toward the appropriate booking total without retroactive call attribution. Cancellation removes an active meeting while preserving the original agreement to take a next step.
+
+Coaching prompt 2 assesses a welcome transition, correct private terms, next steps and respectful stopping. Only flag a missed opening with evidence of continued openness. A partner outcome receives qualitative feedback only. No sales penalty for skipping a pivot. Recheck live against role-plays with a soft decline, a hard stop, inaccurate terms, an accepted follow-up and an uninterested referral prospect before acceptance. Existing activation gates apply.
+
 ## First calling session with today's product
 
 1. Use the caller's own employee login and assigned business line. Confirm access to Outreach and the intended list. Check Browser audio or the verified My phone callback with the employee.

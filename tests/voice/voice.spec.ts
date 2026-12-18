@@ -376,7 +376,10 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   await expect(page.getByLabel("Outcome number")).toHaveValue("+16785550101",{timeout:20000});
   await expect(page.getByLabel("Link to call")).not.toHaveValue("");
   await expect(page.getByLabel("Call outcome")).toHaveValue("");
-  await page.getByLabel("Call outcome").selectOption("Reached owner");
+  await page.getByLabel("Call outcome").selectOption("Partner offer declined");
+  await expect(page.getByLabel("Callback (Eastern)")).toHaveCount(0);
+  await page.getByLabel("Call outcome").selectOption("Partner next step agreed");
+  await page.getByLabel("Spoke with").selectOption("Owner");
   await page.getByLabel("Callback (Eastern)").fill("2031-08-15T11:00");
   await page.getByLabel("Call note").fill("Try again on the direct line.");
   await page.getByRole("button",{name:"Save & next"}).click();
@@ -388,6 +391,8 @@ test("opens Outreach wrap-up for the called entry only and keeps its note separa
   await perf.getByLabel("Performance list").selectOption(listId);
   await expect(perf.getByRole("button",{name:/Prospect dials/})).toContainText("1",{timeout:30000});
   await expect(perf.getByRole("button",{name:/Decision-makers/})).toContainText("1");
+  await expect(perf.getByRole("button",{name:/Partner conversion/}).locator("strong")).toHaveText("100%");
+  await expect(perf.getByRole("button",{name:/Sales conversion/}).locator("strong")).toHaveText("0%");
   await expect(perf.getByText("Example Garage",{exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath("performance.png")});
   await perf.getByLabel("Spoke with at Example Garage").selectOption("Staff");
@@ -472,8 +477,16 @@ test("Outreach timed transcript seeks the existing player without replacing note
   await expect(recipient).toBeVisible({timeout:25000});
   await expect(recording.getByText("Full transcript",{exact:true})).toBeVisible();
   const audio=recording.locator("audio");
-  await page.route("**/api/dashboard/voice/recordings/*",route=>route.fulfill({contentType:"audio/wav",body:tracks(8,[[0,.2,1.3],[1,4.1,5.7]])}));
-  await audio.evaluate((a:HTMLAudioElement)=>{a.muted=true;});
+  const wav=tracks(8,[[0,.2,1.3],[1,4.1,5.7]]);
+  await page.route("**/api/dashboard/voice/recordings/*",route=>{
+    const range=route.request().headers().range;
+    if(!range)return route.fulfill({contentType:"audio/wav",body:wav});
+    const [start,end]=range.slice(6).split("-");
+    const last=Math.min(Number(end||wav.length-1),wav.length-1);
+    return route.fulfill({status:206,contentType:"audio/wav",body:wav.subarray(Number(start),last+1),
+      headers:{"Accept-Ranges":"bytes","Content-Range":"bytes "+start+"-"+last+"/"+wav.length}});
+  });
+  await audio.evaluate((a:HTMLAudioElement)=>{a.muted=true;a.playbackRate=0.5;});
   await recipient.click();
   await expect.poll(()=>audio.evaluate((a:HTMLAudioElement)=>a.currentTime)).toBeGreaterThan(3.5);
   await expect(recipient).toHaveAttribute("aria-current","true");

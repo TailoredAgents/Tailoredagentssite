@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import { getOutreachTimes, bookOutreachAction } from "@/lib/outreach/booking-actions";
 import { businessDateKey, formatEasternTime } from "@/lib/time";
+import {isPartnerOutcome} from "@/lib/outreach/outcomes";
 import type { PublicSlot } from "@/lib/booking/calendar";
 import type { Workspace } from "@/lib/outreach/workspace";
 
@@ -54,7 +55,7 @@ export function Booking({
   }, [profile, day, reload]);
   return (
     <section className="out-follow">
-      <h3>Book appointment</h3>
+      <h3>{isPartnerOutcome(wrap?.outcome)?"Book referral meeting":"Book appointment"}</h3>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -84,6 +85,8 @@ export function Booking({
         }}
       >
         <fieldset disabled={busy} className="out-fields">
+          {!wrap&&<label className="out-test"><input type="checkbox" name="partnerMeeting"
+            defaultChecked={entry.outcome==="Partner interested"||entry.outcome==="Partner next step agreed"}/>Referral partner meeting</label>}
           <label>
             Salesperson
             <select value={profile} onChange={(e) => setProfile(e.target.value)}>

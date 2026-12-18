@@ -19,17 +19,17 @@ function policy(){
 const allowed=`s.workspace_id=$1 AND s.account_sid=$2 AND s.phone=$3 AND s.recording_id=ANY($4::uuid[])
   AND s.method=ANY($5::text[])`;
 const current=`FROM outreach_coaching_sources s JOIN outreach_coaching h USING(recording_id,version,revision)
-  WHERE ${allowed} AND h.model=$6 AND h.rubric=1 AND h.prompt=1`;
+  WHERE ${allowed} AND h.model=$6 AND h.rubric=1 AND h.prompt=2`;
 
 // One reservation per revision. An interrupted request requires human reconciliation.
 async function reserve(p:NonNullable<ReturnType<typeof policy>>){
   const db=await getDatabasePool().connect();
   try{
     await db.query("BEGIN");
-    const claim=await db.query(`INSERT INTO outreach_coaching(recording_id,revision,model)
-      SELECT s.recording_id,s.revision,$6 FROM outreach_coaching_sources s WHERE ${allowed}
+    const claim=await db.query(`INSERT INTO outreach_coaching(recording_id,revision,model,prompt)
+      SELECT s.recording_id,s.revision,$6,2 FROM outreach_coaching_sources s WHERE ${allowed}
       AND NOT EXISTS(SELECT FROM outreach_coaching h WHERE h.recording_id=s.recording_id
-       AND (h.state='disputed' OR (h.revision=s.revision AND h.model=$6 AND h.prompt=1 AND h.rubric=1)))
+       AND (h.state='disputed' OR (h.revision=s.revision AND h.model=$6 AND h.prompt=2 AND h.rubric=1)))
       ORDER BY s.recording_id LIMIT 1 ON CONFLICT DO NOTHING RETURNING id`,[...p.scope,model]);
     if(!claim.rowCount){await db.query("ROLLBACK");return;}
     const usage=await db.query(`INSERT INTO outreach_coaching_usage(workspace_id,reserved) VALUES($1,1)
@@ -84,8 +84,10 @@ export async function myCoaching(context:DashboardContext,id:string){
     h.assessment - 'ratings' AS assessment ${personal}`,[...p.scope,model,id,context.user.id])).rows[0];
   if(!row)return null;
   if(row.state==="disputed")return {id:row.id,feedback:null};
-  const {strength,improvement,alternative}=row.assessment;
-  return {id:row.id,feedback:{strength,improvement,alternative}};
+  const {strength,improvement,alternative,pivot}=row.assessment;
+  const terms=pivot==="terms"||pivot==="missed"
+    ?"Partners receive 20% of revenue from customers they introduce for three years.":null;
+  return {id:row.id,feedback:{strength,improvement,alternative,pivot,terms}};
 }
 
 export async function dispute(context:DashboardContext,id:string,review:string,reason:string){

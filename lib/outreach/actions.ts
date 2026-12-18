@@ -7,7 +7,7 @@ import {checkCall, linkSchema, respondent} from "./results";
 import { performanceReport } from "./performance";
 import { insertAuditLog } from "@/lib/dashboard/db";
 import { lineAccess } from "@/lib/voice/data";
-import { outcomes } from "./outcomes";
+import { outcomes,canScheduleCallback } from "./outcomes";
 import { normalizePhone, normalizeEmail } from "@/lib/sales/import";
 import { salesTransaction } from "@/lib/sales/service";
 import { importOutreachCsv } from "./import";
@@ -78,7 +78,7 @@ export async function saveOutreachOutcome(form: FormData) {
   const times = rawTime ? easternInputCandidates(rawTime) : [];
   if (!outcomes.some(value=>value===outcome) || note.length>4000 || !z.uuid().safeParse(field("requestId")).success)
     return {error:"Choose a result and keep the note under 4,000 characters."};
-  if (rawTime && (times.length!==1 || Date.parse(times[0])<=Date.now() || ["Wrong number","Do not contact","Not interested"].includes(outcome)))
+  if (rawTime && (times.length!==1 || Date.parse(times[0])<=Date.now() || !canScheduleCallback(outcome)))
     return {error:"Choose a future, unambiguous Eastern callback time for a contactable outcome."};
   return salesTransaction(context,async db=>{
     const ws=context.workspace.id, actor=context.user.id, id=field("id");

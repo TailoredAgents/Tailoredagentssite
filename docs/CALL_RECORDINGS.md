@@ -4,6 +4,8 @@
 
 December 17, 2026 · Outreach Phase 3 · Migration `0094_outreach_coaching.sql`
 
+Apply migration 0095 before using [referral feedback](OUTREACH_COACHING_PLAN.md#referral-conversations). Prompt 2 treats partner outcomes separately, including an unknown respondent role for qualitative feedback only. Remove earlier pilot IDs before rollout unless a fresh paid review is authorized. Never mix prompt versions in calibration.
+
 **Activation stays off.** Verify [timed speech](#timed-transcript-pilot) against approved reference audio first. Obtain distinct approval for coaching, processing scope and cost. Configure the existing scheduled route and dashboard with the same settings. Keep normal AI notes independent.
 
 - Require working call analysis and line credentials. Set `OUTREACH_COACHING_WORKSPACE` to the approved workspace UUID, `OUTREACH_COACHING_PILOT_IDS` to comma-separated approved recording UUIDs and `OUTREACH_COACHING_METHODS` to verified methods (`browser`, `phone` or both). No bulk intake. Unset the pilot IDs to stop new reviews and hide the card. In-flight requests can still finish.

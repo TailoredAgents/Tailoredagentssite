@@ -12,7 +12,7 @@ import { useBrowserPhone } from "@/components/voice/phone-provider";
 import { displayPhone } from "@/lib/conversations/phone-options";
 import { formatEasternTime, businessDateKey } from "@/lib/time";
 import { saveOutreachOutcome, addOutreachNote } from "@/lib/outreach/actions";
-import { outcomes } from "@/lib/outreach/outcomes";
+import { outcomes,canBookOutcome,canScheduleCallback,isPartnerOutcome } from "@/lib/outreach/outcomes";
 import type { Workspace } from "@/lib/outreach/workspace";
 import { OutreachEmail } from "./email";
 import { Booking, type WrapUp } from "./booking";
@@ -225,7 +225,7 @@ export function FollowUp({
   const wrong = member.wrong.includes(phone);
   const blocked = (channel: string, num = phone) =>
     member.wrong.includes(num) || channels.blocks.some((b) => b.phone === num && b.channel === channel);
-  const canBookWithOutcome = result === "Reached owner" || result === "Reached staff";
+  const canBookWithOutcome = canBookOutcome(result);
   const title =
     d.businessName || d.contactName || d.ownerName || d.email || displayPhone(phone) || d.websiteUrl || "Contact";
   function showLog() {
@@ -332,7 +332,7 @@ export function FollowUp({
                 if (!booking && canBookWithOutcome)
                   setBooking(wrap);
                 else if (!booking && !result && !note) setBooking("direct");
-                else if (!booking) setFeedback("Choose Reached owner or Reached staff to book with this note.");
+                else if (!booking) setFeedback("Choose a reached contact or an interested referral partner to book with this note.");
                 showLog();
               }}
             >
@@ -497,19 +497,20 @@ export function FollowUp({
                     ))}
                   </select>
                 </label>
-                {["Not interested","Do not contact","Reached staff"].includes(result) && <label>Spoke with
+                {(isPartnerOutcome(result)||["Not interested","Do not contact","Reached staff"].includes(result)) && <label>Spoke with
                   <select value={respondent} onChange={e=>setRespondent(e.target.value)}>
                     <option value="">{result==="Reached staff"?"Staff":"Unknown"}</option>
                     {["Owner","Decision-maker","Staff","Unknown"].filter(r=>r!==(result==="Reached staff"?"Staff":"Unknown")).map(r=><option key={r}>{r}</option>)}
                   </select>
                 </label>}
-                {!["Wrong number", "Do not contact", "Not interested"].includes(result) && (
+                {canScheduleCallback(result) && (
                   <label>
                     Callback (Eastern)
                     <input name="callback" type="datetime-local" />
                   </label>
                 )}
               </div>
+              {isPartnerOutcome(result)&&<p>{result==="Partner next step agreed"?"Note the agreed referral action. Only schedule a callback if requested.":result==="Partner interested"?"Use Partner next step agreed if they requested a follow-up.":"Respect the decline. No further pitch."}</p>}
               {callId && <label className="out-test"><input type="checkbox" name="internal" checked={internal} onChange={e=>setInternal(e.target.checked)}/>Internal test · exclude from Performance</label>}
               <label>
                 Call note

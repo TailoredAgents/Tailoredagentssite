@@ -10,7 +10,7 @@ const call=source.parse({duration:12,answered_by:"Owner",callback:false,outcome:
 function fixture():Assessment{
   const evidence=call.segments.map(({id,role,text})=>({id,role,quote:text}));
   const skills=["opening","routing","discovery","relevance","listening","objections","nextStep"] as const;
-  return {kind:"decision",strength:{text:"You checked responsibility.",evidence},improvement:{text:"Explain the reason for calling.",evidence},
+  return {kind:"decision",pivot:null,strength:{text:"You checked responsibility.",evidence},improvement:{text:"Explain the reason for calling.",evidence},
     alternative:null,ratings:skills.map(skill=>({skill,rating:skill==="discovery"?"1":skill==="objections"?"na":"2",evidence:skill==="objections"?[]:evidence}))};
 }
 describe("private calibration",()=>{
@@ -42,8 +42,19 @@ describe("private calibration",()=>{
     expect(evaluate({...fixture(),kind:"exclude"},call)).toBeNull();
     for(const [kind,context] of [["callback",{callback:true}],["refusal",{outcome:"Do not contact"}],["staff",{answered_by:"Staff",outcome:"Reached staff"}]] as const){
       expect(evaluate(fixture(),{...call,...context})).toBeNull();
-      expect(evaluate({...fixture(),kind,ratings:[]},{...call,...context})?.score).toBeNull();
+      expect(evaluate({...fixture(),kind,pivot:kind==="refusal"?"respect_stop":null,ratings:[]},{...call,...context})?.score).toBeNull();
     }
+  });
+  it("keeps referral feedback qualitative and rejects invented misses or pitches after a stop",()=>{
+    const partner={...call,outcome:"Partner interested"};
+    const review:Assessment={...fixture(),kind:"partner",pivot:"terms",ratings:[]};
+    expect(evaluate(review,partner)?.score).toBeNull();
+    expect(evaluate({...review,pivot:"missed"},partner)).toBeNull();
+    expect(evaluate(fixture(),partner)).toBeNull();
+    const stop={...call,outcome:"Do not contact"};
+    expect(evaluate({...review,kind:"refusal",pivot:"missed"},stop)).toBeNull();
+    expect(evaluate({...review,kind:"refusal",pivot:"respect_stop",alternative:"Can I call back?"},stop)).toBeNull();
+    expect(evaluate({...review,pivot:"next_step"},{...call,outcome:"Partner offer declined"})).toBeNull();
   });
   it("rejects missing opportunities, forged excerpts, swapped sides, invalid ratings and duplicated skills",()=>{
     const review=fixture();

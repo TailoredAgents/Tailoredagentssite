@@ -353,7 +353,7 @@ describe.skipIf(!url)(
       const note={text:"Ask for timing",evidence};
       vi.mocked(reviewCall).mockResolvedValue({status:"completed",usage:{input_tokens:20,output_tokens:30},
         output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({
-          kind:"staff",strength:note,improvement:note,ratings:[],alternative:null
+          kind:"staff",pivot:null,strength:note,improvement:note,ratings:[],alternative:null
         })}]}]});
       await Promise.all([runCoachingWorker(),runCoachingWorker()]);
       expect(reviewCall).toHaveBeenCalledTimes(1);
@@ -449,7 +449,7 @@ describe.skipIf(!url)(
         .toEqual([{state:"failed",segments:[]}]);
     });
 
-    it("links an outreach call once and exposes the same authorized Inbox call",async()=>{
+    it.each(["Reached owner","Partner interested"])("links an outreach call once and separates bookings for %s",async outcome=>{
       const list=(await pool.query("INSERT INTO outreach_lists(workspace_id,name) VALUES($1,$2) RETURNING id",[ws,randomUUID()])).rows[0].id;
       const id=(await pool.query("INSERT INTO outreach_members(list_id,workspace_id,identity_key,details) VALUES($1,$2,'test',$3) RETURNING id",[list,ws,{phone:remote}])).rows[0].id;
       const input={lineId,to:remote,outreachId:id,requestId:randomUUID()};
@@ -475,10 +475,11 @@ describe.skipIf(!url)(
       const slot=(await outreachTimes(owner,"jeffrey",""))[0];
       const revision=(await pool.query("SELECT xmin::text revision FROM outreach_members WHERE id=$1",[id])).rows[0].revision;
       const booking={member:id,slot:slot.id,profile:"jeffrey",request:randomUUID(),kind:"call",person:"Fictional contact",phone:remote,address:"",note:"Check demo",
-        wrap:{outcome:"Reached owner",phone:remote,note:"Discuss scheduling",revision,callId:intent.callId}};
+        wrap:{outcome,answeredBy:"Owner",phone:remote,note:"Discuss scheduling",revision,callId:intent.callId}};
       await bookOutreach(owner,booking);
       expect(await bookOutreach(owner,booking)).toBe(slot.id);
-      expect(await report()).toMatchObject([{kind:"booking",booked:true},{kind:"call",role:"Owner",booked:true}]);
+      expect(await report()).toMatchObject([{kind:"booking",booked:true,outcome:outcome==="Reached owner"?"Meeting booked":"Partner meeting booked"},
+        {kind:"call",role:"Owner",booked:true,outcome:outcome==="Reached owner"?outcome:"Partner next step agreed"}]);
       await pool.query("UPDATE outreach_members SET assigned_user_id=$2 WHERE id=$1",[id,member.user.id]);
       expect((await performanceReport(member,{list,start:day(-1),end:day(1)})).rows).toHaveLength(0);
       await pool.query("UPDATE booking_slots SET status='cancelled' WHERE id=$1",[slot.id]);
