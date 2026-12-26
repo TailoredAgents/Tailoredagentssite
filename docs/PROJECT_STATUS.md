@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+Public card and campaign previews reuse bounded PNGs after checking the current profile. See [local staging measurements and reproduction](SHARE_IMAGE_MEMORY.md) for the worker and preview comparison.
+
 December 17, 2026 — [Partner onboarding](AGREEMENT_AUTOMATION.md#prospecting-to-agreement) moves Partners to Prospecting. Migration 0096 adds a recruiter-scoped prospect list, populated by positive Outreach outcomes, referral bookings or an explicit Inbox action. AI notes can suggest outcomes. Finance can prepare an agreement directly from the prospect and release a signed invitation to its recruiter. Production approval, real delivery and payout controls are unchanged. Local checks use fictional contacts only.
 
 December 17, 2026 — [Referral conversations](OUTREACH_COACHING_PLAN.md#referral-conversations) separate partner offers, agreed next steps and appointments from sales bookings. Migration 0095 and coaching prompt 3 extend the private pilot. Only approved live Finance terms effective at call time can inform referral pricing feedback. Existing approval gates remain in place. No agreements, commissions or public terms change.
