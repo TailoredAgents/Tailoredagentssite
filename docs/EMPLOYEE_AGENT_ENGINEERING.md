@@ -1,5 +1,7 @@
 # Employee Agent engineering plan
 
+**Current implementation target** — Use the [OpenClaw integration design](OPENCLAW_ARCHITECTURE.md) for new team trials. The direct managed Agents API design below documents the previous approach, its remaining tests and reusable TA services. Existing jobs retain their runtime.
+
 [Product and sequence](EMPLOYEE_AGENT_PLAN.md) · [Verification](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
 Proposed December 15, 2026 against TA `265f8cd`. Paths in the baseline exist today. The [meeting pilot runbook](EMPLOYEE_AGENT_PILOT.md) identifies what is implemented in 0087 and verified with simulated replies. Broader capabilities below remain design proposals. The [TA live evaluation](EMPLOYEE_AGENT_LIVE.md) covers the first successful provider calls, failure cases and remaining acceptance gates.

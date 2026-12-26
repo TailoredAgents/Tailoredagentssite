@@ -1,5 +1,7 @@
 # From Assistant to Agent
 
+**Current direction** — The [founding team plan](OPENCLAW_TEAM_PLAN.md) supersedes the runtime choice and next implementation order below. Keep the employee experience and acceptance cases. Evaluate self-hosted OpenClaw before further expansion of the direct managed pilot. The original plan and dated results remain available for comparison.
+
 **Proposed December 15, 2026 · Tailored Agents internal product**
 
 Baseline [265f8cd](https://github.com/TailoredAgents/Tailoredagentssite/commit/265f8cd91730672f168ba645d37b57b34b22ae7f). The first [live managed evaluation](EMPLOYEE_AGENT_LIVE.md) used fictional records and fresh worker processes. Both pilot switches remain off by default. The current Assistant continues to serve employees. The [hosted fictional trial](EMPLOYEE_AGENT_HOSTED.md) demonstrated a real worker replacement, correction and withdrawal. Real-data approval and employee acceptance remain open.
@@ -93,6 +95,8 @@ The architecture follows the [December 15 Liftoff review](EMPLOYEE_AGENT_LIVE.md
 | Extended | Shared responsibilities and devices | Pass on a scoped brief, sources, deadlines and explicit ownership. Verify iPhone resume, attachments and deep links. Evaluate browser or paired-device control only for gaps that reliable service connections cannot cover. |
 
 ## Default decisions
+
+These are the original managed-pilot decisions. The current team runtime proposal is in the [OpenClaw design](OPENCLAW_ARCHITECTURE.md).
 
 1. Keep Next.js, React, TypeScript, PostgreSQL and the current employee accounts. Use the **OpenAI Agents API with managed Codex** as the target runtime. Keep Responses available during migration. Start without a sandbox. Add Render Sandboxes when a task benefits from computation or file editing.
 2. Give each employee a consistent private identity across many scoped sessions. Give each assignment its own durable record. The database holds commitments, trusted receipts and artifact versions. A model session can be replaced.
