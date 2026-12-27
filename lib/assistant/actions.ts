@@ -8,6 +8,7 @@ import {hash,principal,type Principal} from './oauth';
 import {AssistantError,AssistantOutcomeError,isWriteScope,assistantOrigin} from './config';
 import {asAssistant,requireScopes} from './access';
 import {managedKey,requireReplyOrigin} from './managed/reviewed-reply';
+import {teamKey,publishTeamReview,changed} from './team-handoffs';
 import {reviewContext} from './review-context';
 import {findChange} from './tools/changes';
 import {assistantExecution} from './execution-context';
@@ -23,14 +24,14 @@ export const keySchema=z.string().min(8).max(120).regex(/^[a-zA-Z0-9_-]+$/);
 type ActionRow={id:string;idempotency_key:string;grant_id:string;user_id:string;workspace_id:string;tool:string;execution_authority:'dashboard'|'delegated';input:Record<string,unknown>;input_hash:string;review_context:Record<string,unknown>;status:string;result:unknown;error_code:string|null;created_at:Date;updated_at:Date;expires_at:Date};
 function receipt(r:ActionRow){return {id:r.id,action:r.tool,executionAuthority:r.execution_authority,status:r.status,result:r.result,error:r.error_code,createdAt:r.created_at,updatedAt:r.updated_at,expiresAt:r.expires_at,reviewUrl:`${assistantOrigin()}/dashboard/assistant?action=${r.id}`,message:r.status==='awaiting_approval'?'Prepared only. The account owner must review this exact change in the Assistant dashboard.':r.status==='running'||r.status==='outcome_unknown'?'Check the affected record before taking any further action. Do not retry with a new key.':undefined};}
 export async function prepareAction(p:Principal,name:string,raw:unknown,key:string,transaction?:PoolClient){
- if((managedKey(key)||['rename_managed_opportunity','set_prospect_next_step','share_prospect_handoff','schedule_prospect_consultation'].includes(name))&&!transaction)throw new AssistantError('unsupported_action','This action requires a verified assignment.',403);
+ if((teamKey(key)||managedKey(key)||['rename_managed_opportunity','set_prospect_next_step','share_prospect_handoff','schedule_prospect_consultation'].includes(name))&&!transaction)throw new AssistantError('unsupported_action','This action requires a verified assignment.',403);
  const tool=findChange(name);if(!tool)throw new AssistantError('unsupported_action','This action is not available.');
  const input=tool.schema.parse(raw);keySchema.parse(key);const fingerprint=hash(canonical({name,input}));
  return asAssistant(p,tool.scopes,true,async fresh=>{
   const db=transaction??getDatabasePool(),id=randomUUID();
   const existing=(await db.query<ActionRow>('SELECT * FROM assistant_actions WHERE grant_id=$1 AND idempotency_key=$2',[fresh.grantId,key])).rows[0];
   if(existing){if(existing.input_hash!==fingerprint)throw new AssistantError('idempotency_conflict','Use the original content for this request key. A different change needs a new key.',409);return receipt(existing);}
-  const review=await reviewContext(fresh,name,input);
+  const review=await reviewContext(fresh,name,input,teamKey(key));
   await db.query(`INSERT INTO assistant_actions(id,grant_id,workspace_id,user_id,tool,input_hash,idempotency_key,status,input,review_context) VALUES($1,$2,$3,$4,$5,$6,$7,'awaiting_approval',$8::jsonb,$9::jsonb) ON CONFLICT(grant_id,idempotency_key) DO NOTHING`,[id,fresh.grantId,fresh.context.workspace.id,fresh.context.user.id,name,fingerprint,key,JSON.stringify(input),JSON.stringify(review)]);
   const row=(await db.query<ActionRow>('SELECT * FROM assistant_actions WHERE grant_id=$1 AND idempotency_key=$2',[fresh.grantId,key])).rows[0];
   if(row.input_hash!==fingerprint)throw new AssistantError('idempotency_conflict','Use the original content for this request key. A different change needs a new key.',409);
@@ -86,6 +87,15 @@ async function performAction(context:DashboardContext,id:string,decision:'approv
   p=await principal(grant,db);requireScopes(p,tool.scopes,true);
   if(delegateGrantId&&!p.directActions)throw new AssistantError('direct_actions_disabled','Direct actions are no longer enabled for this connection.',403);
   if(hash(canonical({name:row.tool,input:tool.schema.parse(row.input)}))!==row.input_hash)throw new AssistantError('changed_action','The proposal changed. Prepare a new one.',409);
+  if(teamKey(row.idempotency_key)){
+   if(delegateGrantId||row.tool!=='request_relationship_handoff'||!expectedHash)throw changed();
+   const result=await asAssistant(p,tool.scopes,true,async fresh=>{
+    if(canonical(await reviewContext(fresh,row.tool,row.input,true))!==canonical(row.review_context))throw changed();
+    return publishTeamReview(db,fresh,row.id,row.input);
+   });
+   await db.query('COMMIT');
+   return receipt({...row,status:'succeeded',execution_authority:'dashboard',result});
+  }
   row.execution_authority=delegateGrantId?'delegated':'dashboard';
   await db.query("UPDATE assistant_actions SET status='running',approved_at=CASE WHEN $2='dashboard' THEN now() ELSE NULL END,execution_authority=$2,updated_at=now() WHERE id=$1",[id,row.execution_authority]);await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}

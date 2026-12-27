@@ -29,7 +29,7 @@ import {getClientService} from '@/lib/client-services/service';
 import {financeReviewContext} from '@/lib/partners/service';
 // Save human-readable target identity alongside the exact proposed input. Never
 // accept these labels from the assistant. Re-resolve before executing the change.
-export async function reviewContext(p:Principal,tool:string,input:Record<string,unknown>){
+export async function reviewContext(p:Principal,tool:string,input:Record<string,unknown>,team=false){
  if(tool==='map_stripe_customer')return {customerMapping:await stripeCustomerMappingReview(p.context,input)};
  if(tool==='create_stripe_recurring_schedule')return {recurringSchedule:await stripeRecurringReview(p.context,input)};
  if(tool==='perform_stripe_invoice_action')return {invoiceAction:await stripeInvoiceActionReview(p.context,input)};
@@ -73,6 +73,7 @@ export async function reviewContext(p:Principal,tool:string,input:Record<string,
   const member=(await getWorkspaceMembers(context)).find(m=>m.id===selected&&m.role!=='viewer');
   if(selected&&!member)throw new AssistantError('invalid_assignee','Choose an active teammate with editing access.',409);
   result.assignedTeammate=member?.name??'Unassigned';
+  if(team&&tool==='request_relationship_handoff'&&member)result.recipientEmail=member.email;
  }
  if(tool==='send_email')result.email=await emailReview(p,input);
  if(tool==='call_customer')result.call=await callReview(p,input);

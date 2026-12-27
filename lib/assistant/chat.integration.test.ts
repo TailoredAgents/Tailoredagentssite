@@ -1,3 +1,7 @@
+import {inlineReview} from './inline-review';
+import {prepareFromBrief,prepareFromTurn} from './team-proposals';
+import {handoffWork} from './team-handoffs';
+import {transitionHandoff} from '@/lib/relationships/handoffs';
 import * as scopeAccess from '../conversations/access';
 import * as mail from '../inbox/mail-provider';
 import * as voice from '../voice/data';
@@ -67,6 +71,111 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   await pool.query("INSERT INTO leads(id,workspace_id,name,organization,email,source,description) VALUES($1,$2,'Casey','Northline Freight','casey@example.test','manual',$3)",[id,ws,description]);
   return id;
  }
+ async function handoffBrief(){
+  const p=await connection(),threadId=randomUUID(),leadId=await selectedLead(),briefId=randomUUID();
+  await saveChatBudget(owner,25);
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json(answer('Private preparation only.'))));
+  await submitBrief(p,{threadId,requestId:briefId,leadId,message:'Prepare my brief',sources:false});
+  await runBrief(briefId);
+  const fields={requestId:randomUUID(),recipientUserId:other.user.id,nextAction:'Check the site',context:'Only Dayton',dueAt:'2031-12-01T12:00:00-05:00'};
+  const prepare=(input=fields)=>prepareFromBrief(p,threadId,briefId,input);
+  return {prepare,threadId,leadId,fields};
+ }
+ it('Phase 2 returns one outcome after duplicate submissions, approvals and a missed acknowledgement',async()=>{
+  const {prepare,threadId,fields,leadId}=await handoffBrief();
+  const [a,b]=await Promise.all([prepare(),prepare()]);
+  expect(a.id).toBe(b.id);
+  await expect(prepare({...fields,nextAction:'Changed'})).rejects.toThrow();
+  const review=await inlineReview(owner,a.id);
+  expect(review).toMatchObject({canApprove:true,review:{recipientEmail:other.user.email},input:fields});
+  await expect(reviewAction(other,a.id,'approve',review.inputHash)).rejects.toThrow();
+  await expect(reviewAction(owner,a.id,'approve','stale')).rejects.toThrow();
+  const approve=()=>reviewAction(owner,a.id,'approve',review.inputHash);
+  expect((await Promise.all([approve(),approve()])).map(r=>r.status)).toEqual(['succeeded','succeeded']);
+  const handoffId=fields.requestId,read=async()=>(await chatState(owner,'chat-session',threadId)).handoffs;
+  expect(await read()).toMatchObject([{status:'pending',recipient:'Other'}]);
+  expect((await handoffWork(owner)).find(h=>h.id===handoffId)).toMatchObject({direction:'outgoing',threadId});
+  const incoming=(await handoffWork(other)).find(h=>h.id===handoffId);
+  expect(incoming).toMatchObject({direction:'incoming',threadId:undefined});
+  expect(JSON.stringify(incoming)).not.toContain('Private preparation');
+  await expect(transitionHandoff(owner,{handoffId,revision:1,operation:'accept'})).rejects.toThrow();
+  vi.stubEnv('ASSISTANT_HANDOFFS_ENABLED','false');
+  await transitionHandoff(other,{handoffId,revision:1,operation:'accept'});
+  await transitionHandoff(other,{handoffId,revision:2,operation:'complete',note:'Confirmed Dayton.'});
+  expect(await read()).toEqual([]);
+  vi.stubEnv('ASSISTANT_HANDOFFS_ENABLED','true');
+  const done=await read();
+  expect(done).toMatchObject([{status:'completed',outcome:'Confirmed Dayton.',eventId:expect.any(String)}]);
+  expect(await read()).toEqual(done);
+  expect((await pool.query('SELECT id FROM crm_relationship_handoffs WHERE lead_id=$1',[leadId])).rowCount).toBe(1);
+  expect((await pool.query('SELECT id FROM crm_relationship_handoff_events WHERE handoff_id=$1',[handoffId])).rowCount).toBe(3);
+  await pool.query("UPDATE workspace_memberships SET role='viewer' WHERE user_id=$1",[other.user.id]);
+  expect(await read()).toEqual([]);
+ });
+ it('Phase 2 refuses stale records, missing recipients and disabled publication, and permits cancellation',async()=>{
+  const {prepare,fields,threadId,leadId}=await handoffBrief();
+  await expect(prepare({...fields,recipientUserId:owner.user.id})).rejects.toThrow();
+  const a=await prepare(),review=await inlineReview(owner,a.id);
+  const approve=()=>reviewAction(owner,a.id,'approve',review.inputHash);
+  vi.stubEnv('ASSISTANT_HANDOFFS_ENABLED','false');
+  try{await expect(approve()).rejects.toThrow();}finally{vi.stubEnv('ASSISTANT_HANDOFFS_ENABLED','true');}
+  await pool.query("UPDATE workspace_memberships SET role='viewer' WHERE user_id=$1",[other.user.id]);
+  await expect(approve()).rejects.toThrow();
+  await pool.query("UPDATE workspace_memberships SET role='owner' WHERE user_id=$1",[other.user.id]);
+  await pool.query("UPDATE leads SET description='New terms' WHERE id=$1",[leadId]);
+  expect((await inlineReview(owner,a.id)).canApprove).toBe(false);
+  await expect(approve()).rejects.toThrow();
+  await reviewAction(owner,a.id,'reject',review.inputHash);
+  expect((await chatState(owner,'chat-session',threadId)).handoffs).toMatchObject([{status:'declined'}]);
+  expect((await pool.query('SELECT id FROM crm_relationship_handoffs WHERE lead_id=$1',[leadId])).rowCount).toBe(0);
+ });
+ it('C08 refuses confidential instructions and ambiguous first names',async()=>{
+  const p=await connection(),id=await selectedLead();
+  const input={kind:'lead',id,recipientUserId:other.user.id,nextAction:'Check',context:'',dueAt:'2031-12-01T12:00:00-05:00',requestId:randomUUID()};
+  async function propose(text:string){
+   const turnId=randomUUID();await beginChatTurn(p,randomUUID(),turnId,text);
+   return prepareFromTurn(p,turnId,input);
+  }
+  await expect(propose('Ask Other in confidence. This is confidential.')).rejects.toThrow('private');
+  await pool.query(`INSERT INTO "user"(id,name,email) VALUES('second-other','Other Person','third@example.test')`);
+  try{
+   await pool.query("INSERT INTO workspace_memberships(id,workspace_id,user_id,role,status) VALUES($1,$2,'second-other','member','active')",[randomUUID(),ws]);
+   await expect(propose('Ask Other to check pricing.')).rejects.toThrow('Which teammate');
+  }finally{await pool.query("DELETE FROM workspace_memberships WHERE user_id='second-other'");await pool.query(`DELETE FROM "user" WHERE id='second-other'`);}
+ });
+ it('C01 and C08 show an incoming decision without tasks and keep a cancelled handoff in the originating chat',async()=>{
+  const p=await connection(),leadId=await selectedLead(),thread=randomUUID(),turnId=randomUUID();
+  const input={kind:'lead',id:leadId,recipientUserId:other.user.id,nextAction:'Do not copy',context:'Private notes',dueAt:'2031-12-01T12:00:00-05:00',requestId:randomUUID()};
+  await saveChatBudget(owner,25);
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json(call('use_business_tool',{name:'request_relationship_handoff',arguments:JSON.stringify(input)}))));
+  await runChatTurn(p,thread,turnId,'Keep my notes private. Ask Other to check pricing.');
+  const turn=(await chatState(owner,'chat-session',thread)).turns[0];
+  expect(turn.status).toBe('waiting');
+  const id=turn.waiting_action_id!,review=await inlineReview(owner,id);
+  expect(review.input).toMatchObject({context:'',nextAction:'Review the pricing and report what still needs confirmation.'});
+  expect((await reviewAction(owner,id,'approve',review.inputHash)).status).toBe('succeeded');
+  await connectNative(other,'other-session','read',false);
+  const recipient=await nativePrincipal(other,'other-session'),morning=randomUUID();
+  await beginChatTurn(recipient,randomUUID(),morning,'Morning. What actually needs me?');
+  const result=await invokeNativeTool(recipient,morning,'get_daily_priorities','{"scope":"mine"}') as {data:{tasks:unknown[];appointments:unknown[];handoffs:{id:string}[]}};
+  expect(result.data.tasks).toHaveLength(0);expect(result.data.appointments).toHaveLength(0);
+  expect(result.data.handoffs.find(h=>h.id===turnId)).toMatchObject({status:'pending',sender:'Owner',recipient:'Other'});
+  await transitionHandoff(owner,{handoffId:turnId,revision:1,operation:'cancel',note:'No longer needed.'});
+  expect((await chatState(owner,'chat-session',thread)).handoffs).toMatchObject([{status:'cancelled',outcome:'No longer needed.'}]);
+ });
+ it('C08 holds a direct-mode handoff for approval and strips private context',async()=>{
+  const p=await connection(),thread=randomUUID(),id=randomUUID(),lead=await selectedLead();
+  await beginChatTurn(p,thread,id,'Keep my notes private. Ask Other to check pricing.');
+  const input={kind:'lead',id:lead,recipientUserId:other.user.id,nextAction:'Private note with a margin',context:'Do not copy this aside',dueAt:'2031-12-01T12:00:00-05:00',requestId:randomUUID()};
+  const review=await invokeNativeTool(p,id,'request_relationship_handoff',JSON.stringify(input)) as {status:string;id:string};
+  expect(review.status).toBe('awaiting_approval');
+  const saved=(await pool.query('SELECT input FROM assistant_actions WHERE id=$1',[review.id])).rows[0].input;
+  expect(saved.context).toBe('');
+  expect(saved.nextAction).not.toContain('margin');
+  expect((await pool.query('SELECT 1 FROM crm_relationship_handoffs WHERE lead_id=$1',[lead])).rowCount).toBe(0);
+  await reviewAction(owner,review.id,'reject');
+  expect((await chatState(owner,'chat-session',thread)).handoffs).toMatchObject([{status:'declined'}]);
+ });
  it('C02–C06 replays the same dialogue suite on the existing Responses path with no business effects',async()=>{
   const p=await connection();await saveChatBudget(owner,25);
   const scores=[];

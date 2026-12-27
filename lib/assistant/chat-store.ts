@@ -17,6 +17,7 @@ import {validateRoutineWork} from './routine-policy';
 import {validateTurnKnowledgeAccess} from './knowledge-lifecycle';
 import {registerCheck,responsibilityState,type Wake} from './managed/responsibility';
 import {buildBrief,enqueueMeeting,pilotOption,runtimeName,showMeetingAnswer} from './managed/meeting';
+import {teamHistory,teamEnabled} from './team-handoffs';
 import {briefsEnabled,briefHistory} from './lead-brief';
 import {workCostSchema} from './assignment-contract';
 
@@ -100,7 +101,8 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  const pilot=!threadId||redirect||(last?.analysis&&(last.status==='completed'||responsibility&&!['queued','running'].includes(last.status)))?await pilotOption(connection):undefined;
  const analysisContext=pilot&&process.env.TA_AGENT_ANALYSIS_ENABLED==='true'?{redirect:redirect||undefined,reviewReplies:pilot.reviewReplies,prospects:pilot.prospects,style:pilot.style,followUp:pilot.followUp,privateWork:pilot.privateWork,meetingId:pilot.id,parent:last?.id??null}:undefined;
  const briefs=threadId&&connection?await briefHistory(connection,threadId):[];
- return {briefs,briefsEnabled:briefsEnabled(),analysisContext,responsibility,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
+ const handoffs=threadId&&connection?await teamHistory(connection,threadId):[];
+ return {handoffs,teamEnabled:teamEnabled(),briefs,briefsEnabled:briefsEnabled(),analysisContext,responsibility,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
   backgroundAvailable:process.env.ASSISTANT_BACKGROUND_ENABLED==='true',dictationAvailable:process.env.ASSISTANT_DICTATION_ENABLED!=='false',
   connection:connection?{background:connection.authority==='background',expiresAt:connection.expiresAt.toISOString(),mode:connection.directActions?'direct':connection.scopes.includes('operations:write')?'review':'read',paused:connection.writesPaused,conversations:connection.scopes.includes('conversations:read'),meetings:connection.scopes.includes('meetings:read'),research:connection.scopes.includes('research:use'),sms:connection.scopes.includes('conversations:send'),email:connection.scopes.includes('mail:send'),calls:connection.scopes.includes('voice:send'),routines:connection.scopes.includes('routines:write'),notificationNumberId}:null,
   configured:(!!analysisContext||!!last?.managed||!!process.env.OPENAI_API_KEY?.trim())&&process.env.ASSISTANT_CHAT_ENABLED!=='false'&&process.env.OPERATIONS_ASSISTANT_ENABLED!=='false',

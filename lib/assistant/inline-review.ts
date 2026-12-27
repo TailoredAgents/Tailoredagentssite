@@ -7,6 +7,7 @@ import {principal,hash} from './oauth';
 import {asAssistant,requireScopes} from './access';
 import {AssistantError} from './config';
 import {canonical} from './actions';
+import {teamKey,verifyTeamReview} from './team-handoffs';
 import {reviewContext} from './review-context';
 import {managedKey,requireReplyOrigin} from './managed/reviewed-reply';
 import {emailSchema} from './email-contract';
@@ -20,7 +21,7 @@ async function owned(c:DashboardContext,id:string){
 }
 export async function inlineReview(c:DashboardContext,id:string){
  const {row,p}=await owned(c,id);let stale=false;
- if(row.status==='awaiting_approval')try{await requireReplyOrigin(p,id,row.idempotency_key);stale=await asAssistant(p,findChange(row.tool)!.scopes,false,async fresh=>canonical(await reviewContext(fresh,row.tool,row.input))!==canonical(row.review_context));}catch{stale=true;}
+ if(row.status==='awaiting_approval')try{if(teamKey(row.idempotency_key)){const db=await getDatabasePool().connect();try{await verifyTeamReview(db,p,id,row.input);}finally{db.release();}}await requireReplyOrigin(p,id,row.idempotency_key);stale=await asAssistant(p,findChange(row.tool)!.scopes,false,async fresh=>canonical(await reviewContext(fresh,row.tool,row.input,teamKey(row.idempotency_key)))!==canonical(row.review_context));}catch{stale=true;}
  return {managedReply:managedKey(row.idempotency_key),id:row.id,tool:row.tool,status:row.status,inputHash:row.input_hash,input:row.input,review:row.review_context,result:row.result,stale,canApprove:!stale&&!p.writesPaused&&c.role!=='viewer'&&new Date(row.expires_at)>new Date(),expiresAt:row.expires_at};
 }
 /** Replace a pending email with a distinct proposal. The old review can never approve the edited content. */

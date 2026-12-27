@@ -1,4 +1,5 @@
 import 'server-only';
+import {prepareFromTurn} from './team-proposals';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -45,7 +46,8 @@ export async function invokeNativeTool(p:Principal,turnId:string,name:string,arg
   }
   // Same parsed change in one turn always returns the same receipt, even if the model repeats it.
   const key=`chat_${turnId}_${hash(canonical({name,input})).slice(0,40)}`;
-  const receipt=await (fresh.directActions&&!tool.reviewRequired?executeAction:prepareAction)(fresh,name,input,key);
+  const receipt=name==='request_relationship_handoff'?await prepareFromTurn(fresh,turnId,input):
+   await (fresh.directActions&&!tool.reviewRequired&&name!=='update_relationship_handoff'?executeAction:prepareAction)(fresh,name,input,key);
   await recordChatActivity(turnId,{label:'title' in tool?tool.title:name,status:receipt.status,reviewUrl:receipt.reviewUrl});
   if(['failed','running','outcome_unknown','cancelled'].includes(receipt.status))throw new AssistantError('action_stopped','This action did not confirm completion. Check its receipt before repeating work.',409);
   return receipt;

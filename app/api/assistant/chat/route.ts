@@ -8,6 +8,8 @@ import {body,checkOrigin,endpoint} from '@/lib/assistant/http';
 import {reauthorizeResponsibility,stopResponsibility} from '@/lib/assistant/managed/responsibility';
 import {chatRequestSchema} from '@/lib/assistant/chat-contract';
 import {chatState,connectNative,nativePrincipal,saveChatBudget,stopChatTurn,beginChatTurn} from '@/lib/assistant/chat-store';
+import {teammates} from '@/lib/assistant/team-handoffs';
+import {prepareFromBrief} from '@/lib/assistant/team-proposals';
 import {briefProgress,runBrief,submitBrief,stopBrief} from '@/lib/assistant/lead-brief';
 import {chooseLead,findBriefLeads} from '@/lib/assistant/brief-evidence';
 import {runAssistantWorker} from '@/lib/assistant/chat-worker';
@@ -27,6 +29,7 @@ async function identity(){
 export async function GET(request:Request){return endpoint(async()=>{
  const {context,sessionId}=await identity();
  const params=new URL(request.url).searchParams;
+ if(params.has('teammates'))return json(await teammates(await nativePrincipal(context,sessionId)));
  if(params.has('lead')||params.has('leads')){
   const p=await nativePrincipal(context,sessionId);
   return json(params.has('lead')?await chooseLead(p,z.uuid().parse(params.get('lead'))):await findBriefLeads(p,z.string().max(100).parse(params.get('leads'))));
@@ -48,6 +51,11 @@ export async function POST(request:Request){return endpoint(async()=>{
  if(v.operation==='assignment'){await controlAssignment(context,v);if(v.action==='resume')after(()=>runAssistantWorker(v.id,30).then(()=>undefined));}
  if(v.operation==='forget')await forgetMemory(await nativePrincipal(context,sessionId),v.id,v.revision);
  if(v.operation==='routine')await setRoutineEnabled(await nativePrincipal(context,sessionId),v.id,v.revision,v.enabled);
+ if(v.operation==='teamHandoff'){
+  await cardRateLimit('assistant:handoffs',context.user.id,10,60);
+  const {threadId,briefId,requestId,recipientUserId,nextAction,context:summary,dueAt}=v;
+  await prepareFromBrief(await nativePrincipal(context,sessionId),threadId,briefId,{requestId,recipientUserId,nextAction,context:summary,dueAt});
+ }
  if(v.operation==='stopBrief')await stopBrief(context,v.threadId,v.requestId);
  if(v.operation==='brief'){
   await cardRateLimit('assistant:chat',context.user.id,6,60);
