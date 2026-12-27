@@ -1,8 +1,8 @@
 # Employee assistant implementation plan
 
-**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 2 · reviewed team handoffs in employee chat.**
+**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 3 · saved work, private questions and one independent check.**
 
-**Resume at 3A on fictional records.** Start with a brief and an unsent draft. [Phase 2 operation and limits](OPENCLAW_PHASE_TWO.md) cover reviewed CRM handoffs, returning results, and a synthetic personal client. Keep real Gateway intake closed until hosted isolation and live conversation acceptance pass.
+**Resume at 4A on fictional records.** Start with personal preferences and correction across sessions. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
 
 This is the execution order for the [product plan](OPENCLAW_TEAM_PLAN.md) and [architecture](OPENCLAW_ARCHITECTURE.md). The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) defines how it should feel. [A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) test outcomes. Use the same phase numbers throughout. A checked box records a demonstrated result at the stated level, never a prediction.
 
@@ -72,9 +72,9 @@ The checked items below describe the employee Responses path and the separate sc
 
 **Goal** — Open an actual corrected deliverable or restricted exchange and see exactly who can use it. A5–A7, A9, A13, A15, A18. Repeat C03–C06 and C08 against saved work. Add C15.
 
-- [ ] **3A · Brief and unsent draft.** Save and reopen the actual [document](../lib/assistant/documents.ts) and [Inbox draft](../lib/assistant/tools/draft-changes.ts). Correct both with one instruction. Preserve human edits and prior versions. Independently verify references, recipients and content. Interrupt between the two saves. Report a partial result honestly and recover only the missing output.
-- [ ] **3B · Private collaboration.** Add participant-only questions, replies and selected file versions outside team-visible CRM fields. Check membership on list, detail, search, preview, download, notification, assistant retrieval and return. Revoke access during publication and after backup restore. Reject accidental widening of a private exchange into a team record.
-- [ ] **3C · Independent review.** Start with a single optional reviewer on supplied evidence. Compare against the lead alone on conflicting sources, wrong arithmetic and a changed file digest. Keep helpers read-only, track their costs and stop them on correction. Reject a stale sign-off. Add limited research or drafting help only after a measured improvement.
+- [x] **3A · Brief and unsent draft.** Save and reopen the actual [document](../lib/assistant/documents.ts) and [Inbox draft](../lib/assistant/tools/draft-changes.ts). Correct both with one instruction. Preserve human edits and prior versions. Independently verify references, recipients and content. Interrupt between the two saves. Report a partial result honestly and recover only the missing output.
+- [x] **3B · Private collaboration.** Add participant-only questions, replies and selected file versions outside team-visible CRM fields. Check membership on list, detail, search, preview, download, notification, assistant retrieval and return. Revoke access during publication and after backup restore. Reject accidental widening of a private exchange into a team record.
+- [x] **3C · Independent review.** Start with a single optional reviewer on supplied evidence. Compare against the lead alone on conflicting sources, wrong arithmetic and a changed file digest. Keep helpers read-only, track their costs and stop them on correction. Reject a stale sign-off. Add limited research or drafting help only after a measured improvement.
 
 **Verification** — Human reviewers can open the right outputs in another session. A third peer cannot recover restricted content. Switch off helpers or sharing independently without losing saved work.
 
@@ -96,7 +96,7 @@ The checked items below describe the employee Responses path and the separate sc
 - [ ] **5A · Hosted rehearsal.** After 1B, capacity planning can begin with fictional data. Before employee use, demonstrate isolated storage, encrypted transport, key rotation, cost reservation, recovery after server replacement, deletion, independent restore, offboarding and rollback on the release build. Measure idle costs, latency and parallel load. Rehearse a full stop without replaying any action.
 - [ ] **5B · Work app.** Prototype after 1B using the [iPhone companion](../apps/ios/README.md) as a starting point. Open to chat, with My work, exact reviews, source records and files one tap away. Keep one TA identity and conversation history. Verify dictation, signed build, locked-phone privacy, closed-app push, deep link, expired session, reconnect, accessibility and desktop continuity on physical hardware.
 - [ ] **5C · Live voice and pairing.** Start with synthetic audio, then approved direct voice and the separate personal app connection. Verify turn-taking, background speech, interruptions, correction, duplicate audio, changing output route, disconnect and private return. Test a specific paired wearable with its actual supported controls. Record unsupported modes and retain phone/text fallback. A microphone demonstration cannot establish glasses support.
-- [ ] **5D · Computers and connected tools.** Verify disposable cloud work on fictional files, isolated code tests and reviewed outputs. Lose the guest and recover inputs by revision. Add a paired computer only with explicit opt-in, visible control, pause on human input and fresh observation after lost feedback. Verify no repeated submission, cross-owner state or deployment. Test communication providers individually only with separate approval.
+- [ ] **5D · Computers and connected tools.** Verify disposable cloud work on fictional files, isolated code tests and reviewed outputs. Lose the guest and recover inputs by revision. Use TA services first. Keep employee devices and personal browser profiles outside the runtime. Any required computer runs in its own isolated cloud environment. Verify no repeated submission, cross-owner state or deployment. Test communication providers individually only with separate approval.
 - [ ] **5E · Employee use and cutover.** Start with one consenting read-only user, then two collaborators, then a working week across roles. Add capabilities separately after their trials. Record quality, adoption, saved time, corrections, ignored alerts and cost. Keep a tested fallback for new conversations. Inventory every retained legacy feature and link. Drain or reconcile jobs, test restore and keep older threads, files, reviews, receipts and external clients usable through any retirement.
 
 **Verification** — Run the [full acceptance day](#full-acceptance-day). Record employee acceptance and exclusions by capability. An unavailable device, unsupported integration or unapproved live effect stays explicitly open. A core workplace release can proceed independently of optional endpoints.
@@ -109,7 +109,7 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 
 ## Delivery log
 
-**Current position · 3A on fictional records.** [Phase 2](OPENCLAW_PHASE_TWO.md) uses TA dashboard review and the existing CRM. [Phase 1](OPENCLAW_PHASE_ONE.md) covers read-only briefs. [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded live-model comparison and production personal pairing remain open.
+**Current position · 4A on fictional records.** [Phase 3](OPENCLAW_PHASE_THREE.md) extends [team handoffs](OPENCLAW_PHASE_TWO.md) and [lead briefs](OPENCLAW_PHASE_ONE.md). [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded model comparisons, additional helpers and production personal pairing remain open.
 
 | Date | Item | Code | Demonstration |
 | --- | --- | --- | --- |
@@ -120,6 +120,7 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 | Dec 27, 2026 | 1C–1D | `bffc365`, `9bb257b` | [Scripted evidence and limits](OPENCLAW_PHASE_ONE.md#verification-and-limits). Windows Gateways, ordinary Responses and synthetic delegation. 245 assistant tests passed and 10 skipped. Live-model review, hosted isolation and real pairing remain open. |
 | Dec 27, 2026 | 1C–1D | `bffc365`, `60f789b` | [Scripted comparison and synthetic delegation](OPENCLAW_PHASE_ONE.md#verification-and-limits). Phase 1 deployed on Render at `60f789b`. Live-model scoring remains open. |
 | Dec 27, 2026 | 2A–2C | `609c5aa`, `336df2f`, `304c279`, `a54ad96` | [Team results](OPENCLAW_PHASE_TWO.md#verification) on local PostgreSQL. 252 assistant tests passed, 10 unrelated skips. 12 browser tests passed on desktop and phone emulation. Synthetic client only. Next 3A. |
+| Dec 27, 2026 | 3A–3C | `9468d8b`, `4975411`, `91c6ca9` | [Saved work and exchange checks](OPENCLAW_PHASE_THREE.md#verification) on disposable PostgreSQL. 258 assistant tests passed, 10 managed computer skips. 42 Inbox tests and 12 desktop and phone browser tests passed. Scripted providers and simulated restore. Live model quality remains open. Next 4A. |
 
 For every completed increment update the current position and append a dated line with the item ID, code revision, evidence link, tested environment, counts including skips, remaining limits and next task. Use [release criteria](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard) and the [run record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run). Keep secrets and private transcripts out of Git.
 

@@ -120,6 +120,12 @@ Provide a small, opt-in MCP service for [delegating a work request](OPENCLAW_TEA
 4. Consume the durable handoff events even when initiated outside chat. Recheck each destination's current membership, access and audience. Project the event into My work and the correct private chat once. A missed notification triggers redelivery of the same event only. No model is needed to announce a status change.
 5. Later add restricted questions and version-specific grants outside team-visible CRM context. Enforce participants for search, snippets, download, alerts, history, knowledge retrieval, event delivery and future recall. Revocation removes future access. Already downloaded copies cannot be withdrawn.
 
+### Saved outputs and restricted questions
+
+[Phase 3](OPENCLAW_PHASE_THREE.md) runs in TA using the existing Mail and document services. The signed-in employee chooses a linked source and confirms a version before either write. A single read-only review can flag issues on the saved pair. Participant-only questions are separate from the agent conversation and CRM. Assistant retrieval exposes a count and a link.
+
+Vision requires no local desktop, browser profile, filesystem mount or remote-control agent on an employee device. Use TA APIs first. Any future computer-based work belongs in isolated, disposable cloud environments with limited inputs and reviewed outputs.
+
 ### How specialists work
 
 A [native OpenClaw sub-agent](https://docs.openclaw.ai/tools/subagents) can be the background lead. For the first delegation trial the lead can request one independent reviewer on supplied evidence. Permit at most two helpers concurrently after measuring value. Helpers cannot spawn further agents, inherit credentials, accept work, publish, send or approve. Record trusted parentage, input versions, a time limit and a reservation from the parent's remaining budget before launch. Disable unrestricted spawning if the runtime cannot enforce these constraints.

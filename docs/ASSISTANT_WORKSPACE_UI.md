@@ -12,6 +12,20 @@ Updated December 27, 2026.
 - Open **My work** for **Incoming** and **Outgoing**. On **Home**, accept a handoff assigned to you, then complete it with a short outcome. The CRM team can read that note. The sender can reopen the original conversation to see the result. A teammate can finish without enabling Vision.
 - See [brief operation and limits](OPENCLAW_PHASE_ONE.md) and [team handoffs](OPENCLAW_PHASE_TWO.md).
 
+## Brief & reply
+
+1. Open a completed lead brief with conversation access. Choose **Brief & reply** and a linked incoming email. You need permission to make reviewed changes. If several threads are available, check the mailbox, date and thread suffix.
+2. Use **Prepare preview**. Read the sources, one-page brief, email address and reply. **Save PDF and unsent draft** writes the file to your private documents and saves the draft to the selected Inbox thread. Sending is a separate decision.
+3. For a correction, type “Actually, Dayton only. Update both.” in **What should change in both?** Choose **Revise both** and check the new version before saving. The old version remains identifiable under **Earlier versions**. A changed Inbox draft takes priority.
+4. **Run independent check** asks one read-only reviewer to look for problems. It uses the shared AI allowance. Ask Vision “What’s holding this up?” in the same chat or open the card for details. A check cannot authorize a send.
+5. If only the PDF was saved, reopen the same card and choose **Finish missing draft**. If the source or recipient has changed, verify the latest email first.
+
+## Private questions
+
+In **My work**, choose **Ask privately**. Select one teammate, enter the question and optionally choose a version of a private standalone file. Check the name, version and short file hash before sharing. The recipient can reply and download that version. Source-linked files such as Inbox-based PDFs stay under their original permissions. No CRM handoff is created.
+
+Look for **Your turn** in My work. Search is limited to your accessible exchanges. The sender can choose **Withdraw access** to close the exchange for both people. It cannot recall copies already downloaded. Access lasts up to 90 days. See [Phase 3 operating limits](OPENCLAW_PHASE_THREE.md).
+
 ## Layout and behavior
 
 - **Chat** opens to a centered conversation. The optional meeting prompt fills an editable draft. Type any assignment in the composer. Use the paperclip for files and the microphone for a voice note.
