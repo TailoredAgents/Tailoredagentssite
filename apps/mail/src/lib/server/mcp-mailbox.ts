@@ -167,11 +167,13 @@ export function registerMailboxTools(server:McpServer,ctx:McpContext) {
   }catch(e){return fail(e);}});
   server.registerTool('send_draft',{
    description:'Send the current contents of an owned draft after the user reviews it. Requires read and send grants. Supply the exact content_key revision from draft_revision. With a management grant, the draft moves to Trash after sending; otherwise it is retained.',annotations:send,
-   inputSchema:{id,revision:z.string().max(500),idempotency_key:key,expected_recipients:z.array(z.string()).optional()}
-  },async({id,revision,idempotency_key,expected_recipients})=>{try{
+   inputSchema:{id,revision:z.string().max(500),idempotency_key:key,expected_recipients:z.array(z.string()).optional(),
+    expected_subject:z.string().optional().describe('Exact subject from the reviewed draft. Reject a mismatch without sending.')}
+  },async({id,revision,idempotency_key,expected_recipients,expected_subject})=>{try{
    if(!ctx.bucket) throw new Error('Storage unavailable');
    const draft=await getDraft(ctx.db,ctx.user.id,id);
-   if(!draft || (draft.content_key??'')!==revision) throw new Error('Draft changed or unavailable. Read and review it again.');
+   if(!draft || (draft.content_key??'')!==revision || (expected_subject!==undefined && draft.subject!==expected_subject))
+    throw new Error('Draft changed or unavailable. Read and review it again.');
    const full=draft.content_key?await readDraftContent(ctx.bucket,draft.content_key):null;
    let input={to:draft.to_addr,cc:draft.cc_addr,bcc:draft.bcc_addr,subject:draft.subject,text:full?.text??draft.body_text,html:full?.html??draft.body_html,attachments:full?.attachments??[],fromAddressId:draft.address_id,idempotencyKey:idempotency_key,...sendOptions} as Parameters<typeof sendAndStore>[3];
    if(full?.context) {
@@ -182,13 +184,17 @@ export function registerMailboxTools(server:McpServer,ctx:McpContext) {
      input={...input,to:replyTarget(original).join(', '),cc:null,bcc:null,inReplyTo:original.message_id,references:buildReferences(original.references_header,original.message_id),replyToEmailId:original.id};
     } else {
      if(full.context.mode!=='forward') throw new Error('Open forward-all drafts in Mail to send');
-     input={...input,...buildForwardedMessage(original,{note:{text:input.text,html:input.html}})};
+     // The saved revision owns the outgoing subject. Keep the original
+     // subject only in the quoted headers produced by the forward builder.
+     const {text,html}=buildForwardedMessage(original,{note:{text:input.text,html:input.html}});
+     input={...input,text,html};
      if(full.context.includeAttachments) input.attachments=[...input.attachments??[],...await readOutboundAttachments(ctx.db,ctx.bucket,ctx.user.id,original.id)];
     }
    }
    input.beforeDelivery=async()=>{
     await ctx.beforeDelivery?.();
-    if((await getDraft(ctx.db,ctx.user.id,id))?.content_key!==draft.content_key) throw new Error('Draft changed; read it again');
+    const current=await getDraft(ctx.db,ctx.user.id,id);
+    if(!current || current.content_key!==draft.content_key || current.subject!==draft.subject) throw new Error('Draft changed; read it again');
    };
    const result=await sendAndStore({DB:ctx.db,ATTACHMENTS:ctx.bucket},ctx.provider(),ctx.user,input);
    if(canManage) await setEmailFlags(ctx.db,ctx.user.id,[id],{trashed:true});

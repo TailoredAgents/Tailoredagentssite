@@ -23,7 +23,7 @@ const user: User = {
 	created_at: '2026-01-01T00:00:00.000Z'
 };
 
-async function connect(options: { sendEnabled?: boolean; scopes?: string[]; sendFailure?: boolean } = {}) {
+async function connect(options: { sendEnabled?: boolean; scopes?: string[]; sendFailure?: boolean; beforeDelivery?: () => Promise<void> } = {}) {
 	const { db, sqlite } = createTestDb();
 	insertTestUser(sqlite, user.id);
 	sqlite.query(`INSERT INTO domains (id, name) VALUES ('dom-1', 'example.com')`).run();
@@ -62,6 +62,7 @@ async function connect(options: { sendEnabled?: boolean; scopes?: string[]; send
 		bucket,
 		authorization:{familyId:auth!.familyId,resource:'https://mail.example.com/mcp'},
 		provider: () => provider,
+		beforeDelivery: options.beforeDelivery,
 		user,
 		scopes: options.scopes ?? ['mail:read', 'mail:send','mail:manage'],
 		origin: 'https://mail.example.com',
@@ -311,6 +312,52 @@ test('draft lifecycle preserves omitted content; sending a reviewed revision is 
  const first=await call('send_draft',args);assert.equal(first.isError,false,first.text);assert.equal((await call('send_draft',args)).isError,false);assert.equal(sent.length,1);
  assert.equal((await call('restore_message',{id:'draft1'})).isError,false);
  assert.equal((await call('delete_draft',{id:'draft1'})).isError,false);
+});
+
+test('send_draft keeps the reviewed forward subject while direct forwarding derives one',async()=>{
+ const {call,sqlite,sent}=await connect();
+ assert.equal((await call('whoami',{})).json().sending.preserves_forward_draft_subject,true);
+ sqlite.query("UPDATE emails SET body_text='Original body' WHERE id='m1'").run();
+ const context={mode:'forward',targetId:'m1',includeAttachments:true};
+ const saved=await call('save_draft',{id:'agenda',to:'jo@other.test',subject:'Fwd: Plans',text:'My note',context});
+ assert.equal(saved.isError,false,saved.text);
+ const initial=(await call('get_draft',{id:'agenda'})).json();
+ const subject='Revised agenda for client';
+ assert.equal((await call('save_draft',{id:'agenda',subject})).isError,false);
+ const current=(await call('get_draft',{id:'agenda'})).json();
+ assert.equal(current.subject,subject);
+ const stale=await call('send_draft',{id:'agenda',revision:initial.draft_revision,idempotency_key:'stale-forward-key'});
+ assert.equal(stale.isError,true);
+ assert.equal(sent.length,0);
+ const mismatch=await call('send_draft',{id:'agenda',revision:current.draft_revision,expected_subject:'Fwd: Plans',idempotency_key:'mismatch-forward-key'});
+ assert.equal(mismatch.isError,true);
+ assert.equal(sent.length,0);
+ const send=await call('send_draft',{id:'agenda',revision:current.draft_revision,expected_subject:subject,idempotency_key:'reviewed-forward-key'});
+ assert.equal(send.isError,false,send.text);
+ assert.equal(sent[0].subject,subject);
+ assert.match(sent[0].text,/My note/);
+ assert.match(sent[0].text,/Subject: Plans/);
+ assert.match(sent[0].text,/Original body/);
+ assert.equal((await call('save_draft',{id:'automatic',to:'jo@other.test',subject:'Fwd: Plans',context})).isError,false);
+ const original=(await call('get_draft',{id:'automatic'})).json();
+ assert.equal((await call('send_draft',{id:'automatic',revision:original.draft_revision,idempotency_key:'automatic-forward-key'})).isError,false);
+ assert.equal((await call('forward',{id:'m1',to:'jo@other.test',idempotency_key:'direct-forward-key'})).isError,false);
+ assert.deepEqual(sent.map(m=>m.subject),[subject,'Fwd: Plans','Fwd: Plans']);
+});
+
+test('send_draft stops a forward if its subject changes during final delivery checks',async()=>{
+ let edit = () => {};
+ const {call,sqlite,sent}=await connect({beforeDelivery:async()=>edit()});
+ const context={mode:'forward',targetId:'m1'};
+ const saved=await call('save_draft',{id:'agenda',to:'jo@other.test',subject:'Reviewed',text:'My note',context});
+ assert.equal(saved.isError,false,saved.text);
+ const draft=(await call('get_draft',{id:'agenda'})).json();
+ // Model a save that has updated the row but has not replaced its content key yet.
+ edit=()=>{ sqlite.query("UPDATE emails SET subject='Edited' WHERE id='agenda' AND status='draft'").run(); };
+ const result=await call('send_draft',{id:'agenda',revision:draft.draft_revision,idempotency_key:'edited-forward-key'});
+ assert.equal(result.isError,true,result.text);
+ assert.equal(sent.length,0);
+ assert.equal((await call('get_draft',{id:'agenda'})).json().subject,'Edited');
 });
 
 test('reply honors Reply-To and preserves threading headers; forwards start a new conversation',async()=>{

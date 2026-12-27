@@ -206,7 +206,8 @@ export function createMcpServer(ctx: McpContext): McpServer {
 						is_default: address.is_default
 					})),
 					time_zone: BUSINESS_TIME_ZONE,
-					sending: { enabled: canSendMail, daily_limit: ctx.sendPolicy.dailyLimit, reset_time_zone: BUSINESS_TIME_ZONE, next_reset_at: nextBusinessMidnight() }
+					sending: { enabled: canSendMail, daily_limit: ctx.sendPolicy.dailyLimit, reset_time_zone: BUSINESS_TIME_ZONE, next_reset_at: nextBusinessMidnight(),
+						preserves_forward_draft_subject: true }
 				});
 			} catch (error) {
 				return fail(error);

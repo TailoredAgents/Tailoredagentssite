@@ -184,6 +184,15 @@ undone. `send_draft` requires its reviewed `draft_revision`; changes invalidate 
 revision. With a management grant, sending moves the draft to Trash; otherwise it
 retains the draft. Use the same idempotency key when retrying a send.
 
+For a saved forward, review the subject returned by `get_draft` separately from
+the original subject inside the quoted message. When
+`whoami.sending.preserves_forward_draft_subject` is true, `send_draft` keeps
+the saved subject. Pass it as `expected_subject` alongside the revision to
+reject a changed subject before dispatch. Direct `forward` and `forward_thread`
+still derive the outgoing subject from the original. Older Workers omit the
+flag and can replace an edited subject. Leave those customized forwards in
+Drafts until the Worker is updated.
+
 All sends use `sendAndStore`: owned sending identity, recipient validation, signature,
 stored sent copy, reply headers, durable provider payload and duplicate-send guard.
 Reply-To is respected, and replies reject changed recipients or newer conversation
