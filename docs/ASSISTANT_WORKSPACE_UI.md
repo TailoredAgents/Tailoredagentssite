@@ -28,6 +28,10 @@ Say “From now on, shorter” and review the choices, or open Settings → Repl
 
 Choose **Check for a booking** on a completed brief. Set a local time before access expires. With recurring work enabled, Vision checks the TA calendar and posts one private reminder in **My work** if a date is still missing. Check the result or pause, resume or cancel there. See [watch limits](OPENCLAW_PHASE_FOUR.md#appointment-watches).
 
+## Project spaces
+
+In **My work**, choose **New project space**. Confirm the project, named participants and expiry before creation. Share only the decision and file version intended for everyone listed. Use a separate space for a different audience. The sponsor can remove a member or close the space. See [roles and limits](OPENCLAW_PHASE_FOUR.md#project-spaces-and-work-checks).
+
 ## Private questions
 
 In **My work**, choose **Ask privately**. Select one teammate, enter the question and optionally choose a version of a private standalone file. Check the name, version and short file hash before sharing. The recipient can reply and download that version. Source-linked files such as Inbox-based PDFs stay under their original permissions. No CRM handoff is created.

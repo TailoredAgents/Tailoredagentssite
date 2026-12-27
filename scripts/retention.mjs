@@ -13,6 +13,7 @@ try {
   await pool.query("DELETE FROM assistant_questions WHERE expires_at < now()");
   await pool.query("DELETE FROM assistant_work_versions WHERE created_at < now() - interval '90 days'");
   await pool.query("DELETE FROM assistant_booking_watches WHERE state IN ('booked','cancelled','done') AND due_at < now() - interval '90 days'");
+  await pool.query("DELETE FROM assistant_project_spaces WHERE expires_at < now() OR closed_at IS NOT NULL");
   console.log("Retention maintenance completed.");
 } finally {
   await pool.end();

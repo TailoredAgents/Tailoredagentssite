@@ -47,7 +47,7 @@ const audience = `FROM assistant_questions q JOIN assistant_question_access a ON
  AND cardinality(d.source_ids)=0 AND cardinality(d.knowledge_ids)=0 AND d.routine_sources='[]'::jsonb
  AND d.deleted_at IS NULL AND d.expires_at>clock_timestamp()))`;
 const select = `SELECT q.*,sender.name sender,peer.name recipient,d.name,d.extension ${audience}`;
-async function member(db: DB, c: DashboardContext, user: string, lock = false) {
+export async function member(db: DB, c: DashboardContext, user: string, lock = false) {
   const row = (
     await db.query(
       `SELECT m.role,u.id,u.name,u.email FROM workspace_memberships m JOIN "user" u ON u.id=m.user_id
@@ -129,6 +129,9 @@ export async function questionNotice(c: DashboardContext) {
 }
 export async function questionOptions(c: DashboardContext) {
   allowed(questionsEnabled());
+  return standaloneOptions(c);
+}
+export async function standaloneOptions(c: DashboardContext) {
   await member(getDatabasePool(), c, c.user.id);
   const [members, files] = await Promise.all([getWorkspaceMembers(c), listDocuments(c)]);
   // An explicitly shared original file grants no access to Mail, private
@@ -177,6 +180,7 @@ export async function questionAction(c: DashboardContext, raw: unknown) {
           )
         ).rows[0];
         allowed(f && !f.knowledge_ids.length && !f.source_ids.length && !f.routine_sources.length);
+        allowed(!(await db.query('SELECT 1 FROM assistant_space_entries e JOIN assistant_project_spaces s ON e.space_id=s.id WHERE e.document_id=$1 AND s.closed_at IS NULL AND s.expires_at>now()',[v.file.id])).rowCount);
         await documentRecord(c, v.file.id, db);
       }
       const added = await db.query(

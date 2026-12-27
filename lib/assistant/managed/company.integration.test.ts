@@ -1,3 +1,4 @@
+import {checkRecord} from '../record-check';
 import {it,vi,expect} from 'vitest';
 import {randomUUID as req,createHash} from 'node:crypto';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -128,7 +129,22 @@ it.skipIf(process.env.TA_TEAM_TEST!==base+'test')('checks pins, stale reviews, p
   expect(service[0].lines.join(' ')).toContain('quarantined');
   const statement=await sources(3);
   expect((await companyRecords(await actor(3),statement))[0].lines.join(' ')).toContain('37.50');
+  // Phase 4C. Score five scripted claims against the same current records used by the four grants.
+  const callback=await checkRecord(await actor(0),'callback',id(70));
+  const allowed=await checkRecord(await actor(0),'callback',id(71));
+  const opportunity=await checkRecord(await actor(1),'opportunity',id(72));
+  const incident=await checkRecord(await actor(2),'incident',(await sources(2))[0].id);
+  const finance=await checkRecord(await actor(3),'statement',statement[0].id);
+  const solo=[false,false,'Archive intake pilot',0,4000];
+  const verified=[callback.blocked,allowed.blocked,opportunity.title,incident.visibleOpen,finance.sumCents];
+  const truth=[true,false,'Website discovery',1,3750];
+  expect(solo.filter((v,i)=>v===truth[i])).toHaveLength(1);
+  expect(verified).toEqual(truth);
+  expect(finance).toMatchObject({readOnly:true,differenceCents:0});
+  expect(JSON.stringify(verified)).not.toMatch(/marker|1202555/);
+  await expect(checkRecord(await actor(1),'callback',id(70))).rejects.toThrow();
   await changeFinanceAccess(owner,{requestId:req(),userId:staff[3].user.id,permission:'revoke'});
+  await expect(checkRecord(await actor(3),'statement',statement[0].id)).rejects.toThrow();
   await expect(companyRecords(await actor(3),statement)).rejects.toThrow();
   await expect(prepareAction(await actor(1),renameChange.name,{},req())).rejects.toThrow();
   async function propose(){

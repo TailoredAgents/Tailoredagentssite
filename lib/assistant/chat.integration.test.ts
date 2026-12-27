@@ -2,6 +2,8 @@ import {editStyle,replyStyle,styleMethod} from './reply-style';
 import {styleIntent,defaults} from './style-contract';
 import {controlKnowledge,readKnowledge} from './knowledge';
 import {changeWatch,watchList,checkBookingWatches,localDue} from './booking-watch';
+import {checkRecord} from './record-check';
+import {spaceAction,spaceDetail,spaceList,spaceFile,spaceOptions} from './project-spaces';
 import {briefEvidence} from './brief-evidence';
 import {workView,workAction} from './work-versions';
 import * as documentStore from './documents';
@@ -161,6 +163,40 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   await pool.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1',[g.p.grantId]);
   await checkBookingWatches(g.run(8));expect((await g.row()).state).toBe('access');
   await g.control('cancel');expect((await g.row()).state).toBe('cancelled');
+ });
+ it('Phase 4 exercises project delivery and removes a member during download without granting document or conversation access',async()=>{
+  const client=randomUUID(),project=randomUUID(),id=randomUUID(),entry=randomUUID();
+  await pool.query("INSERT INTO clients(id,workspace_id,name) VALUES($1,$2,'Studio')",[client,ws]);
+  await pool.query("INSERT INTO projects(id,workspace_id,client_id,name,owner_user_id) VALUES($1,$2,$3,'Test delivery',$4)",[project,ws,client,owner.user.id]);
+  const p=await connection('read');
+  const record=await nativeCatalog(p).find(t=>t.name==='get_project'&&t.kind==='read');
+  if(record?.kind!=='read')throw Error('Project read unavailable');
+  expect(JSON.stringify(await record.run(p,{id:project}))).toContain('Test delivery');
+  expect(await checkRecord(p,'project',project)).toMatchObject({status:'planned',completedAt:null});
+  expect((await spaceOptions(owner)).projects.some(x=>x.id===project)).toBe(true);
+  const file=await storeDocument(owner,{idempotency:randomUUID(),name:'Decision.txt',bytes:Buffer.from('Agreed scope'),generated:true,
+   extracted:{kind:'text',mime:'text/plain',chunks:[{key:'c1',location:'page one',text:'Agreed scope'}],warnings:[]}});
+  const pin={id:file.id,hash:file.hash,revision:file.revision};
+  await spaceAction(owner,{operation:'create',project,id,members:[other.user.id],days:7});
+  await spaceAction(owner,{operation:'decision',id,entry,revision:1,decision:'Deliver the first site',file:pin});
+  await expect(questionAction(owner,{operation:'ask',recipient:other.user.id,question:'Share again',file:pin,id:randomUUID()})).rejects.toThrow();
+  await expect(controlDocument(owner,file.id,{operation:'share',audience:'workspace',revision:file.revision})).rejects.toThrow();
+  expect((await spaceDetail(other,id)).entries[0].decision).toBe('Deliver the first site');
+  await expect(documentDownload(other,file.id)).rejects.toThrow();
+  expect((await spaceFile(other,id,entry)).bytes.toString()).toBe('Agreed scope');
+  const remove={operation:'remove',id,revision:2,user:other.user.id};
+  await expect(spaceAction(other,remove)).rejects.toThrow();
+  const original=documentStore.documentDownload;
+  const hook=vi.spyOn(documentStore,'documentDownload').mockImplementationOnce(async(c,key)=>{
+   const result=await original(c,key);await spaceAction(owner,remove);return result;
+  });
+  try{await expect(spaceFile(other,id,entry)).rejects.toThrow();}finally{hook.mockRestore();}
+  expect(await spaceList(other)).toEqual([]);
+  await expect(spaceDetail(other,id)).rejects.toThrow();
+  await expect(spaceAction(other,{operation:'decision',revision:2,id,entry:randomUUID(),decision:'late'})).rejects.toThrow();
+  await pool.query("UPDATE assistant_project_spaces SET expires_at=now()-interval '1 hour' WHERE id=$1",[id]);
+  await expect(spaceFile(owner,id,entry)).rejects.toThrow();
+  expect(await spaceList(owner)).toEqual([]);
  });
  async function selectedLead(description='Dayton first. Pricing open.'){
   const id=randomUUID();
