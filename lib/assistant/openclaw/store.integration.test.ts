@@ -1,3 +1,6 @@
+import { reviewAction } from '../actions';
+import { inlineReview } from '../inline-review';
+import { transitionHandoff } from '../../relationships/handoffs';
 import { delegationFixture, personalRequest } from '../../../tests/assistant/delegation-resource';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
@@ -103,6 +106,130 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
     expect(await read(status)).toEqual({ ...receipt, status: 'completed' });
     d.revoke(token);
     expect((await send(status)).status).toBe(403);
+  });
+  it('C14 fences a stale phone correction and stop against the desktop revision', async () => {
+    const d = delegationFixture(f),
+      { p } = f.one;
+    const token = d.pair(p, undefined, ['brief:prepare', 'brief:control', 'brief:status']);
+    const send = (params: unknown, key = token) => d.handle(personalRequest(key, params));
+    const read = async (params: unknown) => {
+      const r = await send(params);
+      expect(r.ok).toBe(true);
+      return JSON.parse((await r.json()).result.content[0].text);
+    };
+    const { receipt } = await read({
+      name: 'prepare_brief',
+      arguments: { scope: 'both_sites', requestId: randomUUID() },
+    });
+    const { thread_id, source } = (
+      await f.db.query(
+        "SELECT thread_id,content->'source' source FROM assistant_worker_messages WHERE job_id=$1",
+        [receipt],
+      )
+    ).rows[0];
+    const change = {
+      name: 'revise_brief',
+      arguments: { scope: 'first_site', receipt, expectedRevision: 1, requestId: randomUUID() },
+    };
+    expect((await send(change, d.pair(p))).status).toBe(403);
+    expect((await send(change, d.pair(p, undefined, ['brief:control']))).status).toBe(403);
+    const [phone, desktop] = await Promise.all([
+      send(change),
+      submit(p, {
+        threadId: thread_id,
+        requestId: randomUUID(),
+        source,
+        message: 'Only the second site.',
+        change: { jobId: receipt, expectedRevision: 1 },
+      }).then(
+        () => true,
+        () => false,
+      ),
+    ]);
+    expect(Number(phone.ok) + Number(desktop)).toBe(1);
+    expect((await send({ ...change, arguments: { ...change.arguments, requestId: randomUUID() } })).status).toBe(
+      403,
+    );
+    const revision = {
+      ...change,
+      arguments: { ...change.arguments, requestId: randomUUID(), expectedRevision: 2 },
+    };
+    const next = await read(revision);
+    expect(next).toEqual({ receipt, status: 'queued', revision: 3 });
+    expect(await read(revision)).toEqual(next);
+    const stop = { name: 'stop_brief', arguments: { receipt, expectedRevision: 2, requestId: randomUUID() } };
+    expect((await send(stop)).status).toBe(403);
+    const latest = { ...stop, arguments: { ...stop.arguments, expectedRevision: 3, requestId: randomUUID() } };
+    expect(await read(latest)).toEqual({ receipt, status: 'stopped', revision: 3 });
+    expect((await read(latest)).status).toBe('stopped');
+    expect((await f.db.query('SELECT * FROM assistant_worker_messages WHERE job_id=$1', [receipt])).rowCount).toBe(
+      3,
+    );
+  });
+  it('C13 routes one scoped colleague request to exact TA review and shares only status with its origin', async () => {
+    const d = delegationFixture(f),
+      { p, worker } = f.one,
+      recipient = f.peer.p.context;
+    const leadId = randomUUID(),
+      recipientUserId = recipient.user.id;
+    await f.db.query(
+      "INSERT INTO leads(id,workspace_id,name,organization,email,source,description) VALUES($1,$2,'Casey','Dayton','casey@example.test','manual','Private details')",
+      [leadId, workspace.id],
+    );
+    vi.stubEnv('OPERATIONS_ASSISTANT_WRITES_ENABLED', 'true');
+    await f.db.query("UPDATE assistant_grants SET scopes=array_append(scopes,'operations:write') WHERE id=$1", [
+      p.grantId,
+    ]);
+    try {
+      const key = d.pair(p, undefined, ['brief:prepare', 'brief:status', 'handoff:prepare'], {
+        leadId,
+        recipientUserId,
+        dueAt: '2031-12-01T17:00:00Z',
+      });
+      const send = (params: unknown) => d.handle(personalRequest(key, params));
+      const read = async (params: unknown) => {
+        const r = await send(params);
+        expect(r.ok).toBe(true);
+        return JSON.parse((await r.json()).result.content[0].text);
+      };
+      const { receipt } = await read({
+        name: 'prepare_brief',
+        arguments: { scope: 'first_site', requestId: randomUUID() },
+      });
+      const run = await bindRun(worker, (await claimWork(worker))!, randomUUID());
+      await complete(worker, run, 'The private result must stay in TA.');
+      const requestId = randomUUID(),
+        share = { name: 'propose_handoff', arguments: { requestId, receipt, expectedRevision: 1 } };
+      expect((await send({ ...share, arguments: { ...share.arguments, recipientUserId } })).status).toBe(403);
+      expect((await send({ ...share, arguments: { ...share.arguments, expectedRevision: 2 } })).status).toBe(403);
+      await send(share);
+      expect(await read(share)).toEqual({ receipt, status: 'handoff_review' });
+      expect(
+        (await f.db.query('SELECT id FROM crm_relationship_handoffs WHERE id=$1', [requestId])).rowCount,
+      ).toBe(0);
+      const id = (
+        await f.db.query('SELECT action_id FROM assistant_handoff_origins WHERE worker_job_id=$1', [receipt])
+      ).rows[0].action_id;
+      const review = await inlineReview(p.context, id);
+      expect(review).toMatchObject({ canApprove: true, input: { context: '', recipientUserId } });
+      expect((await reviewAction(p.context, id, 'approve', review.inputHash)).status).toBe('succeeded');
+      const status = { name: 'brief_status', arguments: { receipt } };
+      expect(await read(status)).toEqual({ receipt, status: 'handoff_pending' });
+      await transitionHandoff(recipient, { handoffId: requestId, revision: 1, operation: 'accept' });
+      await transitionHandoff(recipient, {
+        handoffId: requestId,
+        revision: 2,
+        operation: 'complete',
+        note: 'Internal outcome.',
+      });
+      expect(await read(status)).toEqual({ receipt, status: 'handoff_completed' });
+      d.revoke(key);
+      expect((await send(status)).status).toBe(403);
+    } finally {
+      await f.db.query("UPDATE assistant_grants SET scopes=array_remove(scopes,'operations:write') WHERE id=$1", [
+        p.grantId,
+      ]);
+    }
   });
   it('migrates populated history without guessing empty, mixed or unsupported routes', async () => {
     const rows = (await f.db.query("SELECT title,runtime_route FROM assistant_chat_threads WHERE user_id='old'"))
