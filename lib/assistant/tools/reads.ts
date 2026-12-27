@@ -1,3 +1,4 @@
+import {questionNotice} from '../private-questions';
 import {customerMappingPreviewSchema,previewStripeCustomerMapping} from '@/lib/billing/customer-mapping';
 import {recurringPreviewSchema} from '@/lib/billing/recurring-contract';
 import {previewStripeRecurring,getStripeRecurringSetup} from '@/lib/billing/recurring-setups';
@@ -88,6 +89,7 @@ read('get_referral_partner','Read allowed private agreements, earnings, source e
 read('get_referral_statement','Read a permitted statement, exact total, source-entry snapshots and review history. Draft is not approved, and approved is not paid.',{id},(p,v)=>getStatement(p.context,v.id),'Statement max 1,000 source entries. No money movement.');
 read('get_relationship_overview','Read connected customer records, discovery, introducers, ownership, projects and next steps. No message bodies or read-state changes. Meeting metadata requires meetings:read.',targetSchema.shape,(p,v)=>getRelationshipOverview(p.context,v,p.scopes.includes('meetings:read')),'Bounded records; returned limits describe each section. Recorded discovery is not an agreement.');
 read('list_relationship_handoffs','Read internal handoffs sent to/by you, or the team. Assignment is not acceptance.',{scope:z.enum(['mine','team']).default('mine')},(p,v)=>listHandoffs(p.context,v.scope),'First 100, open work first then due date.');
+read('private_question_status','Count private questions awaiting you in My work. Open them there. Never copy questions, replies or private files to the CRM.',{},p=>questionNotice(p.context),'Latest 50 active exchanges. Count only.');
 read('get_relationship_handoff','Read a handoff with current revision, responsible teammate and attributable history.',{id},(p,v)=>getHandoff(p.context,v.id));
 read('get_booking_notifications','Check your automatic booking texts. Use the notification id as requestId with get_sms_send_status to check delivery; accepted is not delivered.',{},listBookingNotifications,'Most recent 30 owned notifications.',['conversations:read']);
 read('search_memories','Search your saved private facts and preferences.',{q,page},(p,v)=>searchMemories(p,v.q??'',v.page),'20 per page. Historical facts can become outdated.',['memory:read']);

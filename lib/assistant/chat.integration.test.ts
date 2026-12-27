@@ -1,3 +1,9 @@
+import {briefEvidence} from './brief-evidence';
+import {workView,workAction} from './work-versions';
+import * as documentStore from './documents';
+import {questionList,questionAction,questionFile,questionNotice} from './private-questions';
+import {controlDocument,documentDownload,storeDocument} from './documents';
+import {privateDraft} from '../inbox/private-draft';
 import {inlineReview} from './inline-review';
 import {prepareFromBrief,prepareFromTurn} from './team-proposals';
 import {handoffWork} from './team-handoffs';
@@ -71,6 +77,209 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   await pool.query("INSERT INTO leads(id,workspace_id,name,organization,email,source,description) VALUES($1,$2,'Casey','Northline Freight','casey@example.test','manual',$3)",[id,ws,description]);
   return id;
  }
+ it('Phase 3 restricts questions and pinned file versions on every route, including after a restore',async()=>{
+  const peer={...owner,user:{id:randomUUID(),name:'Peer',email:'peer@example.test'}};
+  await pool.query('INSERT INTO "user"(id,name,email) VALUES($1,$2,$3)',[peer.user.id,peer.user.name,peer.user.email]);
+  await pool.query("INSERT INTO workspace_memberships(id,workspace_id,user_id,role,status) VALUES($1,$2,$3,'member','active')",[randomUUID(),ws,peer.user.id]);
+  const file=await storeDocument(owner,{idempotency:randomUUID(),name:'Private.txt',bytes:Buffer.from('Restricted source'),generated:true,
+   extracted:{kind:'text',mime:'text/plain',chunks:[{key:'c1',location:'page one',text:'Restricted source'}],warnings:[]}});
+  const id=randomUUID(),question={operation:'ask',id,recipient:other.user.id,question:'Private exercise',file:{id:file.id,revision:file.revision,hash:file.hash}};
+  await expect(questionAction(owner,{...question,audience:'crm_team'})).rejects.toThrow();
+  await expect(questionAction(owner,{...question,file:{...question.file,hash:'a'.repeat(64)}})).rejects.toThrow();
+  await questionAction(owner,question);await questionAction(owner,question);
+  const reply={operation:'reply',questionId:id,id:randomUUID(),answer:'Confidential outcome'};
+  await expect(questionAction(peer,reply)).rejects.toThrow();await expect(questionFile(peer,id)).rejects.toThrow();
+  await expect(documentDownload(other,file.id)).rejects.toThrow();
+  expect((await questionFile(other,id)).bytes.toString()).toBe('Restricted source');
+  await expect(controlDocument(owner,file.id,{operation:'share',revision:file.revision,audience:'workspace'})).rejects.toThrow('private question');
+  await questionAction(other,reply);await questionAction(other,reply);
+  expect((await questionList(owner,'outcome')).items).toMatchObject([{incoming:true,answers:[{text:reply.answer}]}]);
+  expect((await questionList(peer,'exercise',id)).items).toEqual([]);
+  expect((await questionNotice(peer)).awaitingYou).toBe(0);
+  expect(JSON.stringify(await questionNotice(owner))).not.toContain('outcome');
+  await pool.query("UPDATE workspace_memberships SET role='viewer' WHERE user_id=$1",[other.user.id]);
+  expect((await questionList(owner)).items).toHaveLength(0);await expect(questionFile(other,id)).rejects.toThrow();
+  await pool.query("UPDATE workspace_memberships SET role='owner' WHERE user_id=$1",[other.user.id]);
+  vi.stubEnv('ASSISTANT_PRIVATE_QUESTIONS_ENABLED','false');
+  try{expect((await questionList(owner)).enabled).toBe(false);await expect(questionFile(other,id)).rejects.toThrow();}
+  finally{vi.stubEnv('ASSISTANT_PRIVATE_QUESTIONS_ENABLED','true');}
+  const original=documentStore.documentDownload;
+  const download=vi.spyOn(documentStore,'documentDownload').mockImplementationOnce(async(c,fileId)=>{
+   const data=await original(c,fileId);
+   await questionAction(owner,{operation:'revoke',id});
+   return data;
+  });
+  try{await expect(questionFile(other,id)).rejects.toThrow();}finally{download.mockRestore();}
+  expect((await questionList(other,'exercise')).items).toHaveLength(0);
+  await expect(questionAction(other,{...reply,id:randomUUID()})).rejects.toThrow();
+  await expect(questionFile(other,id)).rejects.toThrow();
+  await expect(questionAction(owner,question)).rejects.toThrow();
+  // Restore older data without the non-durable live access table.
+  await pool.query('UPDATE assistant_questions SET revoked_at=NULL WHERE id=$1',[id]);
+  await expect(questionFile(other,id)).rejects.toThrow();
+  const epoch=process.env.ASSISTANT_PRIVATE_EPOCH;
+  vi.stubEnv('ASSISTANT_PRIVATE_EPOCH',randomUUID());
+  try{
+   await pool.query('INSERT INTO assistant_question_access VALUES ($1)',[id]);
+   expect((await questionList(other)).items).toEqual([]);await expect(questionFile(other,id)).rejects.toThrow();
+  }finally{vi.stubEnv('ASSISTANT_PRIVATE_EPOCH',epoch);await pool.query('DELETE FROM assistant_questions WHERE id=$1',[id]);}
+ });
+ async function workFixture(){
+  const {leadId,threadId}=await handoffBrief(),p=await nativePrincipal(owner,'chat-session');
+  const briefId=(await pool.query('SELECT id FROM assistant_lead_briefs WHERE thread_id=$1',[threadId])).rows[0].id;
+  const sourceId=randomUUID(),conversation=randomUUID(),mailThread=randomUUID();
+  await pool.query('INSERT INTO crm_conversations(id,workspace_id,lead_id) VALUES($1,$2,$3)',[conversation,ws,leadId]);
+  await pool.query("INSERT INTO crm_conversation_sources(id,workspace_id,conversation_id,channel,mailbox_id,thread_id) VALUES($1,$2,$3,'email','box',$4)",[sourceId,ws,conversation,mailThread]);
+  const message={id:'inbound',direction:'inbound',subject:'Dayton',text:'Dayton first. Price still unknown.',from:'casey@example.test',replyTargets:['casey@example.test']};
+  const mailbox={id:'box',name:'TA',email:'desk@example.test',canSend:false,addresses:[]};
+  const boxes=vi.spyOn(mail,'listMailboxes').mockResolvedValue([mailbox] as Awaited<ReturnType<typeof mail.listMailboxes>>);
+  const scopes=vi.spyOn(scopeAccess,'scopes').mockResolvedValue({mailboxes:[mailbox],lines:[]} as unknown as scopeAccess.Scopes);
+  const thread=vi.spyOn(mail,'getMailThread').mockImplementation(async()=>({threadId:mailThread,subject:'Dayton',messages:[message]} as Awaited<ReturnType<typeof mail.getMailThread>>));
+  const fake=vi.fn().mockRejectedValue(Error('Unexpected call'));
+  vi.stubGlobal('fetch',fake);
+  const respond=(raw:unknown)=>fake.mockResolvedValueOnce(Response.json(answer(JSON.stringify(raw))));
+  const model=(site='Dayton')=>({title:'Discovery',brief:site+' scope. Pricing is unknown.',reply:'Can we confirm '+site+'?',references:[{index:0,quote:'Dayton first.'}]});
+  const command=(previous:string|null=null)=>({operation:'prepare',briefId,sourceId,instruction:previous?'Actually, Dayton only. Update both.':'Brief and unsent reply',previous,id:randomUUID()});
+  const view=()=>workView(p,briefId),action=(input:unknown)=>workAction(p,input);
+  async function prepare(previous:string|null=null){
+   const v=command(previous);respond(model(previous?'Dayton only':'Dayton'));await (await action(v))!();
+   expect(await action(v)).toBeUndefined();
+   const version=(await view()).versions[0];
+   expect(version.state).toBe('prepared');
+   const save={operation:'save',briefId,id:v.id,hash:version.hash};
+   return {id:v.id,save,review:{operation:'review',id:v.id,briefId}};
+  }
+  return {p,leadId,briefId,threadId,mailThread,sourceId,message,view,action,prepare,command,respond,fake,model,cleanup(){boxes.mockRestore();scopes.mockRestore();thread.mockRestore();}};
+ }
+ it('Phase 3 saves a verified PDF, resumes only the missing Inbox draft and corrects both exactly once',async()=>{
+  const f=await workFixture();try{
+   const {save,id,review}=await f.prepare();
+   await expect(f.action({...save,hash:'x'.repeat(64)})).rejects.toThrow();
+   await pool.query("CREATE FUNCTION interrupt_draft() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'synthetic interruption'; END$$; CREATE TRIGGER interrupt_draft BEFORE INSERT ON inbox_drafts FOR EACH ROW EXECUTE FUNCTION interrupt_draft()");
+   try{await expect(f.action(save)).rejects.toThrow();}finally{await pool.query("DROP TRIGGER interrupt_draft ON inbox_drafts;DROP FUNCTION interrupt_draft()");}
+   const partial=(await f.view()).versions[0];
+   expect(partial).toMatchObject({state:'partial',fileOK:true});
+   expect(await privateDraft(owner,'box',f.mailThread)).toBeNull();
+   await Promise.all([f.action(save),f.action(save)]);
+   const first=(await f.view()).versions[0];expect(first).toMatchObject({fileId:partial.fileId,current:true,state:'saved'});
+   expect((await documentDownload(owner,first.fileId!)).bytes.slice(0,4).toString()).toBe('%PDF');
+   await expect(documentDownload(other,first.fileId!)).rejects.toThrow();
+   expect(await privateDraft(owner,'box',f.mailThread)).toMatchObject({text:'Can we confirm Dayton?',to:'casey@example.test',replyToMessageId:'inbound'});
+   f.respond({issues:['The email says Dayton first. Verify any later sites.']});await (await f.action(review))!();
+   expect((await f.view()).versions[0]).toMatchObject({review:'issues',reviewCost:expect.any(Number)});
+   const correction=await f.prepare(id);await f.action(correction.save);
+   await expect(f.action(save)).rejects.toThrow();
+   const history=(await f.view()).versions;
+   expect(history).toHaveLength(2);expect(history[1].review).toBe('stale');
+   expect(history[0].proposal?.brief).toContain('Dayton only');
+   expect((await privateDraft(owner,'box',f.mailThread))?.text).toContain('Dayton only');
+   expect((await pool.query('SELECT id FROM assistant_documents WHERE id=ANY($1)',[history.map(h=>h.fileId)])).rowCount).toBe(2);
+   const session=randomUUID();
+   await pool.query(`INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES($1,$2,$3,now()+interval '1 day')`,[session,owner.user.id,randomUUID()]);
+   await connectNative(owner,session,'read',true);
+   const second=await nativePrincipal(owner,session);
+   const reopened=(await workView(second,f.briefId)).versions[0];
+   expect(reopened).toMatchObject({id:correction.id,fileOK:true,draftOK:true,current:true,state:'saved'});
+   expect(reopened.proposal?.reply).toContain('Dayton only');
+   await expect(workAction(second,correction.save)).rejects.toThrow();
+   expect(f.fake).toHaveBeenCalledTimes(3);
+   for(const args of f.fake.mock.calls)expect(JSON.parse(args[1].body).tools).toEqual([]);
+   await pool.query("UPDATE inbox_drafts SET body='Human edit' WHERE thread_key=$1",[f.mailThread]);
+   expect((await f.view()).versions[0].draftOK).toBe(false);
+   await expect(f.action(f.command(correction.id))).rejects.toThrow('kept your edits');
+   await expect(f.action(correction.review)).rejects.toThrow();
+   expect((await privateDraft(owner,'box',f.mailThread))?.text).toBe('Human edit');
+  }finally{f.cleanup();}
+ },35000);
+ it('Phase 3 blocks stale references, wrong recipients, crossed owners and changed output bytes',async()=>{
+  const f=await workFixture();try{
+   f.message.replyTargets=['unrelated@example.test'];await expect(f.action(f.command())).rejects.toThrow('matching');
+   f.message.replyTargets=[f.message.from];
+   const v=f.command();f.respond({...f.model(),references:[{index:0,quote:'Never happened'}]});await (await f.action(v))!();
+   expect((await f.view()).versions[0].state).toBe('failed');
+   const next=await f.prepare(v.id);
+   f.message.text+=' Updated pricing.';await expect(f.action(next.save)).rejects.toThrow();
+   f.message.text='Dayton first. Price still unknown.';await f.action(next.save);
+   await connectNative(other,'other-session','direct',true);
+   await expect(workView(await nativePrincipal(other,'other-session'),f.briefId)).rejects.toThrow();
+   f.respond({issues:[]});await (await f.action(next.review))!();
+   expect((await f.view()).versions[0].review).toBe('clear');
+   await pool.query("UPDATE assistant_documents SET content_hash='changed' WHERE id=$1",[(await f.view()).versions[0].fileId]);
+   expect((await f.view()).versions[0]).toMatchObject({review:'stale',fileOK:false,current:false});
+   await pool.query("UPDATE crm_conversation_sources SET visible=false WHERE id=$1",[f.sourceId]);
+   expect(await privateDraft(owner,'box',f.mailThread)).toBeNull();
+  }finally{f.cleanup();}
+ },30000);
+ it('Phase 3 requires continued access to secondary evidence in the PDF and Inbox',async()=>{
+  const f=await workFixture(), secondary=randomUUID();
+  const email=vi.spyOn(mail,'getMailThreadHistory').mockResolvedValue({messages:[{...f.message,createdAt:new Date().toISOString(),text:'Notes from a second email'}]} as unknown as Awaited<ReturnType<typeof mail.getMailThreadHistory>>);
+  try{
+   await pool.query(`INSERT INTO crm_conversation_sources(id,workspace_id,conversation_id,channel,mailbox_id,thread_id,last_activity_at)
+    SELECT $1,workspace_id,conversation_id,'email','box',$2,now()+interval '1 day' FROM crm_conversation_sources WHERE id=$3`,[secondary,randomUUID(),f.sourceId]);
+   const evidence=await briefEvidence(f.p,f.leadId,true);
+   expect(evidence.sourceIds).toEqual([secondary]);
+   await pool.query('UPDATE assistant_lead_briefs SET sources=true,evidence_hash=$2 WHERE id=$1',[f.briefId,evidence.hash]);
+   const {save}=await f.prepare();await f.action(save);
+   const result=(await f.view()).versions[0];
+   expect(result).toMatchObject({fileOK:true,draftOK:true,current:true});
+   await pool.query('UPDATE crm_conversation_sources SET visible=false WHERE id=$1',[secondary]);
+   await expect(documentDownload(owner,result.fileId!)).rejects.toThrow();
+   expect(await privateDraft(owner,'box',f.mailThread)).toBeNull();
+   // Both fake Mail histories return identical text. A different source ID still invalidates the preview.
+   const unavailable=(await f.view()).versions[0];
+   expect(unavailable).toMatchObject({current:false,draftOK:false,fileOK:false,instruction:''});
+   expect(unavailable.proposal).toBeUndefined();expect(unavailable.fileId).toBeUndefined();
+  }finally{email.mockRestore();f.cleanup();}
+ },30000);
+ it('Phase 3 compares the same lead output before and after independent checks and enforces the allowance',async()=>{
+  const f=await workFixture();try{
+   const command=f.command();
+   f.respond({...f.model(),brief:'Dayton. 4 x 8 = 35 hours.',reply:'The confirmed price is $5.'});
+   await (await f.action(command))!();
+   const pair=(await f.view()).versions[0];
+   await f.action({operation:'save',briefId:f.briefId,id:command.id,hash:pair.hash});
+   const before=(await f.view()).versions[0];
+   expect(before.state).toBe('saved');expect(before.review).toBeUndefined();
+   const review={operation:'review',briefId:f.briefId,id:command.id};
+   await saveChatBudget(owner,0);await expect(f.action(review)).rejects.toThrow('allowance');
+   expect(f.fake).toHaveBeenCalledTimes(1);
+   await saveChatBudget(owner,25);f.respond({issues:[]});await (await f.action(review))!();
+   const after=(await f.view()).versions[0];
+   expect(after.review).toBe('issues');
+   expect(after.issues?.join(' ')).toMatch(/price.*arithmetic/);
+   expect(after.proposal).toEqual(before.proposal);expect(after.fileId).toBe(before.fileId);
+   expect(after.reviewCost).toBeGreaterThan(0);
+   const turnId=randomUUID();
+   await beginChatTurn(f.p,f.threadId,turnId,'What’s holding this up?');
+   const status=await invokeNativeTool(f.p,turnId,'get_saved_work_status','{}');
+   expect(status).toMatchObject({data:{status:'saved',review:'issues',issues:after.issues}});
+   expect(JSON.stringify(status)).not.toContain('casey@example.test');
+   expect(await f.action(review)).toBeUndefined();expect(f.fake).toHaveBeenCalledTimes(2);
+   expect((await pool.query('SELECT count(*)::int AS n FROM assistant_chat_requests WHERE work_id=$1',[command.id])).rows[0].n).toBe(2);
+   vi.stubEnv('ASSISTANT_WORK_ENABLED','false');
+   expect((await f.view()).versions[0].fileOK).toBe(true);
+   await expect(f.action(f.command(command.id))).rejects.toThrow('paused');
+  }finally{vi.stubEnv('ASSISTANT_WORK_ENABLED','true');f.cleanup();}
+ },30000);
+ it('Phase 3 stops a late reviewer on correction and keeps work if a reviewer times out',async()=>{
+  const f=await workFixture();try{
+   const first=await f.prepare();await f.action(first.save);
+   vi.stubEnv('ASSISTANT_REVIEWER_ENABLED','false');
+   await expect(f.action(first.review)).rejects.toThrow('paused');
+   vi.stubEnv('ASSISTANT_REVIEWER_ENABLED','true');
+   let finish!:(v:Response)=>void;
+   f.fake.mockReturnValueOnce(new Promise<Response>(done=>{finish=done;}));
+   const pending=(await f.action(first.review))!();
+   await vi.waitFor(()=>expect(f.fake).toHaveBeenCalledTimes(2));
+   const next=await f.prepare(first.id);
+   finish(Response.json(answer('{"issues":[]}')));await pending;
+   expect((await pool.query('SELECT review_state FROM assistant_work_versions WHERE id=$1',[first.id])).rows[0].review_state).toBe('stopped');
+   await f.action(next.save);
+   await (await f.action(next.review))!();
+   expect((await f.view()).versions[0]).toMatchObject({state:'saved',review:'incomplete',reserved:true,current:true});
+   expect(await f.action(next.review)).toBeUndefined();
+  }finally{vi.stubEnv('ASSISTANT_REVIEWER_ENABLED','true');f.cleanup();}
+ },30000);
  async function handoffBrief(){
   const p=await connection(),threadId=randomUUID(),leadId=await selectedLead(),briefId=randomUUID();
   await saveChatBudget(owner,25);

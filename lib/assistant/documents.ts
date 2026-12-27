@@ -112,6 +112,7 @@ export async function controlDocument(c:DashboardContext,id:string,v:{operation:
  const db=await getDatabasePool().connect();try{await db.query('BEGIN');await active(c,db);
   const row=(await db.query('SELECT * FROM assistant_documents WHERE id=$1 AND workspace_id=$2 AND user_id=$3 AND deleted_at IS NULL FOR UPDATE',[id,...owner(c)])).rows[0];if(!row)throw missing();if(row.revision!==v.revision)throw new AssistantError('stale_document','The document settings changed. Refresh before saving.',409);
   if(v.operation==='delete')await eraseDocuments(db,[id]);else{
+   if(v.audience!=='private'&&(await db.query("SELECT 1 FROM assistant_questions WHERE document_id=$1 AND revoked_at IS NULL AND expires_at>now()",[id])).rowCount)throw new AssistantError('private_version','Withdraw the private question before sharing this version more widely.',409);
    const employees=[...new Set(v.employees??[])];if(v.audience==='employees'&&!employees.length)throw new AssistantError('document_audience','Choose at least one employee.');
    const members=await db.query("SELECT user_id FROM workspace_memberships WHERE workspace_id=$1 AND user_id=ANY($2::text[]) AND status='active'",[c.workspace.id,employees]);if(members.rowCount!==employees.length)throw new AssistantError('document_audience','Choose current employees from this workspace.');
    // A generated result cannot widen the audience of its private sources.

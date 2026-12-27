@@ -3,7 +3,8 @@ import {prepareFromTurn} from './team-proposals';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
-import {readTools} from './tools/reads';
+import {workStatus} from './work-versions';
+import {readTools,type ReadTool} from './tools/reads';
 import {changeTools} from './tools/changes';
 import type {Principal} from './oauth';
 import {routinePolicy} from './routine-policy';
@@ -19,8 +20,9 @@ export const nativeModelTools=[
 ];
 export const researchModelTool={type:'function',name:'research_or_calculate',description:'Public web research with citations, or sandboxed Python calculations for company operations. Supply only the necessary question/data. Web questions must contain no private customer data or credentials. No external account access, deployment or client-system programming.',strict:true,parameters:{type:'object',properties:{kind:{type:'string',enum:['web','calculation']},question:{type:'string'}},required:['kind','question'],additionalProperties:false}};
 const permitted=(p:Principal,scopes:string[])=>scopes.every(s=>p.scopes.includes(s as Principal['scopes'][number]));
-export function nativeCatalog(p:Principal){
- return [...readTools.filter(t=>permitted(p,t.scopes)).map(t=>({...t,kind:'read' as const})),
+export function nativeCatalog(p:Principal,turnId?:string){
+ const status:ReadTool={name:'get_saved_work_status',description:'Check a saved brief and Inbox reply in this chat, including independent review issues or timeout.',schema:z.object({}).strict(),scopes:['operations:read','conversations:read'],limits:'Current private conversation only.',run:current=>workStatus(current,turnId??'')};
+ return [...[...readTools,status].filter(t=>permitted(p,t.scopes)).map(t=>({...t,kind:'read' as const})),
   ...changeTools.filter(t=>!routinePolicy.getStore()?.recommendationsOnly&&p.context.role!=='viewer'&&!['book_consultation','reschedule_consultation','cancel_consultation'].includes(t.name)&&(!t.external||['send_sms','send_email','call_customer'].includes(t.name))&&permitted(p,t.scopes)).map(t=>({...t,kind:'change' as const}))];
 }
 export function discoverNativeTools(p:Principal,query:string){
@@ -34,7 +36,7 @@ export async function invokeNativeTool(p:Principal,turnId:string,name:string,arg
  await assertTurnActive(p,turnId);
  return asAssistant(p,[],false,async fresh=>{
   if(name==='get_action_receipts')return listActions(fresh,1);
-  const tool=nativeCatalog(fresh).find(t=>t.name===name);
+  const tool=nativeCatalog(fresh,turnId).find(t=>t.name===name);
   if(!tool)throw new AssistantError('unsupported_tool','This tool is unavailable with your current permissions.',403);
   const input=tool.schema.parse(JSON.parse(args));
   await recordChatActivity(turnId,{label:tool.kind==='change'?tool.title:tool.name.replaceAll('_',' '),status:'started'});
