@@ -38,6 +38,10 @@ In **My work**, choose **Ask privately**. Select one teammate, enter the questio
 
 Look for **Your turn** in My work. Search is limited to your accessible exchanges. The sender can choose **Withdraw access** to close the exchange for both people. It cannot recall copies already downloaded. Access lasts up to 90 days. See [Phase 3 operating limits](OPENCLAW_PHASE_THREE.md).
 
+## Communication receipts
+
+Ask “Did that go through?” in the original conversation. Open **My work → Communication receipts** for times and statuses. If delivery is uncertain, use **Check email status** on the original receipt. Do not resend while the outcome is unclear. See [receipt behavior](OPENCLAW_PHASE_FOUR.md#communication-receipts).
+
 ## Layout and behavior
 
 - **Chat** opens to a centered conversation. The optional meeting prompt fills an editable draft. Type any assignment in the composer. Use the paperclip for files and the microphone for a voice note.

@@ -2,7 +2,7 @@
 
 **December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 4 · memory and follow-through.**
 
-**Next 4D on fictional records.** [Reply preferences](OPENCLAW_PHASE_FOUR.md) are available in chat and settings. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
+**Next 5A on fictional records.** [Phase 4](OPENCLAW_PHASE_FOUR.md) covers private preferences, appointment watches, project spaces, record checks and communication receipts. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
 
 This is the execution order for the [product plan](OPENCLAW_TEAM_PLAN.md) and [architecture](OPENCLAW_ARCHITECTURE.md). The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) defines how it should feel. [A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) test outcomes. Use the same phase numbers throughout. A checked box records a demonstrated result at the stated level, never a prediction.
 
@@ -85,7 +85,7 @@ The checked items below describe the employee Responses path and the separate sc
 - [x] **4A · Memory with controls.** Start with explicit personal preferences, one-time overrides, correction, recall and forgetting. Separate current evidence, personal notes, task history, reusable methods and reviewed company guidance. Test a new session, another user, backup restore and a conflicting current record. Publish a method without its source conversation.
 - [x] **4B · Responsibilities.** TA owns trigger, sponsor, timezone, next check, evidence, quiet hours and stop condition. For “remind me Friday if we still need a date,” distinguish an unrelated reply, suggested time, accepted handoff and actual booking. Simulate missed wakeup, duplicate events, daylight saving, owner transfer, pause, outage and revocation. Require one reminder or justified silence. Never equate an outage with completion.
 - [x] **4C · Broader work and teams.** Exercise callbacks, opportunity preparation, project delivery, service incidents and read-only finance with distinct grants. Measure specialist quality against the solo path. The scripted record comparison is complete. Keep the blinded model comparison open before adding model specialists. For recurring shared work, pilot a membership-controlled project space with shared files, decisions, named sponsor and expiry. Remove a member mid-run. Retain the same personal chat and explicit sharing controls.
-- [ ] **4D · Consequential actions.** Test appointment conflicts, channel opt-outs, exact message approval, changed attachments, lost provider replies and delivery receipts with simulated providers. Include phone and SMS only under their own policy. No duplicate external paths. Keep financial execution, signing and production deployment outside this rollout.
+- [x] **4D · Consequential actions.** Test appointment conflicts, channel opt-outs, exact message approval, changed attachments, lost provider replies and delivery receipts with simulated providers. Include phone and SMS only under their own policy. No duplicate external paths. Keep financial execution, signing and production deployment outside this rollout.
 
 **Verification** — Run a simulated multi-week work cycle. The employee can inspect and cancel each obligation. Disable triggers separately from cleanup, evidence and delivery reconciliation.
 
@@ -109,7 +109,7 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 
 ## Delivery log
 
-**Current position · 4D on fictional records.** [Phase 3](OPENCLAW_PHASE_THREE.md) extends [team handoffs](OPENCLAW_PHASE_TWO.md) and [lead briefs](OPENCLAW_PHASE_ONE.md). [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded model comparisons, additional helpers and production personal pairing remain open.
+**Current position · 5A on fictional records.** [Phase 3](OPENCLAW_PHASE_THREE.md) extends [team handoffs](OPENCLAW_PHASE_TWO.md) and [lead briefs](OPENCLAW_PHASE_ONE.md). [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded model comparisons, additional helpers and production personal pairing remain open.
 
 | Date | Item | Code | Demonstration |
 | --- | --- | --- | --- |
@@ -123,6 +123,8 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 | Dec 27, 2026 | 3A–3C | `9468d8b`, `4975411`, `91c6ca9` | [Saved work and exchange checks](OPENCLAW_PHASE_THREE.md#verification) on disposable PostgreSQL. 258 assistant tests passed, 10 managed computer skips. 42 Inbox tests and 12 desktop and phone browser tests passed. Scripted providers and simulated restore. Live model quality remains open. Next 4A. |
 | Dec 27, 2026 | 4A | `9af6d42` | [Reply preferences](OPENCLAW_PHASE_FOUR.md#reply-preferences). 71 local chat cases and desktop workflow passed. Render applied 0102 and served the commit. Signed-out requests denied. Live model quality remains open. Next 4B. |
 | Dec 27, 2026 | 4B | `33b025d` | [Appointment watches](OPENCLAW_PHASE_FOUR.md#appointment-watches). Four targeted cases and one desktop workflow passed. Render applied 0103 and served the release. Both hosts denied anonymous reads. No production reminder issued. Next 4C. |
+| Dec 27, 2026 | 4C | `9cc05bb` | [Project spaces](OPENCLAW_PHASE_FOUR.md#project-spaces-and-work-checks). Six targeted cases and a desktop workflow passed. Scripted comparison only. Render applied 0104 and served the commit. Both hosts denied anonymous reads. Next 4D. |
+| Dec 27, 2026 | 4D | `c89c47a`, `b137304`, `1d44574` | [Receipt and regression checks](OPENCLAW_PHASE_FOUR.md#verification-and-rollback). 264 assistant tests passed, 10 managed computer skips. 200 channel and booking cases passed. All 12 browser cases passed across the full run and targeted rerun. Synthetic providers only. Next 5A. |
 
 For every completed increment update the current position and append a dated line with the item ID, code revision, evidence link, tested environment, counts including skips, remaining limits and next task. Use [release criteria](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard) and the [run record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run). Keep secrets and private transcripts out of Git.
 
