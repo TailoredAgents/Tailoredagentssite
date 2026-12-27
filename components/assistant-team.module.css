@@ -1,0 +1,71 @@
+.dialog {
+  margin: auto;
+  width: min(31rem, 94vw);
+  max-height: 90dvh;
+  padding: 1.25rem;
+  border: 1px solid #94a3b861;
+  background: var(--workspace-surface, Canvas);
+  color: var(--workspace-ink, CanvasText);
+  border-radius: 1rem;
+  overflow: auto;
+}
+.dialog form button[type='submit'], .dialog form :global(.dashboard-button) {
+  background: var(--workspace-blue, #2355c8);
+  color: white;
+  padding: .65rem .9rem;
+  justify-content: center;
+}
+.dialog::backdrop {
+  background: #0b152987;
+}
+.dialog form,
+.dialog label,
+.work,
+.card {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.dialog form {
+  gap: 1rem;
+}
+.dialog :is(select, textarea, input) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #8494ad;
+  border-radius: 0.5rem;
+  font: inherit;
+  padding: 0.65rem;
+  color: var(--workspace-ink, CanvasText);
+  background: var(--workspace-surface, Canvas);
+}
+.dialog :is(h3, p),
+.card p {
+  margin: 0;
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: 1rem;
+}
+.work {
+  margin-block: 1rem;
+}
+.card {
+  padding: 1rem;
+  border: 1px solid #8494ad61;
+  border-radius: 0.75rem;
+  margin-block: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.card a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.note {
+  white-space: pre-wrap;
+}
+.work summary {
+  cursor: pointer;
+}

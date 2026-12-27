@@ -108,7 +108,7 @@ export function Priorities({ due, appointments, now }: Agenda) {
   return <div className={styles.grid}>
     <section className={styles.panel}>
       <h2><ListChecks size={19} aria-hidden="true" />Follow-ups & deadlines</h2>
-      <AgendaList items={due} now={now} empty="No overdue work or deadlines today." />
+      <AgendaList items={due} now={now} empty="No overdue tasks or task deadlines today." />
     </section>
     <section className={styles.panel}>
       <h2><CalendarDays size={19} aria-hidden="true" />Today’s appointments</h2>

@@ -16,15 +16,15 @@ export function HandoffCard({item,context,history}:{item:Handoff;context:Dashboa
  const open=['pending','accepted'].includes(item.status),overdue=open&&Date.parse(item.due_at)<Date.now();
  const canCancel=mutable&&open&&(recipient||item.created_by===context.user.id||['owner','admin'].includes(context.role));
  const identity=<><input type="hidden" name="handoffId" value={item.id}/><input type="hidden" name="revision" value={item.revision}/></>;
- return <article className={`relationship-handoff${overdue?' is-overdue':''}`}>
+ return <article id={`handoff-${item.id}`} className={`relationship-handoff${overdue?' is-overdue':''}`}>
   <div className="relationship-handoff-top"><span className={`relationship-pill state-${item.status}`}>{item.status==='pending'?'Awaiting acceptance':item.status}</span>{overdue&&<span className="relationship-overdue">Overdue</span>}</div>
   <h3>{item.next_action}</h3><p className="relationship-customer">{item.relationship_name}</p><p><strong>{item.sender||'Former teammate'}</strong> → <strong>{item.recipient||'Unassigned'}</strong></p>
   <p className="relationship-meta"><Clock3 size={14} aria-hidden="true"/><LocalTime value={item.due_at}/></p>{item.context&&<p className="relationship-context">{item.context}</p>}
   <Link className="relationship-text-link" href={relationshipHref({kind:item.kind,id:item.target_id})}>Open relationship <ArrowUpRight size={14}/></Link>
   <div className="relationship-handoff-actions">
    {mutable&&recipient&&item.status==='pending'&&<OperationForm action={handoffAction} submitLabel="Accept handoff">{identity}<input type="hidden" name="operation" value="accept"/></OperationForm>}
-   {mutable&&recipient&&item.status==='accepted'&&<details><summary>Complete handoff</summary><OperationForm action={handoffAction} submitLabel="Mark completed">{identity}<input type="hidden" name="operation" value="complete"/><label className="dashboard-field"><span>What happened?</span><textarea name="note" required minLength={2} maxLength={2000} rows={2}/></label></OperationForm></details>}
-   {canCancel&&<details><summary>Cancel handoff</summary><OperationForm action={handoffAction} submitLabel="Cancel handoff">{identity}<input type="hidden" name="operation" value="cancel"/><label className="dashboard-field"><span>Reason for cancellation</span><textarea name="note" required minLength={2} maxLength={2000} rows={2}/></label></OperationForm></details>}
+   {mutable&&recipient&&item.status==='accepted'&&<details><summary>Complete handoff</summary><OperationForm action={handoffAction} submitLabel="Mark completed">{identity}<input type="hidden" name="operation" value="complete"/><label className="dashboard-field"><span>What happened?</span><small>This outcome is visible to the CRM team.</small><textarea name="note" required minLength={2} maxLength={2000} rows={2}/></label></OperationForm></details>}
+   {canCancel&&<details><summary>Cancel handoff</summary><OperationForm action={handoffAction} submitLabel="Cancel handoff">{identity}<input type="hidden" name="operation" value="cancel"/><label className="dashboard-field"><span>Reason for cancellation</span><small>This reason is visible to the CRM team.</small><textarea name="note" required minLength={2} maxLength={2000} rows={2}/></label></OperationForm></details>}
   </div>
   {history&&<details className="relationship-history"><summary>Handoff history</summary>{history.map((e,i)=><p key={i}><strong>{e.actor||'Former teammate'}</strong> · {e.status} · <LocalTime value={e.created_at}/>{e.note&&<span className="relationship-context">{e.note}</span>}</p>)}</details>}
  </article>;

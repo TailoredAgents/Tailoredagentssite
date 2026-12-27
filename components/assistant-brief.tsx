@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Building2, ChevronDown, CornerDownRight, X } from 'lucide-react';
 import { briefActive, type LeadBrief, type LeadChoice } from '@/lib/assistant/chat-contract';
 import { targetFor, type Selection } from '@/lib/assistant/brief-target';
+import { TeamComposer } from './assistant-team';
 import styles from './assistant-brief.module.css';
 
 async function lookup<T>(query: string, signal: AbortSignal): Promise<T> {
@@ -179,11 +180,13 @@ const progress = {
 
 export function BriefCard({
   brief: b,
+  handoff,
   choose,
   stop,
   busy,
 }: {
   brief: LeadBrief;
+  handoff?: { threadId: string; onSaved: () => void };
   choose: (s: Selection) => void;
   stop: () => void;
   busy: boolean;
@@ -239,6 +242,9 @@ export function BriefCard({
             <button type="button" disabled={busy} onClick={stop}>
               Stop brief
             </button>
+          )}
+          {handoff && b.status === 'completed' && b.citations.length > 0 && (
+            <TeamComposer {...handoff} briefId={b.id} label={b.label} />
           )}
         </footer>
       </section>

@@ -1,3 +1,4 @@
+import {TeamReview} from '@/components/assistant-team';
 import type {Metadata} from 'next';
 import Link from 'next/link';
 import {requireDashboardContext} from '@/lib/dashboard/data';
@@ -37,6 +38,7 @@ export default async function AssistantPage({searchParams}:{searchParams:Promise
  const selectedAction=actions.rows.find(a=>a.id===params.action);
  const initialSection:AssistantSection=params.action?(selectedAction?.status==='awaiting_approval'?'work':'activity'):params.page?'activity':params.result?'settings':'chat';
  function actionCard(a:ActionRow,location:string){
+  if(a.tool==='request_relationship_handoff'&&a.status==='awaiting_approval')return <article className="assistant-item assistant-action-card" id={(location==='activity'?'action-':'review-')+a.id} key={a.id}><TeamReview id={a.id}/></article>;
   const canApprove=a.status==='awaiting_approval'&&a.expires_at>new Date()&&!a.revoked_at&&!a.writes_paused&&a.grant_expires>new Date()&&context.role!=='viewer';
   return <article className="assistant-item assistant-action-card" id={(location==='activity'?'action-':'review-')+a.id} key={a.id}>
    <div className="assistant-heading"><h3>{findChange(a.tool)?.title??a.tool}</h3><span className="assistant-status" data-tone={a.status==='succeeded'?'success':a.status==='awaiting_approval'?'warning':'neutral'}>{statuses[a.status]??a.status}</span></div>

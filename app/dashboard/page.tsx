@@ -64,9 +64,9 @@ export default async function DashboardPage({ searchParams }: {
         </div>
       </header>
 
+      <HandoffQueue context={context} scope={scope} />
       <Priorities {...agenda} />
       <LeadIntroCalls calls={calls} />
-      <HandoffQueue context={context} scope={scope} />
       <ServiceAttention context={context} scope={scope} />
 
       <section aria-label="Business snapshot">

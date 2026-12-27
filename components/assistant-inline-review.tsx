@@ -18,7 +18,8 @@ export function AssistantInlineReview({id,onChanged}:{id:string;onChanged:(resol
  }
  const rename=value?.tool==='rename_managed_opportunity';
  const booking=value?.tool==='schedule_prospect_consultation';
- const handoff=value?.tool==='share_prospect_handoff';
+ const relationship=value?.tool==='request_relationship_handoff'?value.review.relationship as {kind:string;id:string;name:string}:undefined;
+ const handoff=!!relationship||value?.tool==='share_prospect_handoff';
  const prospect=value?.tool==='set_prospect_next_step';
  const email=value?.tool==='send_email'?value.review.email as MailReview:undefined,pending=value?.status==='awaiting_approval';
  if(value?.status==='succeeded'&&!email&&!prospect&&!handoff&&!booking&&!rename&&!error){
@@ -39,9 +40,9 @@ export function AssistantInlineReview({id,onChanged}:{id:string;onChanged:(resol
    <p><strong>{value.input.previousSlotId?'Move to':'Time'}</strong> {timeRange(value.input.startsAt,value.input.endsAt)}</p>
    <p>{String(value.review.notice)}</p>
   </div>:handoff?<div>
-   <p><strong>{String(value.review.assignedTeammate)}</strong> · <a href={'/dashboard/leads/'+String(value.input.leadId)}>{String(value.review.lead)}</a></p>
-   <p><strong>Task</strong> {String(value.input.nextAction)}</p>
-   <p><strong>Shared context</strong> {String(value.input.context||'None')}</p>
+   <p><strong>{String(value.review.assignedTeammate)}</strong>{value.review.recipientEmail?' · '+String(value.review.recipientEmail):''} · {relationship?<a href={'/dashboard/relationships/'+relationship.kind+'/'+relationship.id}>{relationship.name}</a>:<a href={'/dashboard/leads/'+String(value.input.leadId)}>{String(value.review.lead)}</a>}</p>
+   <p style={{whiteSpace:'pre-wrap'}}><strong>Task</strong> {String(value.input.nextAction)}</p>
+   <p style={{whiteSpace:'pre-wrap'}}><strong>Shared context</strong> {String(value.input.context||'None')}</p>
    <p><strong>Due</strong> {new Date(String(value.input.dueAt)).toLocaleString(undefined,{timeZone:'America/New_York',timeZoneName:'short'})}</p>
    <p>{String(value.review.notice)}</p>
   </div>:prospect?<div>
