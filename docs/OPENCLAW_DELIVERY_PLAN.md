@@ -1,8 +1,8 @@
 # Employee assistant implementation plan
 
-**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 1 · existing employee chat with separate Gateway trials.**
+**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 2 · reviewed team handoffs in employee chat.**
 
-**Resume at 2A with fictional records.** Use the [Phase 1 evidence and rollout notes](OPENCLAW_PHASE_ONE.md). The first team milestone is 2B, where a completed handoff returns to the sender. Keep real Gateway intake closed until hosted isolation and live conversation acceptance pass.
+**Resume at 3A on fictional records.** Start with a brief and an unsent draft. [Phase 2 operation and limits](OPENCLAW_PHASE_TWO.md) cover reviewed CRM handoffs, returning results, and a synthetic personal client. Keep real Gateway intake closed until hosted isolation and live conversation acceptance pass.
 
 This is the execution order for the [product plan](OPENCLAW_TEAM_PLAN.md) and [architecture](OPENCLAW_ARCHITECTURE.md). The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) defines how it should feel. [A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) test outcomes. Use the same phase numbers throughout. A checked box records a demonstrated result at the stated level, never a prediction.
 
@@ -62,9 +62,9 @@ The checked items below describe the employee Responses path and the separate sc
 
 **Goal** — The sender can walk away. The recipient can finish from Home. The result reaches the original conversation. A10–A14, A17. Add C01, C08 and the cross-client parts of C13–C14.
 
-- [ ] **2A · Review and assign.** Use [existing handoff actions](../lib/assistant/tools/relationship-changes.ts) and [CRM service](../lib/relationships/handoffs.ts). Show recipient, due time, exact summary and team visibility before one TA review. Withhold private material and confidential requests. Save a stable request ID. Test duplicate submission, stale source, ambiguous names, refusal and cancellation. No customer contact.
-- [ ] **2B · Accept, complete and return.** Add incoming and outgoing views to My work. Surface handoffs independently of tasks and appointments. A peer can read permitted team context but cannot accept. Let the recipient finish manually with the Gateway offline. Consume the existing durable events, recheck both audiences and return a single result even after a dropped acknowledgement. Sales ownership stays unchanged.
-- [ ] **2C · Continue from another entry point.** After 1D, map personal-client corrections and targeted stop to the same TA job and expected revision. Race phone and desktop changes. Reject old instructions. Route a colleague request through the normal TA review. Complete it for a recipient who has no paired personal assistant. The initiating client receives only an authorized update.
+- [x] **2A · Review and assign.** Use [existing handoff actions](../lib/assistant/tools/relationship-changes.ts) and [CRM service](../lib/relationships/handoffs.ts). Show recipient, due time, exact summary and team visibility before one TA review. Withhold private material and confidential requests. Save a stable request ID. Test duplicate submission, stale source, ambiguous names, refusal and cancellation. No customer contact.
+- [x] **2B · Accept, complete and return.** Add incoming and outgoing views to My work. Surface handoffs independently of tasks and appointments. A peer can read permitted team context but cannot accept. Let the recipient finish manually with the Gateway offline. Consume the existing durable events, recheck both audiences and return a single result even after a dropped acknowledgement. Sales ownership stays unchanged.
+- [x] **2C · Continue from another entry point (synthetic text only).** After 1D, map personal-client corrections and targeted stop to the same TA job and expected revision. Race phone and desktop changes. Reject old instructions. Route a colleague request through the normal TA review. Complete it for a recipient who has no paired personal assistant. The initiating client receives only an authorized update.
 
 **Verification** — Demonstrate two employee logins and a third-person visibility check. Reconcile a missing update from business state without recreating the handoff. Disable assistant publication independently of manual CRM work.
 
@@ -109,7 +109,7 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 
 ## Delivery log
 
-**Current position · 2A next on fixtures.** [Phase 1](OPENCLAW_PHASE_ONE.md) adds read-only concurrent lead briefs to ordinary dashboard chat. OpenClaw Gateway enrollment, an approved live-model comparison and actual personal pairing remain open. [Phase 0 evidence and rollback](OPENCLAW_PHASE_ZERO.md) cover the earlier isolated fixture.
+**Current position · 3A on fictional records.** [Phase 2](OPENCLAW_PHASE_TWO.md) uses TA dashboard review and the existing CRM. [Phase 1](OPENCLAW_PHASE_ONE.md) covers read-only briefs. [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded live-model comparison and production personal pairing remain open.
 
 | Date | Item | Code | Demonstration |
 | --- | --- | --- | --- |
@@ -118,6 +118,8 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 | Dec 27, 2026 | 0C | `9d4325c` | Windows and Linux paired Gateway tests passed. One authorized answer survived restart. No duplicate or crossed delivery. See [checks and exclusions](OPENCLAW_PHASE_ZERO.md#verification-and-limits). |
 | Dec 27, 2026 | 1A–1B | `9bb257b` | [Vision employee path](OPENCLAW_PHASE_ONE.md) on Responses. Local PostgreSQL, source rechecks, interruption, idempotent revision, targeted stop, second browser, desktop and phone emulation. Continue at 2A. |
 | Dec 27, 2026 | 1C–1D | `bffc365`, `9bb257b` | [Scripted evidence and limits](OPENCLAW_PHASE_ONE.md#verification-and-limits). Windows Gateways, ordinary Responses and synthetic delegation. 245 assistant tests passed and 10 skipped. Live-model review, hosted isolation and real pairing remain open. |
+| Dec 27, 2026 | 1C–1D | `bffc365`, `60f789b` | [Scripted comparison and synthetic delegation](OPENCLAW_PHASE_ONE.md#verification-and-limits). Phase 1 deployed on Render at `60f789b`. Live-model scoring remains open. |
+| Dec 27, 2026 | 2A–2C | `609c5aa`, `336df2f`, `304c279`, `a54ad96` | [Team results](OPENCLAW_PHASE_TWO.md#verification) on local PostgreSQL. 252 assistant tests passed, 10 unrelated skips. 12 browser tests passed on desktop and phone emulation. Synthetic client only. Next 3A. |
 
 For every completed increment update the current position and append a dated line with the item ID, code revision, evidence link, tested environment, counts including skips, remaining limits and next task. Use [release criteria](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard) and the [run record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run). Keep secrets and private transcripts out of Git.
 

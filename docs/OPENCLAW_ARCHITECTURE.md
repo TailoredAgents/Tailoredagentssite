@@ -112,6 +112,8 @@ Provide a small, opt-in MCP service for [delegating a work request](OPENCLAW_TEA
 
 ### The handoff is the shared record
 
+[Phase 2](OPENCLAW_PHASE_TWO.md) implements reviewed CRM handoffs in the existing employee dashboard. A private origin link and a read of the latest durable event supply the status in chat. The personal client exercise runs only against fictional local records.
+
 1. Resolve an active recipient and authorized CRM target. Show the team audience, exact summary, next step, due time and linked material. Exclude private text and sources the recipient cannot open. If a confidential exchange is required and unavailable, stop before sharing.
 2. Create one existing CRM handoff with a stable request ID. Link its ID privately to the initiating assignment. Record the link atomically with publication, or reserve the deterministic request ID before execution and reconcile through the saved receipt. A timeout must not create another handoff.
 3. Use the [existing transition contract](../lib/relationships/contract.ts). Pending becomes accepted, then completed with a factual outcome. Honor current cancellation permissions. Keep the CRM service authoritative for all changes including those made manually on Home. Do not copy the task into another queue of business records.

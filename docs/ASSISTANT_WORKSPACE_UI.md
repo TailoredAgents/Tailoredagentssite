@@ -8,7 +8,9 @@ Updated December 27, 2026.
 - Ask a question or request a brief. **Include linked call & email** adds available excerpts under your conversation permissions. The card is read only. Use **Sources** to open the record or conversation under your own login. A changed or unavailable source can hide a previous answer.
 - You can ask about your calendar or start a second lead brief while the first runs. **Revise brief** applies your next message to that card. With one running brief you can also type “Actually, Dayton only.” Check the target above the composer before sending. **Stop brief** affects only that version. A model request already in flight may still count against your allowance.
 - Use **Ask more** to follow up. Recent answers appear in the original conversation, including on another browser with current access. Once a brief is submitted, the composer returns to ordinary chat. Attachments, approvals and other tools use their existing workflows.
-- See [Phase 1 operation and limits](OPENCLAW_PHASE_ONE.md).
+- To give a teammate a next step, choose **Hand off to a teammate** on a current brief or ask Vision in ordinary chat. Choose a due time in Eastern time. Check the name and email, CRM record and exact shared wording. **Approve and share handoff** is required even with direct actions on. Keep sensitive notes out of the team fields.
+- Open **My work** for **Incoming** and **Outgoing**. On **Home**, accept a handoff assigned to you, then complete it with a short outcome. The CRM team can read that note. The sender can reopen the original conversation to see the result. A teammate can finish without enabling Vision.
+- See [brief operation and limits](OPENCLAW_PHASE_ONE.md) and [team handoffs](OPENCLAW_PHASE_TWO.md).
 
 ## Layout and behavior
 
