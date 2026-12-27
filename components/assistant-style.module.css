@@ -1,0 +1,11 @@
+.panel{display:grid;gap:12px;min-width:0;padding:18px;border:1px solid #8593a840;border-radius:16px;margin:14px 0;overflow-wrap:anywhere}
+.panel h3,.panel p{margin:0}
+.panel p,.panel label{font-size:.9rem;line-height:1.55}
+.row,.actions{display:flex;flex-wrap:wrap;gap:10px;align-items:end}
+.row label{display:grid;gap:4px;flex:1 1 140px;min-width:0}
+.panel :is(select,input,textarea){border:1px solid #8490a869;border-radius:9px;color:inherit;background:transparent;max-width:100%;min-width:0;width:100%;font:inherit;padding:9px}
+.panel option{color:#151f32;background:white}
+.panel summary{cursor:pointer;font-weight:550}
+.panel :is(button,a){white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.panel details>*+*{margin-top:10px}
+.panel article{border-top:1px solid #8593a840;padding-top:12px;display:grid;gap:10px;min-width:0}

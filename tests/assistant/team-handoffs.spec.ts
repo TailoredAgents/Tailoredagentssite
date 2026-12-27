@@ -58,6 +58,12 @@ test('Vision team handoff returns to the sender after manual completion', async 
       settings = page.getByRole('tabpanel', { name: 'Settings', exact: true });
     await chat.getByLabel('Assistant options').click();
     await chat.getByRole('button', { name: 'Settings', exact: true }).click();
+    const style = settings.getByRole('region', { name: 'Reply preferences' });
+    await style.getByLabel('Length').selectOption('Short');
+    await style.getByRole('button', { name: 'Save for me' }).click();
+    await expect(style).toContainText('Saved for you · Short');
+    await style.getByRole('button', { name: 'Forget reply preferences' }).click();
+    await expect(style).toContainText('Reply preferences cleared');
     await settings.getByLabel('How should the assistant work?').selectOption('direct');
     await settings.getByLabel('Authorize these permissions for 30 days, including after I sign out').check();
     await settings.getByRole('button', { name: /Enable my assistant|Update my access/ }).click();

@@ -12,6 +12,10 @@ Updated December 27, 2026.
 - Open **My work** for **Incoming** and **Outgoing**. On **Home**, accept a handoff assigned to you, then complete it with a short outcome. The CRM team can read that note. The sender can reopen the original conversation to see the result. A teammate can finish without enabling Vision.
 - See [brief operation and limits](OPENCLAW_PHASE_ONE.md) and [team handoffs](OPENCLAW_PHASE_TWO.md).
 
+## Reply preferences
+
+Say “From now on, shorter” and review the choices, or open Settings → Reply preferences. **Save for me** changes future conversational replies. “Make it warmer this time” leaves the defaults alone. Use **Forget reply preferences** to clear them. **Prepare a team writing method** creates a separate, sanitized draft for audience review. See [Phase 4](OPENCLAW_PHASE_FOUR.md).
+
 ## Brief & reply
 
 1. Open a completed lead brief with conversation access. Choose **Brief & reply** and a linked incoming email. You need permission to make reviewed changes. If several threads are available, check the mailbox, date and thread suffix.

@@ -1,8 +1,8 @@
 # Employee assistant implementation plan
 
-**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 3 · saved work, private questions and one independent check.**
+**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 4 · memory and follow-through.**
 
-**Resume at 4A on fictional records.** Start with personal preferences and correction across sessions. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
+**Next 4B on fictional records.** [Reply preferences](OPENCLAW_PHASE_FOUR.md) are available in chat and settings. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
 
 This is the execution order for the [product plan](OPENCLAW_TEAM_PLAN.md) and [architecture](OPENCLAW_ARCHITECTURE.md). The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) defines how it should feel. [A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) test outcomes. Use the same phase numbers throughout. A checked box records a demonstrated result at the stated level, never a prediction.
 
@@ -82,7 +82,7 @@ The checked items below describe the employee Responses path and the separate sc
 
 **Goal** — The assistant understands what matters over time and follows up only when useful. A8–A14, A17, A18. Add C07, C09, C10 and C16.
 
-- [ ] **4A · Memory with controls.** Start with explicit personal preferences, one-time overrides, correction, recall and forgetting. Separate current evidence, personal notes, task history, reusable methods and reviewed company guidance. Test a new session, another user, backup restore and a conflicting current record. Publish a method without its source conversation.
+- [x] **4A · Memory with controls.** Start with explicit personal preferences, one-time overrides, correction, recall and forgetting. Separate current evidence, personal notes, task history, reusable methods and reviewed company guidance. Test a new session, another user, backup restore and a conflicting current record. Publish a method without its source conversation.
 - [ ] **4B · Responsibilities.** TA owns trigger, sponsor, timezone, next check, evidence, quiet hours and stop condition. For “remind me Friday if we still need a date,” distinguish an unrelated reply, suggested time, accepted handoff and actual booking. Simulate missed wakeup, duplicate events, daylight saving, owner transfer, pause, outage and revocation. Require one reminder or justified silence. Never equate an outage with completion.
 - [ ] **4C · Broader work and teams.** Exercise callbacks, opportunity preparation, project delivery, service incidents and read-only finance with distinct grants. Measure specialist quality against the solo path. For recurring shared work, pilot a membership-controlled project space with shared files, decisions, named sponsor and expiry. Remove a member mid-run. Retain the same personal chat and explicit sharing controls.
 - [ ] **4D · Consequential actions.** Test appointment conflicts, channel opt-outs, exact message approval, changed attachments, lost provider replies and delivery receipts with simulated providers. Include phone and SMS only under their own policy. No duplicate external paths. Keep financial execution, signing and production deployment outside this rollout.
@@ -109,7 +109,7 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 
 ## Delivery log
 
-**Current position · 4A on fictional records.** [Phase 3](OPENCLAW_PHASE_THREE.md) extends [team handoffs](OPENCLAW_PHASE_TWO.md) and [lead briefs](OPENCLAW_PHASE_ONE.md). [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded model comparisons, additional helpers and production personal pairing remain open.
+**Current position · 4B on fictional records.** [Phase 3](OPENCLAW_PHASE_THREE.md) extends [team handoffs](OPENCLAW_PHASE_TWO.md) and [lead briefs](OPENCLAW_PHASE_ONE.md). [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded model comparisons, additional helpers and production personal pairing remain open.
 
 | Date | Item | Code | Demonstration |
 | --- | --- | --- | --- |

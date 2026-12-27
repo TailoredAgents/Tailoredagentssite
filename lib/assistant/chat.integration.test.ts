@@ -1,3 +1,6 @@
+import {editStyle,replyStyle,styleMethod} from './reply-style';
+import {styleIntent,defaults} from './style-contract';
+import {controlKnowledge,readKnowledge} from './knowledge';
 import {briefEvidence} from './brief-evidence';
 import {workView,workAction} from './work-versions';
 import * as documentStore from './documents';
@@ -72,6 +75,46 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   vi.stubEnv('ASSISTANT_BACKGROUND_ENABLED','false');
  });
  afterAll(async()=>{await pool?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ it('Phase 4 C07 distinguishes a local override, saved corrections and forgetting across sessions and restore',async()=>{
+  await saveChatBudget(owner,25);
+  const p=await connection(),thread=randomUUID(),style={...defaults,length:'Short'};
+  expect(styleIntent('Make it warmer this time.')).toBeUndefined();
+  expect(styleIntent('From now on, shorter.')).toEqual({length:'Short'});
+  await runChatTurn(p,thread,randomUUID(),'From now on, shorter.');
+  expect(fetch).not.toHaveBeenCalled();
+  const initial=await replyStyle(owner);
+  const current=await editStyle(owner,{revision:initial.revision,style});
+  expect((await replyStyle(other)).style).toBeNull();
+  const session=randomUUID();
+  await pool.query(`INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES($1,$2,$3,now()+interval '1 day')`,[session,owner.user.id,randomUUID()]);
+  await connectNative(owner,session,'read',true);
+  const second=await nativePrincipal(owner,session);
+  const fake=vi.fn().mockResolvedValueOnce(Response.json(answer('With pleasure.')));
+  vi.stubGlobal('fetch',fake);
+  await runChatTurn(second,randomUUID(),randomUUID(),'Make it warmer this time.');
+  expect(JSON.parse(fake.mock.calls[0][1].body).instructions).toContain('"length":"Short"');
+  expect(await replyStyle(second.context)).toEqual(current);
+  const revised=await editStyle(owner,{revision:current.revision,style:{...defaults,tone:'Direct'}});
+  await expect(editStyle(owner,current)).rejects.toThrow('changed');
+  expect(styleIntent('Forget that.')).toBe('forget');
+  const cleared=await editStyle(owner,{revision:revised.revision,style:null});
+  expect(cleared.style).toBeNull();
+  await pool.query('UPDATE assistant_reply_style SET choices=$1, revision=$2 WHERE revision=$3',[style,current.revision,cleared.revision]);
+  expect((await replyStyle(owner)).style).toBeNull();
+  await pool.query('INSERT INTO assistant_style_access VALUES($1)',[current.revision]);
+  const epoch=process.env.ASSISTANT_PRIVATE_EPOCH;vi.stubEnv('ASSISTANT_PRIVATE_EPOCH',randomUUID());
+  try{expect((await replyStyle(owner)).style).toBeNull();}finally{vi.stubEnv('ASSISTANT_PRIVATE_EPOCH',epoch);await editStyle(owner,{revision:current.revision,style:null});}
+ });
+ it('Phase 4 C16 creates a source-free writing method and requires exact publication',async()=>{
+  const input={operation:'method',id:randomUUID(),style:{...defaults,format:'Bullets'}};
+  await expect(styleMethod(owner,{...input,example:'Client notes'})).rejects.toThrow();
+  const draft=await styleMethod(owner,input);
+  expect(draft.status).toBe('draft');await expect(readKnowledge(other,draft.id)).rejects.toThrow();
+  await controlKnowledge(owner,draft.id,{operation:'publish',revision:draft.revision,audience:'workspace',employees:[],confirm:true});
+  const shared=await readKnowledge(other,draft.id);
+  expect(shared.sources).toEqual([]);expect(shared.content).toContain('bullets');
+  expect(JSON.stringify(shared)).not.toContain('Client notes');
+ });
  async function selectedLead(description='Dayton first. Pricing open.'){
   const id=randomUUID();
   await pool.query("INSERT INTO leads(id,workspace_id,name,organization,email,source,description) VALUES($1,$2,'Casey','Northline Freight','casey@example.test','manual',$3)",[id,ws,description]);
