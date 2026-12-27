@@ -12,6 +12,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 **Founding team Agent direction** — [OpenClaw team plan](OPENCLAW_TEAM_PLAN.md) and [integration design](OPENCLAW_ARCHITECTURE.md) target one shared Gateway, individual assistants and shared business work inside TA. First prove local routing and recovery with two fictional accounts, then compare the built-in and native Codex runtimes. Planning and package inspection only. Responses remains the default. The managed pilot evidence below is specific to its original runtime.
 
+December 27, 2026 — The [assistant runtime audit](ASSISTANT_RUNTIME_AUDIT.md) traces the existing stack, scopes and handoffs. Targeted TA checks passed locally with fictional data. A queue probe confirmed the ordinary worker can claim an unfamiliar runtime marker. Separate runtime ownership before adding new work. No OpenClaw integration or production change was made.
+
 Public card and campaign previews reuse bounded PNGs after checking the current profile. See [local staging measurements and reproduction](SHARE_IMAGE_MEMORY.md) for the worker and preview comparison.
 
 December 17, 2026 — [Partner onboarding](AGREEMENT_AUTOMATION.md#prospecting-to-agreement) moves Partners to Prospecting. Migration 0096 adds a recruiter-scoped prospect list, populated by positive Outreach outcomes, referral bookings or an explicit Inbox action. AI notes can suggest outcomes. Finance can prepare an agreement directly from the prospect and release a signed invitation to its recruiter. Production approval, real delivery and payout controls are unchanged. Local checks use fictional contacts only.

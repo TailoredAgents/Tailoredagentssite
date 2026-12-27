@@ -48,6 +48,8 @@ The published protocol's `protocol.schema.json` exposes `sessions.create`, `chat
 
 ## Migration in this repository
 
+The [December 27 TA audit](ASSISTANT_RUNTIME_AUDIT.md#migration-findings-and-release-tests) confirms the claim behavior below in a disposable database. It also covers the single active turn constraint, team visibility and differences between tool catalogs.
+
 | Existing boundary | Change to plan |
 | --- | --- |
 | [Chat POST](../app/api/assistant/chat/route.ts) and [store](../lib/assistant/chat-store.ts) | Keep authenticated identity, request ID, origin checks, rate limits, file references and per-user history. Route new eligible threads server-side with a default-off allowlist. Persist a runtime discriminator and job in the same transaction. Existing threads stay on their original runtime. A user can start a new thread with a reviewed summary. |

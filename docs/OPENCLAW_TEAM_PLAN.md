@@ -4,6 +4,8 @@
 
 [Engineering design and research](OPENCLAW_ARCHITECTURE.md) · [Existing employee experience](EMPLOYEE_AGENT_PLAN.md) · [Acceptance cases A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
+See the [current assistant audit](ASSISTANT_RUNTIME_AUDIT.md) for the working handoff services, local checks and migration constraints. A shared Gateway assumes one trusted group. Revisit that choice before adding confidential personal tools or independently controlled devices.
+
 ## What the team gets
 
 Everyone works from the same company records and can pick up shared work. Each person can still say “my calls”, set a different writing style and get reminders on their own schedule. A teammate can see what happened, who agreed to do what and what needs a decision without reading a long conversation.
