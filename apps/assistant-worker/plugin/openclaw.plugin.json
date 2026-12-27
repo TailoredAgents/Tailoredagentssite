@@ -1,0 +1,7 @@
+{
+  "id": "ta-fixture",
+  "name": "TA fictional read",
+  "activation": { "onStartup": true },
+  "contracts": { "tools": ["ta_selected_lead"] },
+  "configSchema": { "type": "object", "additionalProperties": false, "properties": {} }
+}

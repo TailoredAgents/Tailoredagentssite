@@ -1,0 +1,43 @@
+# Isolated employee Gateway rehearsal
+
+Run only with synthetic records in a disposable development environment. There is no web listener for employees, production startup command or provisioning path. The TA server never imports the Gateway package. The [fixture controller](../../lib/assistant/openclaw/store.ts) sits on the TA side and uses the current dashboard grant. The [plugin](plugin/index.mjs) has one read for a preselected fictional record. The [rehearsal](rehearsal.mjs) provides the simulated model and the private controller on loopback.
+
+## Repeat locally
+
+1. Install the repository's locked dependencies at the repository root. Use PostgreSQL 17 with an empty disposable database named `ta_openclaw_test`. Use a local role that can create schemas in this database. The [fixture](../../tests/assistant/openclaw-fixture.ts) uses a random schema and drops only that schema. Use a password on a multi-user host. Avoid shared or forwarded databases.
+2. Set `TA_OPENCLAW_TEST_DATABASE_URL` in the test shell to a `postgresql://` URL for that database on `127.0.0.1` with no query parameters. Do not set a production database URL, model key or API credentials. Run the database tests from the repository root with the usual app Node version.
+3. In the same dedicated environment, switch to Node **24.24.0** for the worker. Install the nested lockfile. Finish the CLI package initialization as the unprivileged build user before running with a read-only dependency tree.
+
+```sh
+# App shell, from the repository root
+node node_modules/vitest/vitest.mjs run lib/assistant/openclaw/store.integration.test.ts
+
+# Worker shell, from the same root with Node 24.24.0
+npm ci --prefix apps/assistant-worker --ignore-scripts --no-audit --no-fund
+node apps/assistant-worker/node_modules/openclaw/openclaw.mjs --version
+npm --prefix apps/assistant-worker test
+```
+
+The normal run starts two independent Gateway processes as the current user. It checks device pairing, the actual model tool list, identity and cancellation. It cannot establish cross-account filesystem isolation. Both processes use disposable homes, workspaces and per-process tokens. A compatible run ends with a single authorized delivery and zero legacy model requests. Installation may need network access. No external inference service is needed.
+
+### Additional Linux identity test
+
+Use a disposable Linux test VM with a trusted Node installation and an immutable, reviewed checkout. The [Linux-only launcher](linux-isolation.mjs) needs privilege solely to assign distinct numeric UIDs, clear supplementary groups and set directory ownership. Use a clean environment and no Node preload. The launcher drops privileges before importing the application. Never run the Gateway, package manager or application as root. No Linux accounts are created or modified.
+
+Provide the controller's non-root UID and two distinct unused non-root IDs reserved for this test. The matching GIDs must also be appropriate for test use. Put the loopback test URL in a controller-only file outside the checkout. Only the controller reads the file. The binary path, checkout and dependencies need to be readable and traversable by the test IDs. The following is the isolated test host entry point, run from the repository root with a trusted absolute Node path and variables set by the host.
+
+```sh
+env -i PATH=/usr/bin:/bin HOME="$CONTROLLER_HOME" TA_OPENCLAW_FIXTURE_URL_FILE="$URL_FILE" \
+  /usr/bin/setpriv --bounding-set=-all,+setuid,+setgid,+chown --no-new-privs \
+  "$NODE24" --conditions=react-server apps/assistant-worker/linux-isolation.mjs \
+  "$CONTROLLER_UID" "$FIRST_UID" "$SECOND_UID"
+```
+
+Both workers must receive an access error when reading the other worker's configuration or the controller's private copy. The process test checks distinct UIDs and private directories on one host. Hosted transport, network isolation, remote backups and service administrators require their own assessment. Tear down the disposable host after a failed run, including any retained temporary state.
+
+## Troubleshooting
+
+- A missing schema or grant should fail the test. Use the exact database name and apply all migrations through the fixture. For parallel database suites provision enough PostgreSQL locks for concurrent schema creation and removal.
+- Treat any extra model tools, missing run identity, ambiguous send or unsupported protocol as a failed rehearsal. Inspect the pinned package, manifest and the negotiated methods before changing configuration. Do not enable general execution or fallback providers.
+- The controller recognizes the assigned job only by the private binding, current lease, instruction version and Gateway session and run. On a lost acknowledgement it reads saved history. It never reissues the prompt to obtain a cleaner response.
+- See the [phase evidence and rollback](../../docs/OPENCLAW_PHASE_ZERO.md) for boundaries and untested cases. Keep real customer data, login credentials, model keys and private logs out of test evidence.
