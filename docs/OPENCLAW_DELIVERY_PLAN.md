@@ -1,8 +1,8 @@
 # Employee assistant implementation plan
 
-**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Phase 0 verified locally. Employee intake remains closed.**
+**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 1 · existing employee chat with separate Gateway trials.**
 
-**Resume at 1A.** Start with one selected fictional call or lead, an editable context label and a citation the employee can open. Use the [phase 0 baseline](OPENCLAW_PHASE_ZERO.md#starting-point-for-conversation-testing). Keep real intake off. The first conversation milestone is 1B, where an employee can ask a second question and revise an assignment without leaving the conversation. The first team milestone is 2B, where a completed handoff returns to the sender.
+**Resume at 2A with fictional records.** Use the [Phase 1 evidence and rollout notes](OPENCLAW_PHASE_ONE.md). The first team milestone is 2B, where a completed handoff returns to the sender. Keep real Gateway intake closed until hosted isolation and live conversation acceptance pass.
 
 This is the execution order for the [product plan](OPENCLAW_TEAM_PLAN.md) and [architecture](OPENCLAW_ARCHITECTURE.md). The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) defines how it should feel. [A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) test outcomes. Use the same phase numbers throughout. A checked box records a demonstrated result at the stated level, never a prediction.
 
@@ -45,12 +45,16 @@ After 1B, prototype the optional personal client (1D), hosting (5A) and work app
 
 ## Phase 1 — Make it easy to talk to
 
+The checked items below describe the employee Responses path and the separate scripted Gateway and text trials. Live-model review remains open. See [what ships](OPENCLAW_PHASE_ONE.md#what-ships).
+
 **Goal** — A person can think aloud, ask for work, interrupt, correct and move on naturally. A2–A4, A7, A10, A11. Start C02–C06 and the simulated text portion of C13.
 
-- [ ] **1A · One grounded conversation.** Bring a selected call or lead from TA into [chat](../components/assistant-chat.tsx) with an editable context label. Handle casual questions directly. Expose typed reads with current grants. Add transcript and email evidence incrementally. Show the relevant line, conflicting detail or missing source. Open each citation as the employee. Test a different company with the same name.
-- [ ] **1B · Keep talking while work runs.** Separate the foreground conversation from a background assignment. Stream safe updates, restore from durable history and keep the composer open. Include one compact work item with target, progress, correction and stop. During a long request ask for tomorrow's calendar, switch records and say “Actually, Dayton only.” The original job changes once. The calendar answer arrives independently. In a second run, start two assignments and stop one while the other finishes. Close the tab and return to one current result.
-- [ ] **1C · Test the conversation early.** Make the [dialogue tests](ASSISTANT_CONVERSATION_STANDARD.md#conversation-trials) repeatable on the existing and candidate paths. Instrument first useful response, unnecessary questions, interruption and corrections. Verify scripted behavior locally. When a model allowance is approved, compare anonymized answers on fictional records before broadening access. If it feels robotic or loses the thread, fix that before expanding the tool list.
-- [ ] **1D · Personal assistant text proof.** Once 1B works, test a synthetic external client against a separate [delegation resource](OPENCLAW_ARCHITECTURE.md#personal-assistant-connection). Submit one bounded request, resume by opaque receipt and return status only. Reject cross-account IDs, leaked context, forged approval and retry with changed content. This path is optional for employees. It cannot block ordinary TA collaboration.
+- [x] **1A · One grounded conversation.** Bring a selected call or lead from TA into [chat](../components/assistant-chat.tsx) with an editable context label. Handle casual questions directly. Expose typed reads with current grants. Add transcript and email evidence incrementally. Show the relevant line, conflicting detail or missing source. Open each citation as the employee. Test a different company with the same name.
+- [x] **1B · Keep talking while work runs.** Separate the foreground conversation from a background assignment. Stream safe updates, restore from durable history and keep the composer open. Include one compact work item with target, progress, correction and stop. During a long request ask for tomorrow's calendar, switch records and say “Actually, Dayton only.” The original job changes once. The calendar answer arrives independently. In a second run, start two assignments and stop one while the other finishes. Close the tab and return to one current result.
+- [x] **1C · Test the conversation early.** Make the [dialogue tests](ASSISTANT_CONVERSATION_STANDARD.md#conversation-trials) repeatable on the existing and candidate paths. Instrument first useful response, unnecessary questions, interruption and corrections. Verify scripted behavior locally. When a model allowance is approved, compare anonymized answers on fictional records before broadening access. If it feels robotic or loses the thread, fix that before expanding the tool list.
+- [x] **1D · Personal assistant text proof.** Once 1B works, test a synthetic external client against a separate [delegation resource](OPENCLAW_ARCHITECTURE.md#personal-assistant-connection). Submit one bounded request, resume by opaque receipt and return status only. Reject cross-account IDs, leaked context, forged approval and retry with changed content. This path is optional for employees. It cannot block ordinary TA collaboration.
+
+- [ ] **Live acceptance before Gateway promotion.** Compare blinded fictional cases under an approved trial allowance with employee reviewers. Apply the [release criteria](ASSISTANT_CONVERSATION_STANDARD.md#how-to-judge-a-release).
 
 **Verification** — Reopen the right conversation on a second browser with no repeated request. Keep the original Responses path for new non-enrolled conversations. Block promotion on poor live conversation results even if deterministic tests pass.
 
@@ -105,13 +109,15 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 
 ## Delivery log
 
-**Current position · 1A next.** [Phase 0 evidence and rollback](OPENCLAW_PHASE_ZERO.md) cover the isolated local fixture only. The assistant suite reported 237 passed and 10 skipped. All 8 existing assistant browser checks passed. No employee data, live model, real delivery or production migration.
+**Current position · 2A next on fixtures.** [Phase 1](OPENCLAW_PHASE_ONE.md) adds read-only concurrent lead briefs to ordinary dashboard chat. OpenClaw Gateway enrollment, an approved live-model comparison and actual personal pairing remain open. [Phase 0 evidence and rollback](OPENCLAW_PHASE_ZERO.md) cover the earlier isolated fixture.
 
 | Date | Item | Code | Demonstration |
 | --- | --- | --- | --- |
 | Dec 27, 2026 | 0A | `649cb55`, `5957a54` | Two failing queue probes fixed. Legacy claims, approvals, routine checks, managed wakeups and cleanup verified locally. |
 | Dec 27, 2026 | 0B | `b8195f7`, `6eab66b` | Populated migration, two independent jobs, idempotency, corrections, stale leases, grant loss, disable and drain on disposable PostgreSQL. |
 | Dec 27, 2026 | 0C | `9d4325c` | Windows and Linux paired Gateway tests passed. One authorized answer survived restart. No duplicate or crossed delivery. See [checks and exclusions](OPENCLAW_PHASE_ZERO.md#verification-and-limits). |
+| Dec 27, 2026 | 1A–1B | `9bb257b` | [Vision employee path](OPENCLAW_PHASE_ONE.md) on Responses. Local PostgreSQL, source rechecks, interruption, idempotent revision, targeted stop, second browser, desktop and phone emulation. Continue at 2A. |
+| Dec 27, 2026 | 1C–1D | `bffc365`, `9bb257b` | [Scripted evidence and limits](OPENCLAW_PHASE_ONE.md#verification-and-limits). Windows Gateways, ordinary Responses and synthetic delegation. 245 assistant tests passed and 10 skipped. Live-model review, hosted isolation and real pairing remain open. |
 
 For every completed increment update the current position and append a dated line with the item ID, code revision, evidence link, tested environment, counts including skips, remaining limits and next task. Use [release criteria](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard) and the [run record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run). Keep secrets and private transcripts out of Git.
 

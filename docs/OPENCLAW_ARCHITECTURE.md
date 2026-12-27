@@ -1,5 +1,7 @@
 # OpenClaw integration for TA employees
 
+[Phase 1](OPENCLAW_PHASE_ONE.md) adds read-only lead briefs to existing Responses conversations in [0099](../db/migrations/0099_assistant_lead_briefs.sql). They use a separate table, current TA grants and the company usage ledger. The isolated Gateway path uses only the Phase 0 worker tables on fictional records. The employee Gateway and delegation routes below are still design targets.
+
 **Implementation update · December 27, 2026** — [Phase 0 evidence](OPENCLAW_PHASE_ZERO.md) covers local ownership, storage, paired Gateway reads and recovery. For current schema and runtime details use [0097](../db/migrations/0097_assistant_thread_routes.sql), [0098](../db/migrations/0098_assistant_isolated_jobs.sql) and the [worker runbook](../apps/assistant-worker/README.md). The following design also describes later work.
 
 **Engineering direction · December 27, 2026 · Design only.** The [product plan](OPENCLAW_TEAM_PLAN.md) defines the experience. The [runtime audit](ASSISTANT_RUNTIME_AUDIT.md) describes the current system. Preserve the [acceptance suite](EMPLOYEE_AGENT_ACCEPTANCE.md) and the [earlier package inspection](https://github.com/TailoredAgents/Tailoredagentssite/blob/25e8776/docs/OPENCLAW_ARCHITECTURE.md#runtime-choice-and-evidence) as dated evidence. The shared installation described in that earlier draft is retired.

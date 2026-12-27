@@ -2,6 +2,10 @@
 
 November 10, 2026. Extends the employee assistant release; does not replace its permissions, background grants, documents, routines, or exact email review.
 
+## Dashboard lead briefs · December 27, 2026
+
+The [read-only lead brief](../lib/assistant/lead-brief.ts) has one Sol low request per submitted version, including a correction. It has no callable tools or hosted research. The company reservation and usage totals include these requests. Migration 0099 gives each ledger row exactly one owner, either a chat turn or a brief. An uncertain request retains its reservation. Stopping or correcting work after dispatch cannot reverse provider usage. Existing chat, routine, managed meeting and OpenClaw ownership remain separate. See [operating limits](OPENCLAW_PHASE_ONE.md).
+
 ## Managed meeting pilot
 
 December 15, 2026. The disabled [fictional meeting pilot](EMPLOYEE_AGENT_PILOT.md#reconciliation) uses GPT-6.1 Sol low for the single-meeting control and GPT-6.2 Sol medium for multi-record analysis. [Live trial receipts](EMPLOYEE_AGENT_LIVE.md#spending-and-retention) distinguish cached reads, estimated spending and an unresolved hold. It reserves $1 in the same company ledger, requests a 50-cent provider spending limit and keeps uncertain charges reserved. Check usage against the project invoice before expanding.

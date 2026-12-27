@@ -1,6 +1,6 @@
 # The TA employee assistant
 
-**Implementation update · December 27, 2026** — [Phase 0 passed with fictional data](OPENCLAW_PHASE_ZERO.md). The employee experience described here still awaits implementation and evaluation. Responses remains the default.
+**Implementation update · December 27, 2026** — [Phase 0 passed with fictional data](OPENCLAW_PHASE_ZERO.md). [Phase 1](OPENCLAW_PHASE_ONE.md) adds a selected lead, citations and concurrent read-only work to the employee chat. Responses remains the default. OpenClaw and personal-client trials use fictional data.
 
 **Product decision for implementation planning · December 27, 2026.** Keep one familiar Assistant in TA. Give each enrolled employee a private OpenClaw runtime. Let teammates share selected work through TA and bring the outcome back to the person who asked. Start with two fictional employees, a third person to verify visibility and one real workflow using synthetic records.
 
