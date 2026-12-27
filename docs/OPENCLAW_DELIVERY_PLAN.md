@@ -1,8 +1,8 @@
 # Employee assistant implementation plan
 
-**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Planning complete. Implementation has not started.**
+**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Phase 0 verified locally. Employee intake remains closed.**
 
-**Resume at 0A.** Add failing tests for job ownership in a disposable database. Keep OpenClaw intake off. The first visible product milestone is 1B, where an employee can ask a second question and revise an assignment without leaving the conversation. The first team milestone is 2B, where a completed handoff returns to the sender.
+**Resume at 1A.** Start with one selected fictional call or lead, an editable context label and a citation the employee can open. Use the [phase 0 baseline](OPENCLAW_PHASE_ZERO.md#starting-point-for-conversation-testing). Keep real intake off. The first conversation milestone is 1B, where an employee can ask a second question and revise an assignment without leaving the conversation. The first team milestone is 2B, where a completed handoff returns to the sender.
 
 This is the execution order for the [product plan](OPENCLAW_TEAM_PLAN.md) and [architecture](OPENCLAW_ARCHITECTURE.md). The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) defines how it should feel. [A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) test outcomes. Use the same phase numbers throughout. A checked box records a demonstrated result at the stated level, never a prediction.
 
@@ -37,9 +37,9 @@ After 1B, prototype the optional personal client (1D), hosting (5A) and work app
 
 **Goal** — Two separately bound workers answer for the right employees, fail safely and leave existing users unaffected. A1, A3, A4, A20.
 
-- [ ] **0A · Protect today's assistant.** In [chat integration tests](../lib/assistant/chat.integration.test.ts) reproduce the [queue probe](ASSISTANT_RUNTIME_AUDIT.md#evidence-from-this-audit). Cover valid legacy null, known native state, managed work, a future route and an unknown route in one workspace. Trace [claims and reviews](../lib/assistant/assignments.ts), [ordinary worker](../lib/assistant/chat-worker.ts), [managed queue](../lib/assistant/managed/queue.ts), [stop and resume](../lib/assistant/chat-store.ts), cron, expiry and cleanup. Require positive ownership before dispatch. Test no provider call, charge or state change by the wrong worker. Show that an old paused turn resumes and an old approval still opens.
-- [ ] **0B · Store work independently.** Implement additive migrations for the [record invariants](OPENCLAW_ARCHITECTURE.md#migration-in-this-repository). Backfill only provable thread routes. Isolate new messages, jobs, revisions, attempts, children, usage and events from existing turn constraints. Keep one TA sign-in. Gate new threads by employee and capability. Prove upgrade on a populated fixture, conflicting request rejection, duplicate suppression, lease expiry, stale-worker exclusion and an intake-off restart. Do not reuse the managed meeting table.
-- [ ] **0C · Prove native OpenClaw.** Pin a compatible worker, client and protocol separately from Next.js. Boot two clean local Gateways, one per employee, against a scripted provider. Pair locally. Use one named read through the TA plugin. Record the negotiated capabilities and actual tool context. Swap results deliberately, cut the connection at acknowledgement, restart, revoke one grant, then stop one run. Require one authorized answer and none for the wrong user. Block dynamic tools if a trusted binding cannot be established.
+- [x] **0A · Protect today's assistant.** In [chat integration tests](../lib/assistant/chat.integration.test.ts) reproduce the [queue probe](ASSISTANT_RUNTIME_AUDIT.md#evidence-from-this-audit). Cover valid legacy null, known native state, managed work, a future route and an unknown route in one workspace. Trace [claims and reviews](../lib/assistant/assignments.ts), [ordinary worker](../lib/assistant/chat-worker.ts), [managed queue](../lib/assistant/managed/queue.ts), [stop and resume](../lib/assistant/chat-store.ts), cron, expiry and cleanup. Require positive ownership before dispatch. Test no provider call, charge or state change by the wrong worker. Show that an old paused turn resumes and an old approval still opens.
+- [x] **0B · Store work independently.** Implement additive migrations for the [record invariants](OPENCLAW_ARCHITECTURE.md#migration-in-this-repository). Backfill only provable thread routes. Isolate new messages, jobs, revisions, attempts, children, usage and events from existing turn constraints. Keep one TA sign-in. Gate new threads by employee and capability. Prove upgrade on a populated fixture, conflicting request rejection, duplicate suppression, lease expiry, stale-worker exclusion and an intake-off restart. Do not reuse the managed meeting table.
+- [x] **0C · Prove native OpenClaw.** Pin a compatible worker, client and protocol separately from Next.js. Boot two clean local Gateways, one per employee, against a scripted provider. Pair locally. Use one named read through the TA plugin. Record the negotiated capabilities and actual tool context. Swap results deliberately, cut the connection at acknowledgement, restart, revoke one grant, then stop one run. Require one authorized answer and none for the wrong user. Block dynamic tools if a trusted binding cannot be established.
 
 **Verification** — Show a repeatable offline demonstration, legacy regression results and a kill switch. Disable intake and drain without deleting receipts. No production data or keys.
 
@@ -105,7 +105,13 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 
 ## Delivery log
 
-**Current position · Plan only.** No new runtime or feature is enabled. First coding task is 0A. The six phases above describe work to do, including separately verified integration and release checks.
+**Current position · 1A next.** [Phase 0 evidence and rollback](OPENCLAW_PHASE_ZERO.md) cover the isolated local fixture only. The assistant suite reported 237 passed and 10 skipped. All 8 existing assistant browser checks passed. No employee data, live model, real delivery or production migration.
+
+| Date | Item | Code | Demonstration |
+| --- | --- | --- | --- |
+| Dec 27, 2026 | 0A | `649cb55`, `5957a54` | Two failing queue probes fixed. Legacy claims, approvals, routine checks, managed wakeups and cleanup verified locally. |
+| Dec 27, 2026 | 0B | `b8195f7`, `6eab66b` | Populated migration, two independent jobs, idempotency, corrections, stale leases, grant loss, disable and drain on disposable PostgreSQL. |
+| Dec 27, 2026 | 0C | `9d4325c` | Windows and Linux paired Gateway tests passed. One authorized answer survived restart. No duplicate or crossed delivery. See [checks and exclusions](OPENCLAW_PHASE_ZERO.md#verification-and-limits). |
 
 For every completed increment update the current position and append a dated line with the item ID, code revision, evidence link, tested environment, counts including skips, remaining limits and next task. Use [release criteria](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard) and the [run record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run). Keep secrets and private transcripts out of Git.
 

@@ -1,5 +1,7 @@
 # The TA employee assistant
 
+**Implementation update · December 27, 2026** — [Phase 0 passed with fictional data](OPENCLAW_PHASE_ZERO.md). The employee experience described here still awaits implementation and evaluation. Responses remains the default.
+
 **Product decision for implementation planning · December 27, 2026.** Keep one familiar Assistant in TA. Give each enrolled employee a private OpenClaw runtime. Let teammates share selected work through TA and bring the outcome back to the person who asked. Start with two fictional employees, a third person to verify visibility and one real workflow using synthetic records.
 
 This replaces the [December 26 draft](https://github.com/TailoredAgents/Tailoredagentssite/blob/25e8776/docs/OPENCLAW_TEAM_PLAN.md). Its shared installation, infrastructure estimate and runtime comparison sequence are retired. This is a design decision. [Current employee chat](ASSISTANT_RUNTIME_AUDIT.md) still uses Responses. No pilot, paid usage, new grants or deployment is enabled here.
