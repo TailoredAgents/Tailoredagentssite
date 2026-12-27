@@ -1,5 +1,7 @@
 # How we will know the Agent works
 
+**OpenClaw evaluation · December 27, 2026** — Run the [conversation trials C01–C16](ASSISTANT_CONVERSATION_STANDARD.md#conversation-trials) alongside the applicable A1–A20 cases in the [delivery plan](OPENCLAW_DELIVERY_PLAN.md). Track evidence separately for each runtime. Earlier pilot results apply only to the tested build.
+
 [Delivery plan](EMPLOYEE_AGENT_PLAN.md) · [Engineering decisions](EMPLOYEE_AGENT_ENGINEERING.md)
 
 **December 15, 2026 · Proposed evaluations.** A1–A4 have [local evidence and open gates](EMPLOYEE_AGENT_PILOT.md#reproducible-comparison). The [live fictional trials](EMPLOYEE_AGENT_LIVE.md) partially exercise A2–A4 and a correction. Everyday employee acceptance is pending. A source review, an old Assistant test, a Liftoff result or a successful deploy does not establish TA Agent behavior.

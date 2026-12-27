@@ -74,6 +74,8 @@ Deploy protections before any new intake. Verify all old workers have drained. S
 5. **Correct.** Resolve a job ID explicitly or from an unambiguous reference. Invalidate the old intent revision and unexecuted approvals before interrupting the run. Stop linked children and issue a new lease only after checking existing effects. A stopped job loses its tool authority before cancellation. Target the exact session and run so an unrelated question survives.
 6. **Verify.** A proposed action, an accepted provider request and confirmed delivery are separate facts. Read back each required record independently. Persist a single terminal result with evidence for completed items, open decisions and unresolved items. Settle usage even on interruption. Never replay an uncertain effect through a different engine.
 
+The [OpenClaw session controls](https://docs.openclaw.ai/gateway/protocol/rpc-session-control) document `sessions.steerActive` as disabled by default and restricted to identified human callers. Keep corrections independent of this feature. A paired assistant can submit an authorized revision to TA. TA checks the expected version, withdraws the old authority, requests targeted cancellation and reconciles effects before resuming. Never represent a delegated client as the human operator. Test this during a disconnect and a concurrent desktop edit.
+
 Keep a short database lock for each mutation. Never hold it over an AI or network call. Serializing message sequence numbers must not serialize entire conversations. Test simultaneous employees, two jobs in one conversation and late results from a replaced worker.
 
 ## Company tools, delegation and memory
@@ -135,6 +137,8 @@ The lead checks claims against source records and actual outputs. A disagreement
 **Operations.** Track queue age, worker health, lease loss, unexpected model fallback, stale approvals, unresolved effects, duplicate suppression, orphan children, retention and cost drift. Keep sensitive content out of diagnostics. Separate intake, tools, paid dispatch and cleanup switches. On failure close intake and leases, stop linked work and reconcile outcomes. Keep historical reads and recovery available. Use Responses only for new eligible conversations. Do not downgrade to an old worker that can claim unfamiliar jobs.
 
 ## First implementation checklist
+
+Use the [delivery plan](OPENCLAW_DELIVERY_PLAN.md) for the order of migrations, runtime tests and employee demonstrations. The checks below cover the first two workflows. Apply the [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) alongside record and permission checks.
 
 1. Write regression tests beside [chat integration](../lib/assistant/chat.integration.test.ts) for legacy, managed, new and unknown routes across claim, wakeup, stop and restart. Prove old history and reviews still work. Keep intake off.
 2. Pin a compatible build and prove one offline turn with a trusted tool call. Capture actual session and run identity, effective tools and negotiated protocol. Simulate a lost acknowledgement, missed event and targeted stop.

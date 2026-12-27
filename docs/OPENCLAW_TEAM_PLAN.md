@@ -42,7 +42,7 @@ Give employees a dedicated work experience in the TA app and an optional way to 
 3. Return a discreet status such as “Your brief is ready in the work app.” Keep customer details, files and decisions inside the authenticated app by default. A customer message still requires the applicable TA authorization.
 4. If another employee is involved, the sender's work assistant prepares the normal TA handoff. The recipient's work assistant can help them respond. Neither employee needs the other's personal assistant.
 
-Design the [connection](OPENCLAW_ARCHITECTURE.md#personal-assistant-connection) alongside the assignment service. After stage 1, verify a simulated text request and status lookup. Add corrections and team scenarios as their TA capabilities pass. Test live voice and each paired device separately at stage 5. No live connection is enabled by this plan.
+Design the [connection](OPENCLAW_ARCHITECTURE.md#personal-assistant-connection) alongside the assignment service. Once the foreground chat and background assignment work in stage 1, verify a simulated text request and status lookup. Add corrections and team scenarios as their TA capabilities pass. Test live voice and each paired device separately at stage 5. No live connection is enabled by this plan.
 
 ## The first whole assignment
 
@@ -84,6 +84,8 @@ Start with direct answers and one background lead for substantial work. The lead
 These examples never assign permissions. Keep the chat fast for everyday work. Avoid a standing group of agents rereading the same inbox.
 
 ## Rollout and exit tests
+
+The [delivery plan](OPENCLAW_DELIVERY_PLAN.md) tracks the work and evidence within these stages. Use the [conversation trials](ASSISTANT_CONVERSATION_STANDARD.md#conversation-trials) from the first chat prototype. An employee should be able to think aloud, ask an unrelated question and change an assignment without learning commands.
 
 | Stage | Build in this order | Demonstration required |
 | --- | --- | --- |

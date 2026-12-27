@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+**Employee assistant implementation · December 27, 2026** — Use the [phased checklist and delivery log](OPENCLAW_DELIVERY_PLAN.md) to resume work. The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) adds tests for judgment, interruptions, corrections and quiet follow-through alongside the existing business acceptance cases. All new stages are planned.
+
 **Employee assistant direction · December 27, 2026** — The [team plan](OPENCLAW_TEAM_PLAN.md) and [integration design](OPENCLAW_ARCHITECTURE.md) specify one isolated OpenClaw Gateway per enrolled employee, managed from one build. Keep chat, records, permission checks and team handoffs in TA. The December 26 shared installation draft is superseded. Start with two fictional employees, safe routing and a sourced answer, then verify a reviewed handoff and return. Design only. Responses remains the default. The managed pilot evidence below is specific to its original runtime.
 
 December 27, 2026 — The [optional personal assistant connection](OPENCLAW_TEAM_PLAN.md#ask-from-a-personal-assistant) would let a paired employee start a TA assignment and hear a discreet status while work and approvals stay in TA. This is planned separately from current Operations and Mail access. Test a fictional text request before voice and wearables.
