@@ -45,6 +45,7 @@ export async function briefEvidence(p: Principal, id: string, sources: boolean) 
     const lead = await getLead(context, id);
     if (!lead) throw new Error('Missing lead');
     const records: BriefCitation[] = [];
+    const sourceIds: string[] = [];
     const add = (kind: BriefCitation['kind'], date: string, url: string, value?: string | null) => {
       const quote = value?.trim().slice(0, 2400);
       if (quote) records.push({ kind, date, url, quote });
@@ -81,20 +82,24 @@ export async function briefEvidence(p: Principal, id: string, sources: boolean) 
           ).rows[0]?.id;
           if (callId) {
             const call = await getVoiceCall(context, callId);
-            if (call.sourceId === phone.id && call.conversationId === phone.conversation_id)
-              add('Call', call.createdAt, inbox(phone), call.recording?.transcript);
+            if (call.sourceId === phone.id && call.conversationId === phone.conversation_id && call.recording?.transcript?.trim()) {
+              sourceIds.push(phone.id);
+              add('Call', call.createdAt, inbox(phone), call.recording.transcript);
+            }
           }
         }
         const email = allowed.find((row) => row.channel === 'email' && row.mailbox_id && row.thread_id);
         if (email) {
           const page = await getMailThreadHistory(context, email.mailbox_id!, email.thread_id!, { limit: 10 });
+          const prior = records.length;
           for (const m of page.messages.filter((m) => m.direction === 'inbound').slice(-2))
             add('Email', m.createdAt, inbox(email), m.text);
+          if (records.length > prior) sourceIds.push(email.id);
         }
       }
     }
     const evidence = { lead: choice.label, status: lead.status, records };
-    return { evidence, hash: createHash('sha256').update(JSON.stringify(evidence)).digest('hex') };
+    return { evidence, sourceIds, hash: createHash('sha256').update(JSON.stringify(evidence)).digest('hex') };
   });
 }
 

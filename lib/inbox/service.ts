@@ -197,7 +197,7 @@ export async function prepareDraftSave(context: DashboardContext, raw: unknown) 
       if(!draftRevisionMatches(current,input.expectedDraft))throw new InboxInputError('Your private draft changed. Read it again before saving.');
     }
     const saved=await db.query<{id:string;updated_at:Date}>(
-      `INSERT INTO inbox_drafts(id,workspace_id,mailbox_id,thread_key,author_user_id,recipient,subject,body,reply_to_message_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(workspace_id,mailbox_id,thread_key,author_user_id) DO UPDATE SET recipient=EXCLUDED.recipient,subject=EXCLUDED.subject,body=EXCLUDED.body,reply_to_message_id=EXCLUDED.reply_to_message_id,updated_at=now() RETURNING id,updated_at`,
+      `INSERT INTO inbox_drafts(id,workspace_id,mailbox_id,thread_key,author_user_id,recipient,subject,body,reply_to_message_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(workspace_id,mailbox_id,thread_key,author_user_id) DO UPDATE SET recipient=EXCLUDED.recipient,subject=EXCLUDED.subject,body=EXCLUDED.body,reply_to_message_id=EXCLUDED.reply_to_message_id,vision_sources=NULL,updated_at=now() RETURNING id,updated_at`,
       [
         randomUUID(),
         context.workspace.id,

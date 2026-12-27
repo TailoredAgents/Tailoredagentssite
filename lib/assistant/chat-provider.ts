@@ -66,10 +66,10 @@ export async function reserveAllowance(db:import('pg').PoolClient,p:Principal,re
   return month;
 }
 
-export async function fetchChatResponse(serialized:string){
+export async function fetchChatResponse(serialized:string,signal?:AbortSignal){
  if(!process.env.OPENAI_API_KEY?.trim())throw new AssistantError('not_configured','Chat is unavailable.',503);
  const response=await fetch('https://api.openai.com/v1/responses',{
-  method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(60000),
+  method:'POST',redirect:'error',cache:'no-store',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000),
   headers:{authorization:`Bearer ${process.env.OPENAI_API_KEY.trim()}`,'content-type':'application/json'},body:serialized,
  });
  if(!response.ok){await response.body?.cancel();throw new AssistantError('provider_unavailable','The AI service could not finish this reply. Check the activity before repeating any work.',503);}
