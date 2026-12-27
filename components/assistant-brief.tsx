@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Building2, ChevronDown, CornerDownRight, X } from 'lucide-react';
 import { briefActive, type LeadBrief, type LeadChoice } from '@/lib/assistant/chat-contract';
 import { targetFor, type Selection } from '@/lib/assistant/brief-target';
+import { Deliverables } from './assistant-deliverables';
 import { TeamComposer } from './assistant-team';
 import styles from './assistant-brief.module.css';
 
@@ -181,11 +182,13 @@ const progress = {
 export function BriefCard({
   brief: b,
   handoff,
+  work,
   choose,
   stop,
   busy,
 }: {
   brief: LeadBrief;
+  work?: {canWrite:boolean};
   handoff?: { threadId: string; onSaved: () => void };
   choose: (s: Selection) => void;
   stop: () => void;
@@ -243,6 +246,7 @@ export function BriefCard({
               Stop brief
             </button>
           )}
+          {work && b.status === 'completed' && <Deliverables briefId={b.id} canWrite={work.canWrite}/>}
           {handoff && b.status === 'completed' && b.citations.length > 0 && (
             <TeamComposer {...handoff} briefId={b.id} label={b.label} />
           )}

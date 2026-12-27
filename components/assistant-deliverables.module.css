@@ -1,0 +1,140 @@
+.questions,
+.dialog,
+.paper {
+  min-width: 0;
+  color: var(--workspace-ink);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.dialog {
+  width: min(39rem, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  margin: auto;
+  box-sizing: border-box;
+  background: var(--workspace-surface);
+  border: 1px solid var(--workspace-line);
+  border-radius: 18px;
+  padding: clamp(14px, 4vw, 24px);
+  box-shadow: 0 18px 60px #0d244329;
+}
+.dialog::backdrop {
+  background: #0b152980;
+}
+.questions,
+.dialog form,
+.questions form,
+.dialog label,
+.questions label {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.questions {
+  margin-block: 1.25rem;
+  padding-block: 1rem;
+  border-block: 1px solid var(--workspace-line);
+}
+.dialog :is(h3, h4, p, small),
+.questions :is(h3, p, small) {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.dialog :is(form, p, h4, small, details, .actions),
+.paper :is(form, small, p) {
+  display: block;
+  margin-block: 10px;
+}
+.dialog form,
+.paper form {
+  display: grid;
+  gap: 8px;
+}
+.paper {
+  padding: 14px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 12px;
+  background: var(--workspace-soft);
+  margin-block: 12px;
+}
+.paper hr {
+  border: 0;
+  border-top: 1px solid var(--workspace-line);
+  margin: 16px 0;
+}
+.paper summary {
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.heading,
+.actions,
+.dialog .actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.heading h3 {
+  flex: 1;
+}
+.questions small,
+.dialog small {
+  color: var(--workspace-muted);
+}
+.dialog :is(select, input, textarea),
+.questions :is(input, select, textarea) {
+  background: var(--workspace-surface);
+  color: inherit;
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  padding: 10px;
+  font: inherit;
+}
+.questions button,
+.dialog button,
+.dialog form button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  padding: 9px 14px;
+  min-height: 40px;
+  max-width: 100%;
+  font: inherit;
+  cursor: pointer;
+  border: 1px solid var(--workspace-line);
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
+  border-radius: 10px;
+}
+.dialog button.primary,
+.dialog form button.primary {
+  background: #2155bd;
+  color: white;
+  border-color: transparent;
+  font-weight: 600;
+}
+.dialog button:hover,
+.questions button:hover {
+  border-color: var(--workspace-blue);
+}
+.check {
+  border-inline-start: 3px solid var(--workspace-blue);
+  padding-inline-start: 12px;
+}
+.paper a {
+  color: var(--workspace-blue);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dialog [role='alert'],
+.questions [role='alert'] {
+  color: var(--workspace-ink);
+  padding: 10px;
+  border-inline-start: 3px solid #bd721c;
+}

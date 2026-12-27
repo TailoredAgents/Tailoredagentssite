@@ -71,7 +71,7 @@ test('Vision team handoff returns to the sender after manual completion', async 
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
     await chat.getByRole('button', { name: 'Hand off to a teammate' }).click({ timeout: 20000 });
     const modal = page.getByRole('dialog', { name: 'Prepare team handoff' });
-    await modal.getByRole('combobox',{name:'Teammate'}).selectOption('phase-two-receiver');
+    await modal.getByRole('combobox', { name: 'Teammate' }).selectOption('phase-two-receiver');
     await modal.getByLabel('What should they do?').fill(summary);
     await modal.getByLabel('Shared context').fill('First site only.');
     await modal.locator('[name=dueAtLocal]').fill('2031-12-01T12:00');
@@ -112,9 +112,121 @@ test('Vision team handoff returns to the sender after manual completion', async 
     await page.reload();
     await expect(chat.getByText('Tuesday is available.', { exact: true })).toHaveCount(1);
     expect(await count()).toBe(1);
+    await exerciseSavedWork(page);
+    await exerciseQuestions(page, receiver, peer, info.project.name, baseURL!);
   } finally {
     await recipient.close();
     await third.close();
     await db.end();
   }
 });
+
+async function exerciseSavedWork(page: Page) {
+  const open = page.getByRole('button', { name: 'Brief & reply', exact: true });
+  await open.click();
+  const panel = page.getByRole('dialog', { name: 'Brief and reply' });
+  await expect(panel).toContainText('Link an incoming email');
+  await panel.getByRole('button', { name: 'Close work' }).click();
+  // The password-only browser fixture has no Mail login. Exercise the remaining
+  // UI with a scripted contract. The database tests run the real save path.
+  const sourceId = randomUUID(),
+    versions: Record<string, unknown>[] = [];
+  await page.route('**/api/assistant/deliverables*', async (route) => {
+    const req = route.request();
+    if (req.method() === 'GET') {
+      if (!req.url().includes('briefId=')) return route.continue();
+      return route.fulfill({
+        json: { enabled: true, reviewEnabled: true, sources: [{ id: sourceId, label: 'Demo thread' }], versions },
+      });
+    }
+    const data = req.postDataJSON();
+    if (data.operation === 'prepare')
+      versions.unshift({
+        sourceId,
+        version: versions.length + 1,
+        id: data.id,
+        state: 'prepared',
+        current: true,
+        draftOK: true,
+        hash: 'a'.repeat(64),
+        instruction: data.instruction,
+        proposal: {
+          to: 'casey@example.test',
+          title: 'Discovery',
+          subject: 'Re: Discovery',
+          brief: versions.length ? 'Dayton only.' : 'Confirm the pilot.',
+          reply: 'Could we confirm the pilot?',
+          references: [{ index: 0, quote: 'Dayton first.' }],
+          links: ['/dashboard/inbox'],
+        },
+      });
+    if (data.operation === 'save')
+      Object.assign(versions[0], { state: 'saved', fileId: randomUUID(), fileOK: true });
+    if (data.operation === 'review')
+      Object.assign(versions[0], { review: 'issues', issues: ['Pricing needs confirmation.'] });
+    return route.fulfill({ json: { ok: true } });
+  });
+  await open.click();
+  await panel.getByRole('button', { name: 'Prepare preview' }).click();
+  await expect(panel).toContainText('casey@example.test');
+  await panel.getByRole('button', { name: 'Save PDF and unsent draft' }).click();
+  await panel.getByRole('button', { name: 'Run independent check' }).click();
+  await expect(panel).toContainText('Pricing needs confirmation.');
+  await panel.getByLabel('What should change in both?').fill('Actually, Dayton only.');
+  await panel.getByRole('button', { name: 'Revise both' }).click();
+  await expect(panel).toContainText('Version 2');
+  await expect(panel).toContainText('Earlier versions');
+  expect(await panel.evaluate((d) => d.scrollWidth <= d.clientWidth + 1)).toBe(true);
+  await panel.getByRole('button', { name: 'Close work' }).click();
+  await page.unroute('**/api/assistant/deliverables*');
+}
+async function exerciseQuestions(page: Page, receiver: Page, peer: Page, viewport: string, base: string) {
+  const fileName = 'Research-' + viewport + '.txt',
+    source = 'Fictional lead evidence';
+  const upload = await page.request.post('/api/assistant/documents', {
+    headers: { origin: base, 'idempotency-key': randomUUID(), 'x-file-name': fileName },
+    data: Buffer.from(source),
+  });
+  expect(upload.status()).toBe(202);
+  const file = (await upload.json()).document;
+  const api = '/api/assistant/deliverables';
+  await expect
+    .poll(
+      async () =>
+        (await (await page.request.get(api + '?options=1')).json()).files?.some(
+          (f: { id: string }) => f.id === file.id,
+        ),
+      { timeout: 25000 },
+    )
+    .toBe(true);
+  const work = '/dashboard/assistant?view=work';
+  await page.goto(work);
+  const text = 'Restricted date for ' + viewport;
+  await page.getByRole('button', { name: 'Ask privately' }).click();
+  const modal = page.getByRole('dialog', { name: 'Ask privately' });
+  await modal.getByRole('combobox', { name: 'Teammate' }).selectOption('phase-two-receiver');
+  await modal.getByRole('textbox', { name: 'Question' }).fill(text);
+  await modal.getByRole('combobox', { name: /Private file/ }).selectOption(file.id);
+  await modal.getByRole('button', { name: 'Share privately' }).click();
+  await expect(modal).not.toBeVisible();
+  const id = (await (await page.request.get(api + '?questions=1')).json()).items.find(
+    (i: { question: string }) => i.question === text,
+  ).id;
+  const target = api + '?file=' + id;
+  expect((await peer.request.get(target)).status()).toBe(404);
+  expect((await peer.request.get(api + '?questions=1&id=' + id)).status()).toBe(200);
+  expect((await (await peer.request.get(api + '?questions=1&id=' + id)).json()).items).toEqual([]);
+  await receiver.goto(work);
+  await receiver.locator('summary').filter({ hasText: text }).click();
+  expect((await (await receiver.request.get(target)).body()).toString()).toBe(source);
+  await receiver.getByLabel('Private reply').fill('Tuesday works.');
+  await receiver.getByRole('button', { name: 'Reply privately' }).click();
+  await expect(receiver.getByText(/You · Tuesday works/)).toBeVisible();
+  await page.reload();
+  await page.locator('summary').filter({ hasText: text }).click();
+  await expect(page.getByText(/receiver · Tuesday works/)).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Withdraw access' }).click();
+  await expect(page.locator('summary').filter({ hasText: text })).toHaveCount(0);
+  expect((await receiver.request.get(target)).status()).toBe(404);
+}
