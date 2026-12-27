@@ -10,7 +10,7 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
-**Founding team Agent direction** — [OpenClaw team plan](OPENCLAW_TEAM_PLAN.md) and [integration design](OPENCLAW_ARCHITECTURE.md) target one shared Gateway, individual assistants and shared business work inside TA. First prove local routing and recovery with two fictional accounts, then compare the built-in and native Codex runtimes. Planning and package inspection only. Responses remains the default. The managed pilot evidence below is specific to its original runtime.
+**Employee assistant direction · December 27, 2026** — The [team plan](OPENCLAW_TEAM_PLAN.md) and [integration design](OPENCLAW_ARCHITECTURE.md) specify one isolated OpenClaw Gateway per enrolled employee, managed from one build. Keep chat, records, permission checks and team handoffs in TA. The December 26 shared installation draft is superseded. Start with two fictional employees, safe routing and a sourced answer, then verify a reviewed handoff and return. Design only. Responses remains the default. The managed pilot evidence below is specific to its original runtime.
 
 December 27, 2026 — The [assistant runtime audit](ASSISTANT_RUNTIME_AUDIT.md) traces the existing stack, scopes and handoffs. Targeted TA checks passed locally with fictional data. A queue probe confirmed the ordinary worker can claim an unfamiliar runtime marker. Separate runtime ownership before adding new work. No OpenClaw integration or production change was made.
 

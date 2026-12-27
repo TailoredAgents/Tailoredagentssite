@@ -1,6 +1,6 @@
 # Employee Agent engineering plan
 
-**Current implementation target** — Use the [OpenClaw integration design](OPENCLAW_ARCHITECTURE.md) for new team trials. The direct managed Agents API design below documents the previous approach, its remaining tests and reusable TA services. Existing jobs retain their runtime.
+**Current implementation target** — Use the [OpenClaw integration design](OPENCLAW_ARCHITECTURE.md) for isolated employee runtimes and a separate assignment queue. The direct managed Agents API design below documents the previous approach, its remaining tests and reusable TA services. Existing jobs retain their runtime.
 
 [Product and sequence](EMPLOYEE_AGENT_PLAN.md) · [Verification](EMPLOYEE_AGENT_ACCEPTANCE.md)
 

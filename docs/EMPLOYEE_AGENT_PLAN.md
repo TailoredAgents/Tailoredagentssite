@@ -1,6 +1,6 @@
 # From Assistant to Agent
 
-**Current direction** — The [founding team plan](OPENCLAW_TEAM_PLAN.md) supersedes the runtime choice and next implementation order below. Keep the employee experience and acceptance cases. Evaluate self-hosted OpenClaw before further expansion of the direct managed pilot. The original plan and dated results remain available for comparison.
+**Current direction** — The [employee assistant plan](OPENCLAW_TEAM_PLAN.md) supersedes the runtime choice and next implementation order below. Evaluate a private OpenClaw Gateway per enrolled employee and share work through TA. Keep the employee experience and acceptance cases. The original managed pilot plan and dated results remain available for comparison.
 
 **Proposed December 15, 2026 · Tailored Agents internal product**
 

@@ -1,6 +1,6 @@
 # Tailored Agents internal operating system
 
-**Current employee Agent sequence** — Follow the [OpenClaw rollout](OPENCLAW_TEAM_PLAN.md#rollout-and-exit-tests) for the trusted founding team. Start with a local two-person routing and recovery test. Keep the original [acceptance matrix](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) and all existing employee paths during evaluation. The dated proposal below records the previous sequence.
+**Current employee Agent sequence · December 27, 2026** — Follow the [OpenClaw rollout](OPENCLAW_TEAM_PLAN.md#rollout-and-exit-tests). First isolate existing jobs and test two fictional employees on separate private Gateways. Prove a sourced answer while chat stays responsive, then return a completed CRM handoff to the sender. Keep the [acceptance matrix](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) and all existing employee paths during evaluation. The dated proposal below records the previous sequence.
 
 **December 15 employee Agent proposal.** Follow the [delivery sequence](EMPLOYEE_AGENT_PLAN.md#delivery-order) for the next assistant iteration. Start with a read-only managed session on fictional meeting data, then prove an entire delegated assignment before expanding access. The [acceptance matrix](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) tracks the required demonstrations. Earlier assistant milestones below describe the existing foundation.
 

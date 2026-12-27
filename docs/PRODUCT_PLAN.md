@@ -8,7 +8,7 @@ This document is the durable product and implementation plan for the Tailored Ag
 
 ## Product direction
 
-**Founding team Agent** — The [OpenClaw plan](OPENCLAW_TEAM_PLAN.md) keeps one assistant per person in TA, with shared company knowledge, accountable handoffs and optional specialist help. OpenClaw is the planned runtime for internal evaluation. Current employee access, spending and software behavior are unchanged.
+**Employee assistant · December 27, 2026** — The [OpenClaw plan](OPENCLAW_TEAM_PLAN.md) gives each enrolled employee a private runtime in the existing TA experience. A person can ask from a record, correct a background assignment and receive a teammate's outcome in the same conversation. TA owns shared records, audiences, approvals and delivery. Current employee access, spending and software behavior are unchanged.
 
 **December 15, 2026 · Employee Agent proposal.** Give every employee one private place to delegate outcomes, correct ongoing work and leave standing responsibilities. Keep decisions and verified results connected to the records people already use. The [migration plan](EMPLOYEE_AGENT_PLAN.md) covers the intended experience and rollout. The current Assistant remains the baseline.
 

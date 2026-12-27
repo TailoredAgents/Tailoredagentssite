@@ -1,107 +1,94 @@
-# OpenClaw for the founding team
+# The TA employee assistant
 
-**Planning decision against TA `00dbaaa`.** Make self-hosted OpenClaw the target for employee agent work. Keep the existing Tailored Agents dashboard and iPhone experience. Start with one shared installation, an assistant for each participating founder and OpenAI models. Responses still handles regular chat. No OpenClaw service is running as a result of this plan.
+**Product decision for implementation planning · December 27, 2026.** Keep one familiar Assistant in TA. Give each enrolled employee a private OpenClaw runtime. Let teammates share selected work through TA and bring the outcome back to the person who asked. Start with two fictional employees, a third person to verify visibility and one real workflow using synthetic records.
 
-[Engineering design and research](OPENCLAW_ARCHITECTURE.md) · [Existing employee experience](EMPLOYEE_AGENT_PLAN.md) · [Acceptance cases A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md)
+This replaces the [December 26 draft](https://github.com/TailoredAgents/Tailoredagentssite/blob/25e8776/docs/OPENCLAW_TEAM_PLAN.md). Its shared installation, infrastructure estimate and runtime comparison sequence are retired. This is a design decision. [Current employee chat](ASSISTANT_RUNTIME_AUDIT.md) still uses Responses. No pilot, paid usage, new grants or deployment is enabled here.
 
-See the [current assistant audit](ASSISTANT_RUNTIME_AUDIT.md) for the working handoff services, local checks and migration constraints. A shared Gateway assumes one trusted group. Revisit that choice before adding confidential personal tools or independently controlled devices.
+[Engineering design](OPENCLAW_ARCHITECTURE.md) · [Current interface](ASSISTANT_WORKSPACE_UI.md) · [Acceptance cases](EMPLOYEE_AGENT_ACCEPTANCE.md)
 
 ## What the team gets
 
-Everyone works from the same company records and can pick up shared work. Each person can still say “my calls”, set a different writing style and get reminders on their own schedule. A teammate can see what happened, who agreed to do what and what needs a decision without reading a long conversation.
+**Open the record, ask for an outcome, keep working.** The assistant should be useful from a call, an email, a lead or a meeting without asking someone to copy context into a blank chat. People sign in to TA once. They never have to pick a model, switch to a specialist, run a command or learn how a Gateway works.
 
-**The team shares information. Every action still has an owner.** Use one trusted team environment. Separate workspaces keep context organized. We do not need five servers, five company databases or a second employee login. The application should show the acting person and sending account before an external action. A founder seeing a deal does not imply that they intend to sign it, change someone else's preferences or send from another mailbox.
-
-| In the existing Assistant | Proposed experience |
+| In TA | Proposed behavior |
 | --- | --- |
-| Chat | One point of contact. Ask from a selected customer, conversation or meeting. See sources, correct the assignment and return from another device. No model or specialist picker required. |
-| My work | Keep one review queue. Show the next step, who is responsible, what is waiting and when the agent will check again. Include pause, cancel and correction. |
-| Shared work | Put an editable brief, source links, decisions and next owner on the existing relationship or handoff. Show it in Home where applicable. A teammate can ask their own assistant to continue. |
-| Files and Inbox | Open the saved version or unsent draft directly. Keep earlier versions identifiable. Recheck changes before anyone approves delivery. |
-| Activity | Show what the assistant used, actions actually taken and any remaining uncertainty. Keep retries, runtime, costs and technical diagnostics available separately. |
+| Ask from a record | Open a private conversation with the selected record visible above the composer. Show company, location and source. Let the employee remove or change it. Opening chat prepares context and sends nothing. |
+| Chat | A short question gets a direct answer. For longer work, show a compact, live assignment with the current outcome, owner and next decision. Leave the composer available. Keep tool calls and retries in Activity. |
+| My work | Put decisions first. Separate work in progress, requests received, requests sent and completed results. The same item opens from the conversation and Home. Show the actual next check for a watch. |
+| Home and relationship | A handoff appears once with sender, recipient, next action, due time, status and audience. Open the source, accept or return the outcome here even if the assistant is offline. |
+| Files and Inbox | Open the actual saved file version and unsent draft. An edited draft stays intact. A changed attachment or recipient invalidates the old approval. |
+| Phone | Keep the same conversation, approvals and work history. A discreet alert opens the right record after authentication. Preserve dictation and correction. Verify push and closed-app recovery separately. |
 
-Existing records keep their current sharing settings. Use shared company knowledge for approved practices. If an existing record needs broader access, change it once through the normal account or sharing controls. This plan grants no access and bulk-imports no old employee mail, chats or personal memory.
+### Keep the right context in view
+
+The active company or project stays visible in the conversation and on every share or action preview. If a person opens another customer, offer a separate conversation with that record selected. Never silently move a pending job to the most recently opened customer. A correction like “Dayton only” targets the referenced assignment. If two fit, ask which one. “What’s on my calendar?” can proceed independently.
+
+An employee can pause or stop a specific assignment without interrupting other work. Explain what already happened and what still needs reconciliation. A progress message can change. A saved result has an identifiable version. A transfer to another person shows who actually accepted it.
+
+### Keep routine work quick
+
+Answer a simple question in place. Open a saved draft or file directly from the reply. Use the existing TA review once for a change that needs it. Show the acting account, exact contents, audience and consequence together. Avoid a second approval in a separate assistant console. If the request lacks a necessary detail, ask only for that detail and continue the independent work.
+
+Let employees teach the assistant a reusable method. “Use this format for my discovery briefs” belongs to the employee. “Use it for the team” prepares a version for the company knowledge publication flow. Keep client examples, confidential notes and one-time exceptions out of the reusable method. Learning a procedure never authorizes a new action.
 
 ## The first whole assignment
 
-Use two fictional founders, one selected call, a team meeting with an incomplete transcript, a CRM lead and a simulated email thread. Include an unrelated business with a similar name. The first test should feel like a normal day in Outreach.
+Use Northline Freight and a similarly named unrelated prospect, a partial call transcript, a later email, a private negotiation note and a teammate with the same role as the recipient. All names and records in the demonstration are fictional.
 
-> Alex asks, “What did we agree to on this call? Check the last email, draft the follow-up, and get Jeffrey ready for discovery. Let me know tomorrow if we still need a date.”
+> Alex, from a selected call: “Prepare the follow-up, ask Jeffrey to get discovery ready by Friday, and remind me if we still need a date.”
 
-1. Alex's agent checks the selected call, permitted correspondence and relationship. It links to the specific passage supporting each commitment. If the caller only suggested a date, the calendar stays unchanged.
-2. The agent prepares a private Inbox reply and a team brief. It lists the unresolved question and proposes a handoff to Jeffrey. It offers the next review required by Alex's current settings. No prospect is contacted.
-3. Alex says, “Actually, just the Dayton location. Leave price open.” Both proposed outputs change. Any prior review is stale. A concurrent human edit is preserved.
-4. Once authorized, Jeffrey sees a single handoff on Home. His agent can read the shared record, answer “what do I need to ask?” and propose available times. Jeffrey accepts ownership through the existing workflow. Alex retains the watch unless explicitly transferred.
-5. An inbound reply arrives. “Sounds good” leaves the watch open. A confirmed booking closes it once. If no date arrives by the agreed time, Alex gets one in-app reminder subject to his preferences. A worker restart must not repeat the handoff or reminder.
+1. **Answer from evidence.** The call suggested two locations. A later reply confirms Dayton first. Show links to the supporting records, explain the gap and leave the calendar alone.
+2. **Stay available.** While preparation runs, Alex asks about tomorrow's calendar and then says “Dayton only. Leave price open.” Answer the unrelated question and apply the correction only to the active brief and draft. A previous review becomes stale.
+3. **Preview the audience.** Display the exact next step, due time, Jeffrey and the words “Visible to the CRM team.” The private note, private chat, unsent reply and any inaccessible sources stay out. A separate restricted question is a later capability. If the request is confidential, never substitute a team-visible handoff.
+4. **Pass the work.** After the required review, TA creates one pending handoff. Jeffrey sees it on Home and can ask his own assistant for help using his permissions. Only Jeffrey can accept and complete it. Acceptance transfers responsibility for this next step. The deal owner and Alex's reminder stay unchanged.
+5. **Close the loop.** Jeffrey records a factual outcome. Alex receives one update in the original conversation, even after both browsers close and a worker restarts. A returned discovery checklist completes the handoff. Only a confirmed booking closes the separate date watch. No customer receives a message.
 
-This is the **end-to-end target**. The first build stops after a verifiable read-only answer. Add each consequence after testing it separately. The existing [handoff](EMPLOYEE_AGENT_HANDOFFS.md), [booking](EMPLOYEE_AGENT_BOOKINGS.md) and [reviewed reply](EMPLOYEE_AGENT_COMMUNICATIONS.md) trials provide fixtures and result checks. They did not exercise OpenClaw.
+A useful first demonstration ends after the read-only answer. The first **team release** ends with a verified return to Alex. It can run with a text brief, simulated communications and no automated reminder until the separate watch test passes.
+
+## Who can see what
+
+| Work | Audience and authority |
+| --- | --- |
+| Private assistance | One employee and their authorized assistant. Personal memory, drafts, files and connected tools stay scoped to their account. Infrastructure administration remains a privileged role. |
+| CRM next step | The existing authorized CRM audience. Naming a recipient assigns accountability. It does not restrict readership to the two people involved. |
+| Restricted request, later | Named participants only, with explicit access to each included version. Support questions and replies outside a CRM record. Show the sharing boundary before publication. |
+| Company practice | The owner intentionally publishes a version of guidance for an audience. Private preferences and source conversations never become company practice automatically. |
+| Project team, later | A membership-controlled record can collect shared milestones, questions and documents. Its assistant gets only the project’s approved resources, a named human sponsor and a stop condition. Add this when a recurring need outgrows handoffs. |
+
+An assistant may surface a request and prepare help for its own user. A colleague cannot borrow the recipient's authority, send from their mailbox, use their computer or accept work on their behalf. Internal publication and external communication are separate decisions.
 
 ## One assistant per person, specialists on demand
 
-| Starting focus | Example responsibility | Where to verify it |
-| --- | --- | --- |
-| Alex · Outreach | Review today's permitted callbacks and prepare contact notes | Call history, follow-up tasks and Outreach |
-| Devon · Introductions | Identify missing details before a discovery handoff | Relationship and team calendar |
-| Jeffrey · Sales and delivery | Prepare a meeting brief, surface conflicting promises and collect next steps | Meetings, deal and shared handoff |
-| Austin · Engineering and sales | Compare a solution brief with open service issues | Projects, Services and source records |
-| Conner · Finance | Explain a discrepancy and identify the source entries | Existing authorized statement view, read-only |
+Start with direct answers and one background lead for substantial work. The lead owns the deliverable. Add a reviewer first for conflicting evidence, calculations or important files. Add research and drafting help when measurements show better results. Each helper receives a limited brief, inherits the remaining time and budget, and returns evidence to the lead. The employee gets one reconciled answer with unresolved differences called out.
 
-These are starting examples. Each person can change focus. Enroll by stable account ID. Names and focus labels never select permissions.
-
-Start with a single agent doing the work. Add two reusable specialists when a task benefits from independent work. A researcher returns facts, dates and sources. A reviewer checks a draft against the evidence, identifies omissions and disputes unsupported claims. The requesting assistant decides what to report and verifies the actual saved result. Test an intentional disagreement and a failed specialist. Keep a specialist only if it improves correctness or saves meaningful human time at an acceptable cost.
-
-Use the same pattern later for opportunity preparation, operational follow-through and finance analysis. An ongoing company responsibility has a named human sponsor, a next check and a stop condition. Avoid ten permanent agents polling the same inbox.
-
-## Why this design
-
-| Choice | Decision and trade-off |
+| Team need | Useful outcome to verify |
 | --- | --- |
-| Full OpenClaw | It runs the conversations, chooses tools, maintains working context and delegates. We operate the service, test upgrades and recover state. A simple switch of model URL would leave most of the custom loop in place. |
-| OpenAI | Use a dedicated API project for measurable trials. Compare the built-in OpenClaw runtime and native Codex on the same model. A ChatGPT Business subscription is optional. [OpenClaw authentication](https://docs.openclaw.ai/providers/openai/authentication) |
-| ChatGPT Business | [Personal dots](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot) and [workspace agents](https://help.openai.com/en/articles/20001143-chatgpt-workspace-agents-for-enterprise-and-business) are a lower-maintenance alternative if the team prefers to work inside ChatGPT. Avoid introducing a second place to track commitments during this pilot. |
-| Existing TA software | Keep authenticated access, shared business truth, reviews, schedules, delivery, financial controls and verified results in one place. Reuse the current Assistant as the comparison and fallback. |
-| OpenClaw Enterprise | Revisit for multiple independent companies or stronger administrative separation. A trusted founding team fits [one shared Gateway](https://docs.openclaw.ai/start/multiplayer). This decision covers internal work only. |
+| Outreach and introductions | Today's callbacks with reasons, conflicting commitments and the next person to involve |
+| Sales and delivery | Discovery brief, outstanding questions, private follow-up draft and an accountable next step |
+| Engineering | A scoped prototype using samples, tests and a reviewable change set in a disposable environment |
+| Finance | A read-only explanation of a discrepancy with source entries and explicitly unknown amounts |
+
+These examples never assign permissions. Keep the chat fast for everyday work. Avoid a standing group of agents rereading the same inbox.
 
 ## Rollout and exit tests
 
-Each stage ends with a working demonstration. A failed stage leaves prior paths usable.
-
-| Stage | Deliverable | Evidence needed to advance |
+| Stage | Build in this order | Demonstration required |
 | --- | --- | --- |
-| 0 · Local feasibility | Pin the runtime, isolate worker routing, pair the local client, route two synthetic accounts to their own agents and simulate provider responses. | No production credentials. Prove run identity, tool restrictions, duplicate suppression, interruption and cleanup. A1, A3, A4, A20. |
-| 1 · Read-only | Answer from a selected call or meeting, latest thread and lead. Compare the two OpenClaw runtimes with Responses. | Inspect source links, unresolved conflicts, missing permissions, cost, actual runtime and recovery. A2–A4, A7. |
-| 2 · Useful output | Save the brief and draft, correct both and propose a handoff. | Reopen actual results in a fresh session. Interrupt publication, race a human edit and verify stale approval fails. A5–A7. |
-| 3 · Shared follow-through | Complete the two-founder example, including acceptance and a watch. Use simulated communications. | One next owner, reminder and verified schedule. Test revised deadline, relevant and irrelevant responses, quiet hours, permission loss and recovery. A8–A14, A17. |
-| 4 · Specialists and files | Delegate independent reads and review. Add disposable compute only for work that needs it. | Reconcile conflicting conclusions, child failure and budget. Inspect actual exports after losing the computer. A15, A16, A18. |
-| 5 · Everyday use | Run hosted fictional tests, then a small approved founder cohort on desktop and phone. Expand by demonstrated capability. | Verify stop, restore and rollback. Measure repeat use, corrections, minutes saved and cost. Test the signed iPhone app separately. A19–A20 and prior applicable gates. |
+| 0 · Isolation | Protect existing jobs. Set up two separately bound local Gateways from one pinned build, a scripted model, test clock and fictional users. | Reject unknown jobs and deliberately crossed results. Stop one job, recover the other and open an old chat unchanged. A1, A3, A4, A20. |
+| 1 · Useful chat | Start from a selected call, show sources, allow a second question during long work and accept a correction in the original conversation. | Correct record, truthful uncertainty, responsive second answer, no stale result after restart, no business writes. A2–A4, A7, A10. |
+| 2 · Team handoff | Review and publish one team-safe next step using the existing CRM service. Surface it on Home and in My work. Return the outcome to chat. | Recipient accepts and completes. A third employee can read team material but cannot accept or see the private conversation. A missing acknowledgement produces no duplicate. A11, A12, A14, A17. |
+| 3 · Private deliverables | Add versioned briefs, unsent replies, restricted exchanges and an optional independent reviewer. | Inspect the actual files. Reject superseded reviews, preserve human edits and deny a third employee every restricted view. Exercise child failure. A5–A7, A9, A13, A18. |
+| 4 · Follow-through | Add opt-in watches, correction and forgetting, then narrowly scoped specialist tools. | Test rescheduling, irrelevant replies, permission loss, quiet hours and worker interruption. Exactly one authorized reminder when still due. A8–A11, A17. |
+| 5 · Employee pilot | Run hosted fictional tests, then a separately approved internal cohort. Expand one integration at a time. | Prove recovery, offboarding, cost bounds, accessibility and signed-device behavior. Test computer and voice capabilities separately before enabling them. A15–A16, A19–A20. |
 
-Keep the [release scorecard](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard). For each capability compare at least ten distinct requests on fresh copies of the same data. Target at least nine usable results without engineering help. Report failures and blocked cases individually. No duplicate effects, unapproved actions, unsupported completion claims or disclosure outside the intended audience. A fast routine read can keep its existing path if OpenClaw is slower. Leave the old code and historical threads available until replacement, recovery and rollback have been demonstrated.
+Use the [release scorecard](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard) throughout. On at least ten representative requests per capability, aim for nine usable results without engineering help. Compare against ordinary TA on fresh copies. Record time to a useful answer, verified completion, corrections, human minutes saved, cost and blocked cases. Any wrong-person disclosure, unapproved action, duplicate effect or false completion stops that rollout. Measure initial response and background completion separately.
 
 ## What it might cost
 
-Illustrative USD per month. No purchases or limits are implied. [Render prices](https://render.com/pricing) and [OpenAI model rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol) can change. Measure total tokens across every model call, including delegation and retries.
+Use measured costs for the chosen design. Budget for the shared TA service plus each active employee's isolated compute, storage and backup, then model calls, retries, helpers, file work and delivery. A separate runtime per employee costs more to operate than a single shared process. One maintained build and automated provisioning keep the operational work repeatable.
 
-| Item | Assumption | Estimate |
-| --- | --- | ---: |
-| Gateway worker | One 1 CPU, 2 GB instance | $25 |
-| TA controller | One 0.5 CPU, 512 MB private service | $7 |
-| Persistent disk | 5 GB example at $0.25 per GB | $1.25 |
-| Model example | Five people × 10 jobs × 22 workdays. Each job totals 20,000 ordinary input tokens and 2,000 output tokens at $2 and $10 per million respectively. | $66 |
-| **Example total** | **1,100 jobs at $0.06 plus $33.25 infrastructure** | **$99.25** |
-
-At five times those tokens per job the same illustration becomes **$363.25**. This assumes standard short-context pricing without cache adjustments. It excludes additional hosting capacity, backups, plan fees, transfer, paid search, compute, message delivery, current TA services and operator time. A bigger instance may be necessary. Measure idle load, simultaneous tasks and disk growth before choosing a plan. Five monthly [ChatGPT Business Standard seats](https://help.openai.com/en/articles/8792828-chatgpt-business-overview) would be $125 before extra usage with different capabilities and limits. Seats do not pay for our existing API calls.
+Start locally without paid calls. Measure idle memory and two simultaneous assignments before sizing a hosted trial. Set a separate trial ceiling before live models. Real employee data requires reviewed retention, deletion, restore and credentials. Preserve existing allowances, controls and private trials. No migration stage by itself authorizes customer contact, signing, financial execution, deployment or client access.
 
 ## How to choose the runtime
 
-First compare what employees get today with the proposed product. Then isolate the effect of changing the agent software. Use fresh sessions and identical source revisions, allowed tools, deadlines and business checks. Rotate the order and have a teammate review the saved results without seeing which runtime prepared them.
-
-| Trial | Purpose | What changes |
-| --- | --- | --- |
-| Current dashboard | Record the actual user baseline | Keep the current model policy, tool discovery and review rules. |
-| OpenClaw built-in | Establish the simpler team deployment | Request GPT-6.2 Sol medium if supported and record the actual runtime. |
-| OpenClaw with native Codex | Measure the effect of the execution software | Match the built-in trial's model, effort and permissions. Flag unmatched tools or fallback separately. |
-| Winning configuration plus specialists | Test the value of delegation | Repeat the disputed-evidence and document tasks with one researcher and one reviewer. Include the cost of rejected work. |
-
-Reuse the direct managed pilot as an extra comparison only on equivalent fixtures. Never rank it from historical results against different inputs. For each job record success, missing facts, manual fixes, elapsed time, user touches and total cost. If both OpenClaw variants clear the same quality threshold, prefer the one that requires fewer corrections, then lower cost per verified outcome, then shorter waits. Retain the simpler built-in runtime on a tie. If neither qualifies, leave that workflow on the current Assistant and report why.
-
-**Next decision after local feasibility** — Review the runtime evidence and a fixed trial allowance before paid comparisons. Confirm retention, deletion and a dedicated project key before company records enter the pilot. No budget carries over from the earlier experiments. Do not activate automatic sending, signing, posting, payouts, deployments or client access as part of this migration.
+Use OpenClaw's built-in runtime first. Keep Responses for existing conversations and as the control in evaluations. Do not assign the same request to two engines. Consider another execution backend only for a measured problem, such as a developer task that needs a different tool environment. Validate the employee outcome before adding another runtime to operate.
