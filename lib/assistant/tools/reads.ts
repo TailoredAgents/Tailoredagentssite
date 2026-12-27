@@ -41,6 +41,7 @@ import {parseReportSelection} from '@/lib/reporting/dates';
 import {getReportingStatus} from '@/lib/reporting/status';
 import {getMetaStatus} from '@/lib/meta/service';
 import {listGoals} from '../goals';
+import {watchList} from '../booking-watch';
 import {searchMemories,searchChatHistory} from '../memory';
 import {listRoutines} from '../routines';
 import {listBookingNotifications} from '../booking-notifications';
@@ -92,6 +93,7 @@ read('list_relationship_handoffs','Read internal handoffs sent to/by you, or the
 read('private_question_status','Count private questions awaiting you in My work. Open them there. Never copy questions, replies or private files to the CRM.',{},p=>questionNotice(p.context),'Latest 50 active exchanges. Count only.');
 read('get_relationship_handoff','Read a handoff with current revision, responsible teammate and attributable history.',{id},(p,v)=>getHandoff(p.context,v.id));
 read('get_booking_notifications','Check your automatic booking texts. Use the notification id as requestId with get_sms_send_status to check delivery; accepted is not delivered.',{},listBookingNotifications,'Most recent 30 owned notifications.',['conversations:read']);
+read('list_appointment_watches','Check your own appointment reminder status. A watch checks the TA calendar at its due time. No customer notification.',{},p=>watchList(p.context),'Up to 30 open watches plus recent history. An overdue or uncertain check never proves completion.');
 read('search_memories','Search your saved private facts and preferences.',{q,page},(p,v)=>searchMemories(p,v.q??'',v.page),'20 per page. Historical facts can become outdated.',['memory:read']);
 read('search_chat_history','Search all of your retained private conversations, including older chats outside recent context.',{q:z.string().min(1).max(200),page},(p,v)=>searchChatHistory(p,v.q,v.page),'10 excerpts per page; excerpts are labeled. Never accesses other employees’ chats.',['memory:read']);
 read('list_routines','Read your recurring work, next run, revision and any blocked reason.',{},listRoutines,'Latest 100 private routines.',['routines:read']);

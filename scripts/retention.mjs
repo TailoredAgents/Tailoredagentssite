@@ -12,6 +12,7 @@ try {
   // Private exchanges and proposal text expire independently of CRM history.
   await pool.query("DELETE FROM assistant_questions WHERE expires_at < now()");
   await pool.query("DELETE FROM assistant_work_versions WHERE created_at < now() - interval '90 days'");
+  await pool.query("DELETE FROM assistant_booking_watches WHERE state IN ('booked','cancelled','done') AND due_at < now() - interval '90 days'");
   console.log("Retention maintenance completed.");
 } finally {
   await pool.end();

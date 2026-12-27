@@ -1,6 +1,7 @@
 import {editStyle,replyStyle,styleMethod} from './reply-style';
 import {styleIntent,defaults} from './style-contract';
 import {controlKnowledge,readKnowledge} from './knowledge';
+import {changeWatch,watchList,checkBookingWatches,localDue} from './booking-watch';
 import {briefEvidence} from './brief-evidence';
 import {workView,workAction} from './work-versions';
 import * as documentStore from './documents';
@@ -114,6 +115,52 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   const shared=await readKnowledge(other,draft.id);
   expect(shared.sources).toEqual([]);expect(shared.content).toContain('bullets');
   expect(JSON.stringify(shared)).not.toContain('Client notes');
+ });
+ async function watchFixture(){
+  const {threadId,leadId}=await handoffBrief();
+  const briefId=(await pool.query('SELECT id FROM assistant_lead_briefs WHERE thread_id=$1',[threadId])).rows[0].id;
+  const p=await background(),id=randomUUID();
+  const day=(n:number)=>new Date(Date.now()+86400000*n).toISOString().slice(0,10);
+  const input={operation:'watch',id,briefId,local:day(7)+'T10:00',timezone:'America/New_York'};
+  const run=(n:number,hour='12:00')=>new Date(day(n)+'T'+hour+'-04:00');
+  const row=async()=>(await watchList(owner)).items.find((x:{id:string})=>x.id===id);
+  await changeWatch(owner,input,p);await changeWatch(owner,input,p);
+  return {p,leadId,input,id,run,row,control:async(operation:string)=>changeWatch(owner,{operation,id,revision:(await row()).revision},p)};
+ }
+ it('Phase 4 C10 recovers a missed check across three weeks without duplicate reminders or inherited ownership',async()=>{
+  const f=await watchFixture();
+  expect((await watchList(other)).items).toHaveLength(0);
+  await expect(changeWatch(other,{operation:'cancel',revision:1,id:f.id})).rejects.toThrow();
+  await expect(localDue(pool,'2031-03-09T02:30','America/New_York')).rejects.toThrow('clock');
+  await expect(localDue(pool,'2031-11-02T01:30','America/New_York')).rejects.toThrow('clock');
+  expect(await checkBookingWatches(f.run(4))).toBe(0);
+  await f.control('pause');expect(await checkBookingWatches(f.run(8))).toBe(0);
+  await f.control('resume');
+  await pool.query('UPDATE leads SET owner_user_id=$2 WHERE id=$1',[f.leadId,other.user.id]);
+  await checkBookingWatches(f.run(10));expect((await f.row()).state).toBe('transferred');
+  await f.control('resume');
+  await pool.query("UPDATE leads SET description='Sounds good. How about noon? Handoff accepted.' WHERE id=$1",[f.leadId]);
+  await pool.query(`CREATE FUNCTION failed_calendar() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.state='reminded' THEN RAISE EXCEPTION 'outage'; END IF; RETURN NEW; END$$;
+   CREATE TRIGGER fail_calendar BEFORE UPDATE ON assistant_booking_watches FOR EACH ROW EXECUTE FUNCTION failed_calendar()`);
+  try{await checkBookingWatches(f.run(11));expect((await f.row()).state).toBe('uncertain');}
+  finally{await pool.query('DROP TRIGGER fail_calendar ON assistant_booking_watches; DROP FUNCTION failed_calendar()');}
+  await checkBookingWatches(f.run(15,'23:00'));expect((await f.row()).state).toBe('watching');
+  vi.stubEnv('ASSISTANT_WATCHES_ENABLED','false');
+  try{expect(await checkBookingWatches(f.run(18))).toBe(0);}finally{vi.stubEnv('ASSISTANT_WATCHES_ENABLED','true');}
+  expect((await Promise.all([checkBookingWatches(f.run(20)),checkBookingWatches(f.run(20))])).sort()).toEqual([0,1]);
+  expect((await f.row()).state).toBe('reminded');
+  expect(await checkBookingWatches(f.run(21))).toBe(0);
+  await f.control('done');expect((await f.row()).state).toBe('done');
+ });
+ it('Phase 4 C10 stays silent on a real booking, fails closed after revocation and allows cancellation',async()=>{
+  const f=await watchFixture();
+  await pool.query(`INSERT INTO booking_slots(id,workspace_id,profile_slug,starts_at,ends_at,status,lead_id)
+   SELECT $1,$2,slug,$3::timestamptz,$3::timestamptz+interval '30 minutes','booked',$4 FROM smart_card_profiles WHERE workspace_id=$2 LIMIT 1`,[randomUUID(),ws,f.run(14),f.leadId]);
+  await checkBookingWatches(f.run(8));expect(await f.row()).toMatchObject({state:'booked',reminded:null});
+  const g=await watchFixture();
+  await pool.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1',[g.p.grantId]);
+  await checkBookingWatches(g.run(8));expect((await g.row()).state).toBe('access');
+  await g.control('cancel');expect((await g.row()).state).toBe('cancelled');
  });
  async function selectedLead(description='Dayton first. Pricing open.'){
   const id=randomUUID();

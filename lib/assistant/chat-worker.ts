@@ -7,6 +7,7 @@ import {advanceChatTurn} from './chat-runner';
 import {enqueueRoutineWork} from './proactive-worker';
 import {routinePolicy} from './routine-policy';
 import {finishChatTurn} from './chat-store';
+import {checkBookingWatches} from './booking-watch';
 import {runBookingNotificationWorker} from './booking-notifications';
 import {runEmployeeNotificationWorker} from './notification-worker';
 import {claimAssignment,wakeReviewedAssignments} from './assignments';
@@ -20,6 +21,7 @@ export async function enqueueDueRoutine(){return enqueueRoutineWork();}
 export async function runAssistantWorker(turnId?:string,limit=1){
  if(!turnId)await processDocuments(1);
  if(process.env.ASSISTANT_CHAT_ENABLED==='false'||process.env.OPERATIONS_ASSISTANT_ENABLED==='false')return {checked:0,failed:0,more:false};
+ if(!turnId)await checkBookingWatches().catch(()=>console.error('appointment_watch_check_unavailable'));
  await wakeReviewedAssignments();
  if(!turnId)for(let i=0;i<5;i++)if(!await enqueueDueRoutine())break;
  let checked=0,failed=0;const until=Date.now()+145000;

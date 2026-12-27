@@ -66,6 +66,7 @@ test('Vision team handoff returns to the sender after manual completion', async 
     await expect(style).toContainText('Reply preferences cleared');
     await settings.getByLabel('How should the assistant work?').selectOption('direct');
     await settings.getByLabel('Authorize these permissions for 30 days, including after I sign out').check();
+    await settings.getByLabel('Run recurring work while I’m away').check();
     await settings.getByRole('button', { name: /Enable my assistant|Update my access/ }).click();
     await expect(settings.getByText(/Direct actions enabled/).first()).toBeVisible();
     await expect
@@ -75,6 +76,12 @@ test('Vision team handoff returns to the sender after manual completion', async 
     await expect(chat.getByText(/Ask about · Summit/)).toBeVisible();
     await chat.getByLabel('Message your assistant').fill('Prepare my lead brief. Dayton only. Private aside.');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
+    await chat.getByRole('button', { name: 'Check for a booking' }).click({timeout:20000});
+    const watch = chat.getByRole('region',{name:'Appointment watches'});
+    await watch.getByLabel(/Check on/).fill(new Date(Date.now()+86400000*4).toISOString().slice(0,10)+'T10:00');
+    await watch.getByRole('button',{name:'Set private reminder'}).click();
+    await expect(watch).toContainText('Watch saved');
+    await chat.getByRole('button', { name: 'Close booking check' }).click();
     await chat.getByRole('button', { name: 'Hand off to a teammate' }).click({ timeout: 20000 });
     const modal = page.getByRole('dialog', { name: 'Prepare team handoff' });
     await modal.getByRole('combobox', { name: 'Teammate' }).selectOption('phase-two-receiver');
@@ -95,6 +102,11 @@ test('Vision team handoff returns to the sender after manual completion', async 
     await expect(chat.getByLabel('Team handoff update')).toContainText('Awaiting acceptance');
     const saved = page.url();
     await expect(await myWork(page)).toContainText('To receiver');
+    const watches = page.getByRole('region',{name:'Appointment watches'});
+    await watches.getByRole('button',{name:'Pause watch'}).click();
+    await expect(watches.getByRole('button',{name:'Resume with my access'})).toBeVisible();
+    await watches.getByRole('button',{name:'Cancel watch'}).click();
+    await expect(watches).toContainText('Cancelled');
     const peer = await third.newPage();
     await login(peer, 'peer');
     await peer.goto('/dashboard?scope=team');
