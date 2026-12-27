@@ -89,9 +89,15 @@ export async function checkTeamSource(db: PoolClient, p: Principal, origin: Orig
       )
     ).rows[0];
     if (!turn) throw changed();
+    // A sender can explicitly exclude their own notes while asking for a
+    // team action. Other privacy restrictions need a different channel.
+    const permission = String(turn.user_message).replace(
+      /\b(?:keep|leave) (?:my|the) (?:[\w-]+ ){0,2}(?:notes?|thoughts?|aside|comments?) private\b/gi,
+      '',
+    );
     if (
-      /\b(confidential|in confidence|off the record|privately|private[- ]only|private (?:request|handoff|message)|just between|only (?:you|him|her|them)|do not share|don['’]t share|keep (?:it|this|that) private)\b/i.test(
-        turn.user_message,
+      /\b(confidential(?:ly)?|in confidence|off the record|private(?:ly)?|just between|between us|only (?:you|him|her|them)|no one else|nobody else|(?:do not|don['’]t) (?:share|tell|show|post)|(?:only|just) \w+ (?:can|should|to) (?:see|read|know)|(?:outside|off) (?:the )?crm)\b/i.test(
+        permission,
       )
     )
       throw new AssistantError(

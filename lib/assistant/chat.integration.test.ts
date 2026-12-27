@@ -137,6 +137,10 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
    return prepareFromTurn(p,turnId,input);
   }
   await expect(propose('Ask Other in confidence. This is confidential.')).rejects.toThrow('private');
+  await expect(propose('Ask Other, but only Other should see this.')).rejects.toThrow('private');
+  const safe=await propose('Keep my pricing notes private. Ask Other to check it.');
+  expect((await inlineReview(owner,safe.id)).input.nextAction).not.toMatch(/pricing/);
+  await reviewAction(owner,safe.id,'reject');
   await pool.query(`INSERT INTO "user"(id,name,email) VALUES('second-other','Other Person','third@example.test')`);
   try{
    await pool.query("INSERT INTO workspace_memberships(id,workspace_id,user_id,role,status) VALUES($1,$2,'second-other','member','active')",[randomUUID(),ws]);

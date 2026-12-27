@@ -93,17 +93,32 @@ export async function prepareFromTurn(p: Principal, turnId: string, input: unkno
   const names = members.filter(
     (m) => m.name.trim().toLowerCase().split(/\s+/)[0] === recipient.name.trim().toLowerCase().split(/\s+/)[0],
   );
-  if (names.length > 1 && !row.user_message.toLowerCase().includes(recipient.email.toLowerCase()))
+  const emails: string[] =
+    String(row.user_message)
+      .toLowerCase()
+      .match(/[\w.+-]+@[\w.-]+\.\w+/g) ?? [];
+  if (names.length > 1 && !emails.includes(recipient.email.toLowerCase()))
     throw new AssistantError(
       'ambiguous_recipient',
       'Which teammate do you mean? Choose an exact recipient using their work email.',
       409,
     );
-  const nextAction = /\b(pric(?:e|es|ing)|quote)\b/i.test(row.user_message)
+  // Only the instruction can select a template. A topic in an earlier
+  // aside should never change the team-visible wording.
+  const instruction =
+    String(row.user_message)
+      .split(/[.!?;\n]+/)
+      .filter(
+        (part) =>
+          /\b(?:ask|assign|have|hand off|handoff|please|delegate|tell|check|review)\b/i.test(part) &&
+          !/\b(?:private|aside|notes?|personal)\b/i.test(part),
+      )
+      .at(-1) ?? '';
+  const nextAction = /\b(pric(?:e|es|ing)|quote)\b/i.test(instruction)
     ? 'Review the pricing and report what still needs confirmation.'
-    : /\b(availability|schedule|calendar)\b/i.test(row.user_message)
+    : /\b(availability|schedule|calendar)\b/i.test(instruction)
       ? 'Check availability and suggest a time. Do not book it.'
-      : /\b(discovery|questions)\b/i.test(row.user_message)
+      : /\b(discovery|questions)\b/i.test(instruction)
         ? 'Prepare discovery questions for the team.'
         : 'Review this relationship and report your recommended next step.';
   return prepareTeamHandoff(
