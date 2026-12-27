@@ -74,13 +74,13 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  const db=getDatabasePool();
  let turns:ChatTurn[]=[];
  if(threadId){
-  if(!(await db.query('SELECT id FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3',[...owner(c),threadId])).rowCount)throw unavailable();
-  turns=(await db.query<ChatTurn>('SELECT id,(engine_state->\'brief\'->\'followUp\'->>\'trigger\' IN (\'change\',\'deadline\')) AS automatic,(engine_state ? \'brief\') AS analysis,(engine_state->>\'runtime\'=\'managed-meeting-v1\') AS managed,waiting_action_id,file_ids,user_message,assistant_message,status,activity,created_at,work_plan,employee_replies,budget_managed,max_cost_micros,blocked_reason,(SELECT COALESCE(sum(amount_micros),0) FROM assistant_chat_requests r WHERE r.turn_id=t.id) used_micros FROM assistant_chat_turns t WHERE thread_id=$1 ORDER BY created_at DESC,id DESC LIMIT 101',[threadId])).rows;
+  if(!(await db.query('SELECT id FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3 AND runtime_route IN (\'responses\',\'managed-meeting-v1\')',[...owner(c),threadId])).rowCount)throw unavailable();
+  turns=(await db.query<ChatTurn>('SELECT id,(engine_state->\'brief\'->\'followUp\'->>\'trigger\' IN (\'change\',\'deadline\')) AS automatic,(engine_state ? \'brief\') AS analysis,(engine_state->>\'runtime\'=\'managed-meeting-v1\') AS managed,waiting_action_id,file_ids,user_message,assistant_message,status,activity,created_at,work_plan,employee_replies,budget_managed,max_cost_micros,blocked_reason,(SELECT COALESCE(sum(amount_micros),0) FROM assistant_chat_requests r WHERE r.turn_id=t.id) used_micros FROM assistant_owned_turns t WHERE thread_id=$1 ORDER BY created_at DESC,id DESC LIMIT 101',[threadId])).rows;
  }
  const [threads,settings,connection]=await Promise.all([
   db.query<ChatState['threads'][number]>(`SELECT h.id,h.title,CASE WHEN r.inconclusive THEN 'inconclusive' ELSE r.state END AS follow_up
    FROM assistant_chat_threads h LEFT JOIN assistant_responsibilities r ON h.id=r.thread_id
-   WHERE h.workspace_id=$1 AND h.user_id=$2 ORDER BY h.updated_at DESC,h.id DESC LIMIT 101`,owner(c)),
+   WHERE h.workspace_id=$1 AND h.user_id=$2 AND h.runtime_route IN ('responses','managed-meeting-v1') ORDER BY h.updated_at DESC,h.id DESC LIMIT 101`,owner(c)),
   db.query<{monthly_limit_micros:string;uncapped:boolean;used:string}>(`SELECT s.monthly_limit_micros,s.uncapped,COALESCE(u.amount_micros,0) used FROM assistant_chat_settings s LEFT JOIN assistant_chat_usage u ON u.workspace_id=s.workspace_id AND u.month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date WHERE s.workspace_id=$1`,[c.workspace.id]),
   nativePrincipal(c,sessionId).catch(()=>null),
  ]);
@@ -94,7 +94,7 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  const last=turns[0];
  const responsibility=threadId?await responsibilityState(c,threadId,connection):undefined;
  const redirect=!!(last?.analysis&&connection&&['queued','running'].includes(last.status)&&
-  (!responsibility||responsibility.state==='checking')&&(await db.query(`SELECT 1 FROM assistant_chat_turns
+  (!responsibility||responsibility.state==='checking')&&(await db.query(`SELECT 1 FROM assistant_owned_turns
   WHERE id=$1 AND grant_id=$2 AND engine_state->'brief'->'style' IS NULL`,[last.id,connection.grantId])).rowCount);
  const pilot=!threadId||redirect||(last?.analysis&&(last.status==='completed'||responsibility&&!['queued','running'].includes(last.status)))?await pilotOption(connection):undefined;
  const analysisContext=pilot&&process.env.TA_AGENT_ANALYSIS_ENABLED==='true'?{redirect:redirect||undefined,reviewReplies:pilot.reviewReplies,prospects:pilot.prospects,style:pilot.style,followUp:pilot.followUp,privateWork:pilot.privateWork,meetingId:pilot.id,parent:last?.id??null}:undefined;
@@ -110,14 +110,17 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
   const db=await getDatabasePool().connect();
   try{
    await db.query('BEGIN');
-   await db.query(`INSERT INTO assistant_chat_threads(id,workspace_id,user_id,title) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,[threadId,...owner(fresh.context),message.slice(0,100)]);
-   if(!(await db.query('SELECT id FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3 FOR UPDATE',[...owner(fresh.context),threadId])).rowCount)throw unavailable();
-   const existing=(await db.query('SELECT thread_id,user_message,max_cost_micros,file_ids,budget_managed,engine_state FROM assistant_chat_turns WHERE id=$1',[id])).rows[0];
+   await db.query(`INSERT INTO assistant_chat_threads(id,workspace_id,user_id,title,runtime_route) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[threadId,...owner(fresh.context),message.slice(0,100),meetingId?runtimeName:"responses"]);
+   const thread=(await db.query('SELECT runtime_route FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3 FOR UPDATE',[...owner(fresh.context),threadId])).rows[0];
+   if(!thread)throw unavailable();
+   if((await db.query('SELECT 1 FROM assistant_chat_turns t WHERE thread_id=$1 AND NOT EXISTS (SELECT 1 FROM assistant_owned_turns o WHERE o.id=t.id) LIMIT 1',[threadId])).rowCount)throw unavailable();
+   const existing=(await db.query('SELECT thread_id,user_message,max_cost_micros,file_ids,budget_managed,engine_state FROM assistant_owned_turns WHERE id=$1',[id])).rows[0];
    if(existing){if(existing.engine_state?.parent!==analysis?.parent||existing.engine_state?.meetingId!==meetingId||existing.budget_managed!==budgetManaged||JSON.stringify(existing.file_ids)!==JSON.stringify(fileIds)||existing.thread_id!==threadId||existing.user_message!==message||Number(existing.max_cost_micros)!==Math.round(maxCostDollars*1000000))throw new AssistantError('conflict','This request identifier already belongs to another message.',409);await db.query('COMMIT');return false;}
+   if(thread.runtime_route!==(meetingId?runtimeName:'responses'))throw new AssistantError('new_thread','Start a new chat for another question.',409);
    if(analysis?.redirect){
     if(!meetingId||!analysis.parent||analysis.wake)throw unavailable();
     // A correction and its replacement reservation commit together. Preserve the old provider journal for cleanup.
-    const old=await db.query(`UPDATE assistant_chat_turns SET status='interrupted',finished_at=now(),
+    const old=await db.query(`UPDATE assistant_owned_turns SET status='interrupted',finished_at=now(),
      assistant_message='Superseded by your new instructions.',engine_state=engine_state||'{"redirected":true}'::jsonb
      WHERE id=$1 AND thread_id=$2 AND grant_id=$3 AND status IN ('queued','running')
       AND engine_state->>'runtime'=$4 AND engine_state->>'meetingId'=$5
@@ -127,10 +130,10 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
      [analysis.parent,threadId,fresh.grantId,runtimeName,meetingId]);
     if(!old.rowCount)throw new AssistantError('stale_correction','This assignment changed. Refresh before updating it.',409);
    }
-   if((await db.query("SELECT id FROM assistant_chat_turns WHERE thread_id=$1 AND status IN ('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown')",[threadId])).rowCount)throw new AssistantError('busy','Wait for the current reply, resume it, or stop it first.',409);
+   if((await db.query("SELECT id FROM assistant_owned_turns WHERE thread_id=$1 AND status IN ('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown')",[threadId])).rowCount)throw new AssistantError('busy','Wait for the current reply, resume it, or stop it first.',409);
    if(analysis&&!meetingId)throw unavailable();
    const brief=analysis?await buildBrief(db,fresh,threadId,analysis.parent,analysis.wake):undefined;
-   if(!analysis&&(await db.query(`SELECT 1 FROM assistant_chat_turns WHERE thread_id=$1 AND ($2 OR engine_state->>'runtime'=$3) LIMIT 1`,[threadId,!!meetingId,runtimeName])).rowCount)
+   if(!analysis&&(await db.query(`SELECT 1 FROM assistant_owned_turns WHERE thread_id=$1 AND ($2 OR engine_state->>'runtime'=$3) LIMIT 1`,[threadId,!!meetingId,runtimeName])).rowCount)
     throw new AssistantError('new_thread','Start a new chat for another question.',409);
    if(meetingId&&(fileIds.length||maxCostDollars!==1))throw new AssistantError('pilot_input','Ask one meeting question without attachments or custom limits.');
    await validateDocumentAttachments(fresh.context,fileIds,db);
@@ -147,7 +150,7 @@ export async function assertTurnActive(p:Principal,id:string){
  await asAssistant(p,[],false,async()=>{
   if(process.env.ASSISTANT_CHAT_ENABLED==='false')throw new AssistantError('paused','Dashboard chat is paused.',503);
   const lease=chatLease.getStore();
-  const r=await getDatabasePool().query(`SELECT t.id FROM assistant_chat_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE t.id=$1 AND t.grant_id=$2 AND c.workspace_id=$3 AND c.user_id=$4 AND t.status IN ('queued','running') AND (t.routine_id IS NULL OR EXISTS(SELECT 1 FROM assistant_routines r WHERE r.id=t.routine_id AND r.enabled AND r.grant_id=t.grant_id)) AND ($5::uuid IS NULL OR (t.lease_token=$5 AND t.lease_until>now()))`,[id,p.grantId,...owner(p.context),lease?.turnId===id?lease.token:null]);
+  const r=await getDatabasePool().query(`SELECT t.id FROM assistant_owned_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE t.id=$1 AND t.grant_id=$2 AND c.workspace_id=$3 AND c.user_id=$4 AND t.status IN ('queued','running') AND (t.routine_id IS NULL OR EXISTS(SELECT 1 FROM assistant_routines r WHERE r.id=t.routine_id AND r.enabled AND r.grant_id=t.grant_id)) AND ($5::uuid IS NULL OR (t.lease_token=$5 AND t.lease_until>now()))`,[id,p.grantId,...owner(p.context),lease?.turnId===id?lease.token:null]);
   if(!r.rowCount)throw new AssistantError('stopped','This reply stopped. Check its activity before repeating work.',409);
   await validateTurnDocumentAccess(p.context,id);
   await validateTurnKnowledgeAccess(p.context,id);
@@ -155,18 +158,18 @@ export async function assertTurnActive(p:Principal,id:string){
  });
 }
 export async function stopChatTurn(c:DashboardContext,threadId:string,id:string){
- await getDatabasePool().query(`UPDATE assistant_chat_turns t SET status='interrupted',engine_state=CASE WHEN engine_state->>'runtime'='managed-meeting-v1' THEN engine_state END,finished_at=now(),assistant_message='Stopped. An action already in progress may still finish; check the activity and action receipts.' FROM assistant_chat_threads c WHERE c.id=t.thread_id AND c.workspace_id=$1 AND c.user_id=$2 AND c.id=$3 AND t.id=$4 AND t.status IN ('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown')`,[...owner(c),threadId,id]);
+ await getDatabasePool().query(`UPDATE assistant_owned_turns t SET status='interrupted',engine_state=CASE WHEN engine_state->>'runtime'='managed-meeting-v1' THEN engine_state END,finished_at=now(),assistant_message='Stopped. An action already in progress may still finish; check the activity and action receipts.' FROM assistant_chat_threads c WHERE c.id=t.thread_id AND c.workspace_id=$1 AND c.user_id=$2 AND c.id=$3 AND t.id=$4 AND t.status IN ('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown')`,[...owner(c),threadId,id]);
 }
 export async function recordChatActivity(id:string,activity:ChatActivity){
- await getDatabasePool().query('UPDATE assistant_chat_turns SET activity=activity || $2::jsonb WHERE id=$1',[id,JSON.stringify([activity])]);
+ await getDatabasePool().query('UPDATE assistant_responses_turns SET activity=activity || $2::jsonb WHERE id=$1',[id,JSON.stringify([activity])]);
 }
 export async function finishChatTurn(id:string,message:string,status:'completed'|'failed'){
  const lease=chatLease.getStore();
- const finished=await getDatabasePool().query("UPDATE assistant_chat_turns SET assistant_message=$2,status=$3,finished_at=now(),engine_state=NULL,lease_token=NULL,lease_until=NULL WHERE id=$1 AND status IN ('queued','running') AND ($4::uuid IS NULL OR lease_token=$4) RETURNING routine_id",[id,message,status,lease?.turnId===id?lease.token:null]);
+ const finished=await getDatabasePool().query("UPDATE assistant_responses_turns SET assistant_message=$2,status=$3,finished_at=now(),engine_state=NULL,lease_token=NULL,lease_until=NULL WHERE id=$1 AND status IN ('queued','running') AND ($4::uuid IS NULL OR lease_token=$4) RETURNING routine_id",[id,message,status,lease?.turnId===id?lease.token:null]);
  if(finished.rows[0]?.routine_id)await getDatabasePool().query('UPDATE assistant_routines SET last_error=$2 WHERE id=$1',[finished.rows[0].routine_id,status==='failed'?message:null]);
 }
 export async function chatHistory(p:Principal,threadId:string){
- const r=await getDatabasePool().query<{user_message:string;assistant_message:string;status:string;file_ids:string[];employee_replies:{text:string}[]}>(`SELECT t.user_message,t.assistant_message,t.status,t.file_ids,t.employee_replies FROM assistant_chat_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE c.workspace_id=$1 AND c.user_id=$2 AND c.id=$3 ORDER BY t.created_at DESC,t.id DESC LIMIT 20`,[...owner(p.context),threadId]);
+ const r=await getDatabasePool().query<{user_message:string;assistant_message:string;status:string;file_ids:string[];employee_replies:{text:string}[]}>(`SELECT t.user_message,t.assistant_message,t.status,t.file_ids,t.employee_replies FROM assistant_responses_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE c.workspace_id=$1 AND c.user_id=$2 AND c.id=$3 ORDER BY t.created_at DESC,t.id DESC LIMIT 20`,[...owner(p.context),threadId]);
  const items: {role:'user'|'assistant';content:string}[]=[];
  let bytes=0;
  for(const t of r.rows){

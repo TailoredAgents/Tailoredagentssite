@@ -34,7 +34,7 @@ export async function editInlineEmail(c:DashboardContext,id:string,expectedHash:
   const review=await reviewContext(fresh,'send_email',input),db=await getDatabasePool().connect();
   try{await db.query('BEGIN');const old=await db.query("UPDATE assistant_actions SET status='cancelled',error_code='edited_proposal',updated_at=now() WHERE id=$1 AND input_hash=$2 AND status='awaiting_approval' RETURNING id",[id,expectedHash]);if(!old.rowCount)throw new AssistantError('review_changed','This review changed. Refresh it first.',409);
    await db.query("INSERT INTO assistant_actions(id,grant_id,workspace_id,user_id,tool,input_hash,idempotency_key,status,input,review_context) VALUES($1,$2,$3,$4,'send_email',$5,$6,'awaiting_approval',$7::jsonb,$8::jsonb)",[nextId,p.grantId,c.workspace.id,c.user.id,fingerprint,'edit-'+nextId,JSON.stringify(input),JSON.stringify(review)]);
-   await db.query("UPDATE assistant_chat_turns SET waiting_action_id=$2,activity=(SELECT COALESCE(jsonb_agg(CASE WHEN item->>'reviewUrl' LIKE '%'||$1::uuid::text||'%' THEN jsonb_set(item,'{reviewUrl}',to_jsonb(replace(item->>'reviewUrl',$1::uuid::text,$2::uuid::text))) ELSE item END ORDER BY position),'[]'::jsonb) FROM jsonb_array_elements(activity) WITH ORDINALITY AS entries(item,position)) WHERE waiting_action_id=$1 AND status='waiting'",[id,nextId]);
+   await db.query("UPDATE assistant_responses_turns SET waiting_action_id=$2,activity=(SELECT COALESCE(jsonb_agg(CASE WHEN item->>'reviewUrl' LIKE '%'||$1::uuid::text||'%' THEN jsonb_set(item,'{reviewUrl}',to_jsonb(replace(item->>'reviewUrl',$1::uuid::text,$2::uuid::text))) ELSE item END ORDER BY position),'[]'::jsonb) FROM jsonb_array_elements(activity) WITH ORDINALITY AS entries(item,position)) WHERE waiting_action_id=$1 AND status='waiting'",[id,nextId]);
    await db.query("UPDATE assistant_employee_notifications SET resolved_at=now() WHERE source_type='action' AND source_id=$1 AND resolved_at IS NULL",[id]);await db.query('COMMIT');
   }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
   return inlineReview(c,nextId);
@@ -52,7 +52,7 @@ export async function checkInlineEmail(c:DashboardContext,id:string){
    AND (COALESCE(result->>'delivery','') NOT IN ('delivered','failed','bounced')
     OR $3::jsonb->>'delivery' IN ('failed','bounced'))`,
    [id,status.state==='accepted'?'succeeded':'failed',JSON.stringify(status)]);
-  if(status.state==='accepted')await db.query("UPDATE assistant_chat_turns SET status='waiting' WHERE waiting_action_id=$1 AND status='outcome_unknown' AND engine_state IS NOT NULL",[id]);
+  if(status.state==='accepted')await db.query("UPDATE assistant_responses_turns SET status='waiting' WHERE waiting_action_id=$1 AND status='outcome_unknown' AND engine_state IS NOT NULL",[id]);
  }
  return inlineReview(c,id);
 }

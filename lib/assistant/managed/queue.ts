@@ -27,16 +27,16 @@ export async function claim(){
   // Separate managed threads can advance together, including during provider latency.
   await db.query('SELECT pg_advisory_xact_lock(8129130055)');
   const job=(await db.query<Job>(`SELECT r.*,t.status,t.grant_id,t.user_message,t.engine_state->'brief' brief FROM assistant_meeting_runs r
-   JOIN assistant_chat_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
+   JOIN assistant_managed_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
    WHERE r.stage NOT IN ('deleted','review') AND r.next_check<=now()
    AND (t.lease_until IS NULL OR t.lease_until<now())
-   AND NOT EXISTS(SELECT 1 FROM assistant_chat_turns b JOIN assistant_chat_threads bc ON bc.id=b.thread_id
+   AND NOT EXISTS(SELECT 1 FROM assistant_owned_turns b JOIN assistant_chat_threads bc ON bc.id=b.thread_id
     WHERE bc.workspace_id=c.workspace_id AND b.lease_until>now()
-    AND (b.thread_id=t.thread_id OR b.engine_state->>'runtime' IS DISTINCT FROM 'managed-meeting-v1'))
+    AND (b.thread_id=t.thread_id OR bc.runtime_route='responses'))
    ORDER BY r.next_check LIMIT 1 FOR UPDATE OF t SKIP LOCKED`)).rows[0];
   if(job){
    job.token=randomUUID();
-   await db.query(`UPDATE assistant_chat_turns SET lease_token=$2,lease_until=now()+interval '90 seconds',
+   await db.query(`UPDATE assistant_managed_turns SET lease_token=$2,lease_until=now()+interval '90 seconds',
     last_advanced_at=now(),status=CASE WHEN status='queued' THEN 'running' ELSE status END WHERE id=$1`,[job.turn_id,job.token]);
   }
   await db.query('COMMIT');
@@ -53,7 +53,7 @@ export async function checkpoint(job:Job,change:Change){
  const db=await getDatabasePool().connect();
  try{
   await db.query('BEGIN');
-  const locked=await db.query(`SELECT status FROM assistant_chat_turns WHERE id=$1 AND lease_token=$2
+  const locked=await db.query(`SELECT status FROM assistant_managed_turns WHERE id=$1 AND lease_token=$2
     AND lease_until>now() FOR UPDATE`,[job.turn_id,job.token]);
   if(!locked.rowCount||(change.active&&locked.rows[0].status!=='running'))throw Error('Lease lost');
   if(change.evidence&&!job.brief?.style&&!job.brief?.followUp&&!change.publish){
@@ -89,7 +89,7 @@ export async function checkpoint(job:Job,change:Change){
   }
   // Check the real clock after any transactional publication. The transaction timestamp is fixed.
   if(change.evidence&&
-    !(await db.query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
+    !(await db.query('SELECT 1 FROM assistant_managed_turns WHERE id=$1 AND lease_until>clock_timestamp()',[job.turn_id])).rowCount)
    throw Error('Lease lost');
   const updated=await db.query(`UPDATE assistant_meeting_runs SET stage=$2,session_id=COALESCE($3,session_id),
    provider_turn=COALESCE($4,provider_turn),call_id=COALESCE($5,call_id),evidence=COALESCE($6,evidence),
@@ -107,7 +107,7 @@ export async function checkpoint(job:Job,change:Change){
    }
   }
   if(change.failure||change.evidence){
-   await db.query(`UPDATE assistant_chat_turns SET status=$2,finished_at=now(),assistant_message=$3
+   await db.query(`UPDATE assistant_managed_turns SET status=$2,finished_at=now(),assistant_message=$3
     WHERE id=$1 AND status='running'`,[job.turn_id,change.evidence?'completed':'failed',
      change.failure??'The original meeting is unavailable or has changed.']);
   }
@@ -124,7 +124,7 @@ export async function checkpoint(job:Job,change:Change){
 
 export async function release(job:Job,delaySeconds:number){
  await getDatabasePool().query(`WITH released AS (
-  UPDATE assistant_chat_turns SET lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 RETURNING id)
+  UPDATE assistant_managed_turns SET lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 RETURNING id)
   UPDATE assistant_meeting_runs SET next_check=now()+$3*interval '1 second' WHERE turn_id IN (SELECT id FROM released)`,
   [job.turn_id,job.token,delaySeconds]);
 }

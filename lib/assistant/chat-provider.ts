@@ -29,7 +29,7 @@ export async function requestChatResponse(p:Principal,turnId:string,step:number,
  const db=await getDatabasePool().connect();let month='';
  try{
   await db.query('BEGIN');
-  const turn=(await db.query(`SELECT id,max_cost_micros,budget_managed FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2 AND status IN ('queued','running') FOR UPDATE`,[turnId,p.grantId])).rows[0];
+  const turn=(await db.query(`SELECT id,max_cost_micros,budget_managed FROM assistant_responses_turns WHERE id=$1 AND grant_id=$2 AND status IN ('queued','running') FOR UPDATE`,[turnId,p.grantId])).rows[0];
   if(!turn)throw new AssistantError('stopped','This reply stopped.',409);
   if(profile.model==='gpt-6-astra'){
    const lockedHistory=(await db.query('SELECT model,effort,status FROM assistant_chat_requests WHERE turn_id=$1',[turnId])).rows;

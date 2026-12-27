@@ -29,8 +29,8 @@ export async function enqueueRoutineWork(){
   await db.query('BEGIN');const current=(await db.query('SELECT * FROM assistant_routines WHERE id=$1 AND scan_token=$2 AND enabled AND revision=$3 FOR UPDATE',[r.id,token,r.revision])).rows[0];if(!current){await db.query('COMMIT');return true;}
   await principal((await db.query('SELECT * FROM assistant_grants WHERE id=$1',[r.grant_id])).rows[0],db);
   const next=r.template==='watch'?new Date(Date.now()+300000):await nextRoutineTime(db,r.cadence,r.local_time,r.weekday,new Date(),r.timezone);
-  const active=(await db.query("SELECT 1 FROM assistant_chat_turns WHERE routine_id=$1 AND status IN('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown') LIMIT 1",[r.id])).rowCount;
-  const runs=Number((await db.query("SELECT count(*) n FROM assistant_chat_turns WHERE routine_id=$1 AND (created_at AT TIME ZONE $2)::date=(now() AT TIME ZONE $2)::date",[r.id,r.timezone])).rows[0].n);
+  const active=(await db.query("SELECT 1 FROM assistant_responses_turns WHERE routine_id=$1 AND status IN('queued','running','waiting','waiting_input','paused','blocked','outcome_unknown') LIMIT 1",[r.id])).rowCount;
+  const runs=Number((await db.query("SELECT count(*) n FROM assistant_responses_turns WHERE routine_id=$1 AND (created_at AT TIME ZONE $2)::date=(now() AT TIME ZONE $2)::date",[r.id,r.timezone])).rows[0].n);
   let reason:string|null=null;
   if(active)reason='The previous assignment still needs completion or attention.';
   else if(runs>=r.daily_run_limit)reason='Daily run limit reached; the next scheduled check is saved.';

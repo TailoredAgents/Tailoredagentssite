@@ -57,6 +57,48 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   vi.stubEnv('ASSISTANT_BACKGROUND_ENABLED','false');
  });
  afterAll(async()=>{await pool?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ it('isolates unknown, conflicting and expired work from both workers and review wakeups',async()=>{
+  const p=await connection();
+  const ids:string[]=[];
+  for(const state of [{runtime:'openclaw'}, {runtime:'future'}, {runtime:null}, {runtime:'managed-meeting-v1'}, {input:[]}]){
+   const id=randomUUID(),thread=randomUUID();
+   await beginChatTurn(p,thread,id,'Foreign work');
+   await pool.query('UPDATE assistant_chat_turns SET engine_state=$2 WHERE id=$1',[id,state]);
+   ids.push(id);
+  }
+  await pool.query("UPDATE assistant_chat_turns SET status='waiting' WHERE id=$1",[ids[1]]);
+  await pool.query("UPDATE assistant_chat_turns SET work_expires_at=now()-interval '1 day' WHERE id=$1",[ids[2]]);
+  await pool.query("INSERT INTO assistant_meeting_runs(turn_id,meeting_id,revision,transcript_hash) VALUES($1,$2,1,'fixture')",[ids[0],randomUUID()]);
+  const snapshot=async()=>(await pool.query('SELECT * FROM assistant_chat_turns ORDER BY id')).rows;
+  const before=await snapshot();
+  expect(await claimAssignment(ids[0])).toBeNull();
+  expect(await claim()).toBeUndefined();
+  expect(await runAssistantWorker(undefined,10)).toMatchObject({checked:0,more:false});
+  for(const row of before){
+   await expect(controlAssignment(owner,{operation:'assignment',id:row.id,threadId:row.thread_id,action:'pause'})).rejects.toThrow();
+   await stopChatTurn(owner,row.thread_id,row.id);
+   await expect(assertTurnActive(p,row.id)).rejects.toThrow();
+  }
+  expect(await snapshot()).toEqual(before);
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await pool.query('SELECT * FROM assistant_chat_requests')).rows).toEqual([]);
+  expect((await pool.query('SELECT * FROM assistant_chat_usage')).rows).toEqual([]);
+ });
+ it('preserves native null and checkpoint ownership alongside an unrelated live lease',async()=>{
+  const p=await connection(),foreign=randomUUID();
+  await beginChatTurn(p,randomUUID(),foreign,'Unrelated');
+  await pool.query(`UPDATE assistant_chat_turns SET engine_state='{"runtime":"future"}',lease_until=now()+interval '1 hour' WHERE id=$1`,[foreign]);
+  for(const state of [null,{input:[],instructions:'fictional',step:0}]){
+   const id=randomUUID(),threadId=randomUUID();
+   await beginChatTurn(p,threadId,id,'Native work');
+   await pool.query('UPDATE assistant_chat_turns SET engine_state=$2 WHERE id=$1',[id,state]);
+   await controlAssignment(owner,{operation:'assignment',id,threadId,action:'pause'});
+   await controlAssignment(owner,{operation:'assignment',id,threadId,action:'resume'});
+   expect(await claimAssignment(id)).toMatchObject({id});
+   await stopChatTurn(owner,threadId,id);
+   await pool.query('UPDATE assistant_chat_turns SET lease_until=NULL WHERE id=$1',[id]);
+  }
+ });
  it('uses the company allowance for new chat while retaining explicit and routine ceilings',async()=>{
   const p=await connection(),id=randomUUID(),thread=randomUUID();await saveChatBudget(owner,25);
   await beginChatTurn(p,thread,id,'Analyze',.25,[],true);

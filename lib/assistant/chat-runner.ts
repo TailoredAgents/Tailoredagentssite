@@ -56,7 +56,7 @@ export async function advanceChatTurn(p:Principal,threadId:string,id:string,toke
    const sources=[...new Map([...(state.sources??[]),...responseSources(response)].map(s=>[s.url,s])).values()].slice(0,20);
    if(sources.length)answer+='\n\nSources:\n'+sources.map(s=>`[${s.title}](${s.url})`).join('\n');
    if(!answer)throw new Error('empty_reply');
-   const unfinished=(await getDatabasePool().query("SELECT 1 FROM assistant_chat_turns t,jsonb_array_elements(t.work_plan) s WHERE t.id=$1 AND s->>'status'<>'done' LIMIT 1",[id])).rowCount;
+   const unfinished=(await getDatabasePool().query("SELECT 1 FROM assistant_responses_turns t,jsonb_array_elements(t.work_plan) s WHERE t.id=$1 AND s->>'status'<>'done' LIMIT 1",[id])).rowCount;
    if(unfinished){state.input.push(...response.output);state.step++;delete state.response;await persist('blocked',answer+'\n\nThe saved plan still has unfinished steps. Resume to continue, or stop this assignment.');return;}
    await finishChatTurn(id,answer,'completed');return;
   }
@@ -100,14 +100,14 @@ export async function advanceChatTurn(p:Principal,threadId:string,id:string,toke
   const review=z.object({id:z.uuid(),status:z.literal('awaiting_approval'),reviewUrl:z.string()}).safeParse(result);
   if(review.success){state.waitingCallId=call.call_id;await persist('waiting',`Review the proposed change to continue: [View action](/dashboard/assistant?action=${review.data.id})`,review.data.id);return;}
   await persist(question?'waiting_input':'running',question);
-  async function persist(status='running',reason?:string,action?:string){await getDatabasePool().query("UPDATE assistant_chat_turns SET engine_state=$3::jsonb,status=$4,blocked_reason=$5,assistant_message=COALESCE($5,assistant_message),waiting_action_id=$6 WHERE id=$1 AND lease_token=$2 AND status='running'",[id,token,JSON.stringify(state),status,reason??null,action??null]);}
+  async function persist(status='running',reason?:string,action?:string){await getDatabasePool().query("UPDATE assistant_responses_turns SET engine_state=$3::jsonb,status=$4,blocked_reason=$5,assistant_message=COALESCE($5,assistant_message),waiting_action_id=$6 WHERE id=$1 AND lease_token=$2 AND status='running'",[id,token,JSON.stringify(state),status,reason??null,action??null]);}
  }catch(e){
-  if(e instanceof AssistantError&&e.code==='routine_changed'){await getDatabasePool().query("UPDATE assistant_chat_turns SET status=CASE WHEN EXISTS(SELECT 1 FROM assistant_chat_requests r WHERE r.turn_id=$1 AND r.status='reserved') THEN 'outcome_unknown' ELSE 'interrupted' END,engine_state=NULL,assistant_message=$3,finished_at=now() WHERE id=$1 AND lease_token=$2",[id,token,e.message+' Any uncertain AI request remains reserved; check its receipt before starting more work.']);await getDatabasePool().query("UPDATE assistant_employee_notifications SET resolved_at=now() WHERE source_type='turn' AND source_id=$1 AND resolved_at IS NULL",[id]);return;}
+  if(e instanceof AssistantError&&e.code==='routine_changed'){await getDatabasePool().query("UPDATE assistant_responses_turns SET status=CASE WHEN EXISTS(SELECT 1 FROM assistant_chat_requests r WHERE r.turn_id=$1 AND r.status='reserved') THEN 'outcome_unknown' ELSE 'interrupted' END,engine_state=NULL,assistant_message=$3,finished_at=now() WHERE id=$1 AND lease_token=$2",[id,token,e.message+' Any uncertain AI request remains reserved; check its receipt before starting more work.']);await getDatabasePool().query("UPDATE assistant_employee_notifications SET resolved_at=now() WHERE source_type='turn' AND source_id=$1 AND resolved_at IS NULL",[id]);return;}
   const message=e instanceof AssistantError?e.message:e instanceof z.ZodError?'The tool arguments were invalid. No dependent work was attempted.':'The assistant could not confirm this step. Check its activity and receipts before repeating work.';
   await recordChatActivity(id,{label:'Stopped',status:message});
   const reserved=!!(await getDatabasePool().query("SELECT 1 FROM assistant_chat_requests WHERE turn_id=$1 AND status='reserved'",[id])).rowCount;
   const blocked=e instanceof AssistantError&&['assignment_budget','budget_exhausted','budget_not_set','tool_limit','routing_changed'].includes(e.code);
-  if(reserved||blocked)await getDatabasePool().query("UPDATE assistant_chat_turns SET status=$3,blocked_reason=$4,assistant_message=$4 WHERE id=$1 AND lease_token=$2 AND status='running'",[id,token,reserved?'outcome_unknown':'blocked',message]);
+  if(reserved||blocked)await getDatabasePool().query("UPDATE assistant_responses_turns SET status=$3,blocked_reason=$4,assistant_message=$4 WHERE id=$1 AND lease_token=$2 AND status='running'",[id,token,reserved?'outcome_unknown':'blocked',message]);
   else await finishChatTurn(id,message,'failed');
  }
 }
