@@ -1,3 +1,4 @@
+import { delegationFixture, personalRequest } from '../../../tests/assistant/delegation-resource';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { fixture, instruction, workspace } from '../../../tests/assistant/openclaw-fixture';
@@ -57,6 +58,51 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
       "UPDATE assistant_worker_bindings SET enabled=true,generation=1,capabilities=ARRAY['fixture.selected_lead']",
     );
     await f.db.query('UPDATE assistant_grants SET revoked_at=NULL');
+  });
+  it('C13 accepts one intentional text request, reconciles a lost acknowledgement and returns only discreet status', async () => {
+    const d = delegationFixture(f),
+      { p, worker } = f.one;
+    const token = d.pair(p),
+      requestId = randomUUID();
+    const send = (params: unknown, key: string = token) => d.handle(personalRequest(key, params));
+    const prepare = { name: 'prepare_brief', arguments: { requestId, scope: 'first_site' } };
+    const read = async (params: unknown) => {
+      const res = await send(params);
+      expect(res.ok).toBe(true);
+      return JSON.parse((await res.json()).result.content[0].text);
+    };
+    const privateAside = 'private unrelated detail';
+    for (const extra of [
+      { history: [privateAside] },
+      { approval: true },
+      { userId: f.two.p.context.user.id },
+      { scope: privateAside },
+    ]) {
+      expect((await send({ ...prepare, arguments: { ...prepare.arguments, ...extra } })).status).toBe(403);
+    }
+    for (const key of [
+      p.grantId,
+      d.pair(p, 'https://operations.example.test'),
+      d.pair(p, undefined, ['brief:status']),
+    ])
+      expect((await send(prepare, key)).status).toBe(403);
+    expect((await f.db.query('SELECT 1 FROM assistant_worker_jobs')).rowCount).toBe(0);
+    await send(prepare); // Lose the first acknowledgement.
+    const receipt = await read(prepare);
+    expect(receipt).toEqual({ receipt: expect.any(String), status: 'queued' });
+    const status = { name: 'brief_status', arguments: { receipt: receipt.receipt } };
+    expect((await send({ ...prepare, arguments: { requestId, scope: 'both_sites' } })).status).toBe(403);
+    for (const key of [d.pair(f.two.p), d.pair(p), d.pair(p, undefined, ['brief:prepare'])])
+      expect((await send(status, key)).status).toBe(403);
+    const messages = await f.db.query('SELECT content FROM assistant_worker_messages');
+    expect(messages.rowCount).toBe(1);
+    expect(JSON.stringify(messages.rows)).not.toContain(privateAside);
+    const run = await bindRun(worker, (await claimWork(worker))!, randomUUID());
+    expect((await read(status)).status).toBe('running');
+    await complete(worker, run, 'Confidential result stays inside TA.');
+    expect(await read(status)).toEqual({ ...receipt, status: 'completed' });
+    d.revoke(token);
+    expect((await send(status)).status).toBe(403);
   });
   it('migrates populated history without guessing empty, mixed or unsupported routes', async () => {
     const rows = (await f.db.query("SELECT title,runtime_route FROM assistant_chat_threads WHERE user_id='old'"))

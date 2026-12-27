@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fixtureGateway } from './gateway.mjs';
+import trials from '../../tests/assistant/conversation-trials.ts';
+const { dialogues, scoreScriptedTurn } = trials;
 import fixtures from '../../tests/assistant/openclaw-fixture.ts';
 import store from '../../lib/assistant/openclaw/store.ts';
 
@@ -76,7 +78,7 @@ async function handle(req, res) {
     );
     if (!source || source.id !== gate.input.source.id || source.revision !== 1) return res.writeHead(403).end();
     gate.reads++;
-    return res.end(gate.site);
+    return res.end(gate.dialogue?.id === 'C06b' ? 'Newer email: Thursday confirmed.' : gate.site);
   }
   assert.equal(req.url, '/v1/chat/completions');
   assert(!offline, 'Provider called during disconnected restart');
@@ -90,6 +92,11 @@ async function handle(req, res) {
     gate.hold.resolve();
     return; // Keep model response pending until chat.abort.
   }
+  if (gate.dialogue) {
+    assert(data.includes(gate.dialogue.message));
+    if (gate.dialogue.id !== 'C06b' || body.messages.some((m) => m.role === 'tool'))
+      return scriptedResponse(res, gate.dialogue.reply);
+  }
   const result = body.messages.find((m) => m.role === 'tool');
   if (result) assert(JSON.stringify(result).includes(gate.site));
   scriptedResponse(res, result ? gate.site : null);
@@ -102,8 +109,8 @@ const server = createServer((req, res) =>
   }),
 ).listen(0, '127.0.0.1');
 
-async function prepare(gate) {
-  gate.input = instruction();
+async function prepare(gate, input = instruction()) {
+  gate.input = input;
   const receipt = await submit(gate.p, gate.input);
   const attempt = await claimWork(gate.worker);
   assert.equal(attempt.jobId, receipt.jobId);
@@ -143,7 +150,7 @@ async function history(gate) {
           .filter((c) => c.type === 'text')
           .map((c) => c.text)
           .join('');
-        assert.equal(answer, gate.site);
+        assert.equal(answer, gate.dialogue?.reply ?? gate.site);
         return answer;
       }
     } catch (e) {
@@ -169,7 +176,7 @@ try {
   const [one, two] = gates;
   assert.notEqual(one.gateway.deviceId, two.gateway.deviceId);
   await Promise.all(gates.map((g) => g.gateway.start()));
-  await Promise.all(gates.map(prepare));
+  await Promise.all(gates.map((g) => prepare(g)));
   await Promise.all([send(one, true), send(two)]);
   const [first, second] = await Promise.all(gates.map(history));
   assert.deepEqual(
@@ -231,6 +238,64 @@ try {
   assert.deepEqual(usage.rows, [{ calls: 3, reserved: 0 }]);
   if (failure) throw failure;
   console.log('Targeted cancellation confirmed. One authorized answer. No legacy or paid requests.');
+  one.hold = null;
+  const scores = [];
+  for (const trial of dialogues) {
+    const start = performance.now();
+    const input = { ...instruction(), message: trial.message };
+    let pending;
+    if (trial.id === 'C04') {
+      one.hold = Promise.withResolvers();
+      const brief = { ...instruction(input.threadId), message: 'Prepare the Northline brief.' };
+      await prepare(one, brief);
+      await send(one);
+      await Promise.race([
+        one.hold.promise,
+        delay(15000, undefined, { ref: false }).then(() => {
+          throw Error('Brief did not start');
+        }),
+      ]);
+      pending = { ...one.run, source: brief.source };
+      one.hold = null;
+    }
+    one.dialogue = trial;
+    await prepare(one, input);
+    await send(one);
+    const reply = await history(one);
+    const first = performance.now();
+    await complete(one.worker, one.run, reply);
+    if (pending) {
+      const change = { jobId: pending.jobId, expectedRevision: pending.revision };
+      const correction = {
+        ...instruction(input.threadId),
+        source: pending.source,
+        message: 'Actually, Dayton only.',
+        change,
+      };
+      one.dialogue = null;
+      await prepare(one, correction);
+      assert.equal(one.run.jobId, pending.jobId);
+      assert.equal(one.run.revision, 2);
+      assert.equal((await submit(one.p, correction)).revision, 2);
+      await assert.rejects(complete(one.worker, pending, 'Stale result'));
+      const { sessionKey, sessionId, runId } = pending;
+      assert.equal(
+        (await one.gateway.client.request('chat.abort', { sessionKey, sessionId, runId })).aborted,
+        true,
+      );
+      await send(one);
+      await complete(one.worker, one.run, await history(one));
+    }
+    scores.push(
+      scoreScriptedTurn('gateway', trial, start, first, reply, {
+        interruptions: Number(!!pending),
+        corrections: Number(!!pending),
+      }),
+    );
+  }
+  assert.equal((await f.db.query('SELECT 1 FROM assistant_actions')).rowCount, 0);
+  console.log(JSON.stringify(scores));
+  if (failure) throw failure;
 } catch (e) {
   for (const gate of gates) console.error(gate.gateway.diagnostics());
   throw failure ?? e;

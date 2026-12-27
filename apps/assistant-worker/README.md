@@ -18,7 +18,7 @@ node apps/assistant-worker/node_modules/openclaw/openclaw.mjs --version
 npm --prefix apps/assistant-worker test
 ```
 
-The normal run starts two independent Gateway processes as the current user. It checks device pairing, the actual model tool list, identity and cancellation. It cannot establish cross-account filesystem isolation. Both processes use disposable homes, workspaces and per-process tokens. A compatible run ends with a single authorized delivery and zero legacy model requests. Installation may need network access. No external inference service is needed.
+The normal run starts two independent Gateway processes as the current user. It checks device pairing, the actual model tool list, identity and cancellation. It cannot establish cross-account filesystem isolation. Both processes use disposable homes, workspaces and per-process tokens. The isolation check requires a single authorized delivery and zero legacy model requests. The subsequent [scripted conversation trials](../../tests/assistant/conversation-trials.ts) run C02–C06. They include a second session answering while a brief is held, a retry of one correction, an abort and a stale-result rejection. Timing includes the local harness. The responses and calendar data are scripted. The database suite also exercises [synthetic text delegation](../../tests/assistant/delegation-resource.ts) with an in-process request handler. Installation may need network access. No external inference service is needed.
 
 ### Additional Linux identity test
 
