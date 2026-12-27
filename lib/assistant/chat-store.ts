@@ -17,6 +17,7 @@ import {validateRoutineWork} from './routine-policy';
 import {validateTurnKnowledgeAccess} from './knowledge-lifecycle';
 import {registerCheck,responsibilityState,type Wake} from './managed/responsibility';
 import {buildBrief,enqueueMeeting,pilotOption,runtimeName,showMeetingAnswer} from './managed/meeting';
+import {briefsEnabled,briefHistory} from './lead-brief';
 import {workCostSchema} from './assignment-contract';
 
 export const NATIVE_CLIENT='ta_native_dashboard';
@@ -98,7 +99,8 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
   WHERE id=$1 AND grant_id=$2 AND engine_state->'brief'->'style' IS NULL`,[last.id,connection.grantId])).rowCount);
  const pilot=!threadId||redirect||(last?.analysis&&(last.status==='completed'||responsibility&&!['queued','running'].includes(last.status)))?await pilotOption(connection):undefined;
  const analysisContext=pilot&&process.env.TA_AGENT_ANALYSIS_ENABLED==='true'?{redirect:redirect||undefined,reviewReplies:pilot.reviewReplies,prospects:pilot.prospects,style:pilot.style,followUp:pilot.followUp,privateWork:pilot.privateWork,meetingId:pilot.id,parent:last?.id??null}:undefined;
- return {analysisContext,responsibility,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
+ const briefs=threadId&&connection?await briefHistory(connection,threadId):[];
+ return {briefs,briefsEnabled:briefsEnabled(),analysisContext,responsibility,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
   backgroundAvailable:process.env.ASSISTANT_BACKGROUND_ENABLED==='true',dictationAvailable:process.env.ASSISTANT_DICTATION_ENABLED!=='false',
   connection:connection?{background:connection.authority==='background',expiresAt:connection.expiresAt.toISOString(),mode:connection.directActions?'direct':connection.scopes.includes('operations:write')?'review':'read',paused:connection.writesPaused,conversations:connection.scopes.includes('conversations:read'),meetings:connection.scopes.includes('meetings:read'),research:connection.scopes.includes('research:use'),sms:connection.scopes.includes('conversations:send'),email:connection.scopes.includes('mail:send'),calls:connection.scopes.includes('voice:send'),routines:connection.scopes.includes('routines:write'),notificationNumberId}:null,
   configured:(!!analysisContext||!!last?.managed||!!process.env.OPENAI_API_KEY?.trim())&&process.env.ASSISTANT_CHAT_ENABLED!=='false'&&process.env.OPERATIONS_ASSISTANT_ENABLED!=='false',
@@ -112,7 +114,7 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
    await db.query('BEGIN');
    await db.query(`INSERT INTO assistant_chat_threads(id,workspace_id,user_id,title,runtime_route) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,[threadId,...owner(fresh.context),message.slice(0,100),meetingId?runtimeName:"responses"]);
    const thread=(await db.query('SELECT runtime_route FROM assistant_chat_threads WHERE workspace_id=$1 AND user_id=$2 AND id=$3 FOR UPDATE',[...owner(fresh.context),threadId])).rows[0];
-   if(!thread)throw unavailable();
+   if(!thread||(await db.query('SELECT 1 FROM assistant_lead_briefs WHERE id=$1',[id])).rowCount)throw unavailable();
    if((await db.query('SELECT 1 FROM assistant_chat_turns t WHERE thread_id=$1 AND NOT EXISTS (SELECT 1 FROM assistant_owned_turns o WHERE o.id=t.id) LIMIT 1',[threadId])).rowCount)throw unavailable();
    const existing=(await db.query('SELECT thread_id,user_message,max_cost_micros,file_ids,budget_managed,engine_state FROM assistant_owned_turns WHERE id=$1',[id])).rows[0];
    if(existing){if(existing.engine_state?.parent!==analysis?.parent||existing.engine_state?.meetingId!==meetingId||existing.budget_managed!==budgetManaged||JSON.stringify(existing.file_ids)!==JSON.stringify(fileIds)||existing.thread_id!==threadId||existing.user_message!==message||Number(existing.max_cost_micros)!==Math.round(maxCostDollars*1000000))throw new AssistantError('conflict','This request identifier already belongs to another message.',409);await db.query('COMMIT');return false;}

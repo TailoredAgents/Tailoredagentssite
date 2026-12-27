@@ -9,6 +9,17 @@ globalThis.fetch = async function(input, init) {
  if (String(input) !== 'https://api.openai.com/v1/responses') return originalFetch(input, init);
  const payload = JSON.parse(init.body);
  const outputs = payload.input.filter(x => x.type === 'function_call_output');
+ const reply=text=>Response.json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text}]}],usage:{input_tokens:100,output_tokens:20}});
+ if(payload.tools?.length===0){
+  const request=JSON.parse(payload.input[0].content);
+  if(!request.employeeRequest.includes('Dayton only'))await new Promise(resolve=>setTimeout(resolve,19000));
+  return reply(request.employeeRequest.includes('Dayton only')?'Updated brief for Dayton.':'Earlier brief.');
+ }
+ if(payload.input.some(x=>x.role==='user'&&x.content==='What is on my calendar tomorrow?')){
+  if(outputs.length===0)return Response.json({status:'completed',output:[{type:'function_call',name:'use_business_tool',call_id:'calendar_read',arguments:JSON.stringify({name:'list_calendar_events',arguments:'{}'})}],usage:{input_tokens:100,output_tokens:20}});
+  if(outputs[0].output.includes('error'))throw Error('Calendar read failed');
+  return reply('I checked your calendar.');
+ }
  const documentRequest=payload.input.find(x=>x.role==='user'&&typeof x.content==='string'&&x.content.includes('Make a document brief from my attachment.'));
  if(documentRequest){
   const fileId=documentRequest.content.match(/file IDs.*?: ([0-9a-f-]{36})/)?.[1];

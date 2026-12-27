@@ -8,6 +8,8 @@ import {body,checkOrigin,endpoint} from '@/lib/assistant/http';
 import {reauthorizeResponsibility,stopResponsibility} from '@/lib/assistant/managed/responsibility';
 import {chatRequestSchema} from '@/lib/assistant/chat-contract';
 import {chatState,connectNative,nativePrincipal,saveChatBudget,stopChatTurn,beginChatTurn} from '@/lib/assistant/chat-store';
+import {briefProgress,runBrief,submitBrief,stopBrief} from '@/lib/assistant/lead-brief';
+import {chooseLead,findBriefLeads} from '@/lib/assistant/brief-evidence';
 import {runAssistantWorker} from '@/lib/assistant/chat-worker';
 import {cardRateLimit} from '@/lib/smart-cards/http';
 import {forgetMemory} from '@/lib/assistant/memory';
@@ -24,7 +26,13 @@ async function identity(){
 }
 export async function GET(request:Request){return endpoint(async()=>{
  const {context,sessionId}=await identity();
- const raw=new URL(request.url).searchParams.get('thread');const thread=raw?z.uuid().parse(raw):undefined;
+ const params=new URL(request.url).searchParams;
+ if(params.has('lead')||params.has('leads')){
+  const p=await nativePrincipal(context,sessionId);
+  return json(params.has('lead')?await chooseLead(p,z.uuid().parse(params.get('lead'))):await findBriefLeads(p,z.string().max(100).parse(params.get('leads'))));
+ }
+ const raw=params.get('thread');const thread=raw?z.uuid().parse(raw):undefined;
+ if(thread&&params.has('progress'))return briefProgress(await nativePrincipal(context,sessionId),thread,request.signal);
  return json(await chatState(context,sessionId,thread));
 });}
 export async function POST(request:Request){return endpoint(async()=>{
@@ -40,6 +48,13 @@ export async function POST(request:Request){return endpoint(async()=>{
  if(v.operation==='assignment'){await controlAssignment(context,v);if(v.action==='resume')after(()=>runAssistantWorker(v.id,30).then(()=>undefined));}
  if(v.operation==='forget')await forgetMemory(await nativePrincipal(context,sessionId),v.id,v.revision);
  if(v.operation==='routine')await setRoutineEnabled(await nativePrincipal(context,sessionId),v.id,v.revision,v.enabled);
+ if(v.operation==='stopBrief')await stopBrief(context,v.threadId,v.requestId);
+ if(v.operation==='brief'){
+  await cardRateLimit('assistant:chat',context.user.id,6,60);
+  const {threadId,requestId,leadId,sources,message,replaces}=v;
+  if(await submitBrief(await nativePrincipal(context,sessionId),{threadId,requestId,leadId,sources,message,replaces}))
+   after(()=>runBrief(requestId));
+ }
  if(v.operation==='send'){
   await cardRateLimit('assistant:chat',context.user.id,6,60);
   const p=await nativePrincipal(context,sessionId);

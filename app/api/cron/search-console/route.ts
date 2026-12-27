@@ -1,3 +1,4 @@
+import { runBrief } from "@/lib/assistant/lead-brief";
 import { runLeadIntroductionStep } from "@/lib/lead-intro/worker";
 import { runIncomingSmsAlertWorker } from "@/lib/sms/alerts";
 import { runLeadAlertWorker } from "@/lib/meta/lead-alerts";
@@ -56,6 +57,7 @@ export async function POST(request: Request) {
       runMetaConversionWorker().catch(()=>{console.error("meta_conversion_worker_failed");return {checked:0,failed:1,more:false};}),
       runAssistantWorker().catch(()=>{console.error('assistant_worker_failed');return {checked:0,failed:1,more:false};}),
       runIntelligenceWorker().catch(()=>{console.error('intelligence_worker_failed');return {checked:0,failed:1,more:false};}),
+      runBrief().catch(()=>console.error('assistant_brief_failed')),
     ]);
     const textAlerts = await runIncomingSmsAlertWorker().catch(() => ({ checked: 0, failed: 1, more: false }));
     const leadAlerts = await runLeadAlertWorker().catch(() => ({ checked: 0, failed: 1, more: false }));

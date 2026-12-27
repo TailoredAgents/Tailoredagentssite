@@ -1,3 +1,8 @@
+import * as scopeAccess from '../conversations/access';
+import * as mail from '../inbox/mail-provider';
+import * as voice from '../voice/data';
+import {dialogues,scoreScriptedTurn} from '../../tests/assistant/conversation-trials';
+import {submitBrief,stopBrief,runBrief} from './lead-brief';
 import {claim} from './managed/queue';
 import {UNRECOGNIZED_AUDIO_SECTION} from '../meetings/grouping';
 import {announceMeetingWorker,runMeetingStep} from './managed/worker';
@@ -57,6 +62,122 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   vi.stubEnv('ASSISTANT_BACKGROUND_ENABLED','false');
  });
  afterAll(async()=>{await pool?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ async function selectedLead(description='Dayton first. Pricing open.'){
+  const id=randomUUID();
+  await pool.query("INSERT INTO leads(id,workspace_id,name,organization,email,source,description) VALUES($1,$2,'Casey','Northline Freight','casey@example.test','manual',$3)",[id,ws,description]);
+  return id;
+ }
+ it('C02–C06 replays the same dialogue suite on the existing Responses path with no business effects',async()=>{
+  const p=await connection();await saveChatBudget(owner,25);
+  const scores=[];
+  let thread=randomUUID();
+  for(const trial of dialogues){
+   const start=performance.now();
+   if(trial.id!=='C06b')thread=randomUUID();
+   const id=randomUUID();
+   const scripted=vi.fn().mockResolvedValueOnce(Response.json(answer(trial.reply)));
+   vi.stubGlobal('fetch',scripted);
+   await beginChatTurn(p,thread,id,trial.message);
+   await runAssistantWorker(id,5);
+   const turn=(await chatState(owner,'chat-session',thread)).turns.at(-1)!;
+   expect(turn.assistant_message).toBe(trial.reply);
+   expect(scripted.mock.calls[0][1].body).toContain(trial.message);
+   if(trial.id==='C06b')expect(scripted.mock.calls[0][1].body).toContain('Friday was a suggestion');
+   scores.push(scoreScriptedTurn('responses',trial,start,performance.now(),turn.assistant_message));
+  }
+  expect(scores.filter(s=>s.unnecessaryQuestion)).toEqual([]);
+  expect((await pool.query('SELECT 1 FROM assistant_actions')).rowCount).toBe(0);
+  if(process.env.TA_DIALOGUE_METRICS==='true')console.log(JSON.stringify(scores));
+ });
+ it('C04 keeps an independent calendar reply and fences a late result after a retry and correction',async()=>{
+  const p=await connection(),threadId=randomUUID(),leadId=await selectedLead(),requestId=randomUUID();
+  await selectedLead('Wrong company.');await saveChatBudget(owner,25);
+  const task={threadId,leadId,requestId,message:'Prepare the site brief',sources:false};
+  expect(await submitBrief(p,task)).toBe(true);
+  expect(await submitBrief(p,task)).toBe(false);
+  await expect(submitBrief(p,{...task,message:'Different'})).rejects.toThrow();
+  let resolve!:(r:Response)=>void;
+  const delayed=new Promise<Response>(done=>{resolve=done});
+  const provider=vi.fn().mockReturnValueOnce(delayed).mockResolvedValueOnce(Response.json(answer('Calendar clear.'))).mockResolvedValueOnce(Response.json(answer('Dayton first.')));
+  vi.stubGlobal('fetch',provider);
+  const slow=runBrief(requestId);
+  await vi.waitFor(()=>expect(provider).toHaveBeenCalledTimes(1));
+  expect(provider.mock.calls[0][1].body).not.toContain('Wrong company');
+  expect(JSON.parse(provider.mock.calls[0][1].body).tools).toEqual([]);
+  const id=randomUUID();await beginChatTurn(p,threadId,id,'What is on my calendar tomorrow?');
+  await runAssistantWorker(id,5);
+  expect((await chatState(owner,'chat-session',threadId)).turns[0].assistant_message).toBe('Calendar clear.');
+  const change={...task,requestId:randomUUID(),replaces:requestId,message:'Actually, Dayton only.'};
+  await expect(submitBrief(p,{...change,leadId:await selectedLead()})).rejects.toThrow();
+  await submitBrief(p,change);
+  expect(await submitBrief(p,change)).toBe(false);
+  await expect(submitBrief(p,{...change,requestId:randomUUID()})).rejects.toThrow();
+  resolve(Response.json(answer('Stale result')));await slow;
+  await runBrief(change.requestId);
+  const state=await chatState(owner,'chat-session',threadId);
+  expect(state.briefs).toMatchObject([{id:change.requestId,status:'completed',answer:'Dayton first.',leadId}]);
+  expect(JSON.stringify(state)).not.toContain('Stale result');
+  expect(provider).toHaveBeenCalledTimes(3);
+  expect((await pool.query('SELECT amount_micros FROM assistant_chat_usage')).rows[0].amount_micros).toBe('1350');
+  await expect(chatState(other,'other-session',threadId)).rejects.toThrow();
+ });
+ it('stops only the selected brief, never replays uncertain work and rechecks access on return',async()=>{
+  const p=await connection('read',false),threadId=randomUUID(),leadId=await selectedLead();
+  const task={threadId,leadId,requestId:randomUUID(),message:'Two opening lines here.',sources:false};
+  await expect(submitBrief(p,{...task,sources:true})).rejects.toThrow();
+  await saveChatBudget(owner,25);await submitBrief(p,task);
+  const second={...task,requestId:randomUUID()};await submitBrief(p,second);
+  await stopBrief(other,threadId,second.requestId);
+  await stopBrief(owner,threadId,task.requestId);
+  const provider=vi.fn().mockResolvedValueOnce(Response.json(answer('Hi Casey.')));vi.stubGlobal('fetch',provider);
+  await Promise.all([runBrief(task.requestId),runBrief(second.requestId),runBrief(second.requestId)]);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect((await chatState(owner,'chat-session',threadId)).briefs).toMatchObject([{status:'stopped'},{status:'completed',answer:'Hi Casey.'}]);
+  await pool.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1',[p.grantId]);
+  expect(JSON.stringify(await chatState(owner,'chat-session',threadId))).not.toContain('Hi Casey.');
+ });
+ it('reads a linked partial transcript and later inbound email only with current access and suppresses changed evidence',async()=>{
+  const p=await connection('read'),threadId=randomUUID(),leadId=await selectedLead(),requestId=randomUUID();
+  const conversation=randomUUID(),phone=randomUUID(),line=randomUUID(),source=randomUUID(),callId=randomUUID();
+  await pool.query('INSERT INTO crm_conversations(id,workspace_id,lead_id) VALUES($1,$2,$3)',[conversation,ws,leadId]);
+  await pool.query("INSERT INTO voice_lines(id,workspace_id,account_sid,phone,provider_sid) VALUES($1,$2,'test-line','+15555550113','test-provider')",[line,ws]);
+  await pool.query("INSERT INTO voice_conversations(id,workspace_id,line_id,remote_phone) VALUES($1,$2,$3,'+15555550114')",[phone,ws,line]);
+  await pool.query("INSERT INTO voice_calls(id,workspace_id,line_id,voice_conversation_id,direction,from_phone,to_phone) VALUES($1,$2,$3,$4,'inbound','+15555550114','+15555550113')",[callId,ws,line,phone]);
+  await pool.query("INSERT INTO crm_conversation_sources(id,workspace_id,conversation_id,channel,voice_conversation_id) VALUES($1,$2,$3,'call',$4)",[source,ws,conversation,phone]);
+  await pool.query("INSERT INTO crm_conversation_sources(id,workspace_id,conversation_id,channel,mailbox_id,thread_id) VALUES($1,$2,$3,'email','box','inbound')",[randomUUID(),ws,conversation]);
+  const scopes=vi.spyOn(scopeAccess,'scopes').mockResolvedValue({mailboxes:[{id:'box'}],lines:[{id:line}]} as scopeAccess.Scopes);
+  const transcript=vi.spyOn(voice,'getVoiceCall').mockResolvedValue({id:callId,sourceId:source,conversationId:conversation,createdAt:'2026-12-13',recording:{transcript:'Both sites on Friday? [partial]'}} as Awaited<ReturnType<typeof voice.getVoiceCall>>);
+  const history=vi.spyOn(mail,'getMailThreadHistory').mockResolvedValue({messages:[{direction:'inbound',text:'Thursday, Dayton only.',createdAt:'2026-12-14'}]} as Awaited<ReturnType<typeof mail.getMailThreadHistory>>);
+  try{
+   await saveChatBudget(owner,25);
+   const provider=vi.fn().mockResolvedValueOnce(Response.json(answer('Thursday was confirmed.')));vi.stubGlobal('fetch',provider);
+   await submitBrief(p,{threadId,requestId,leadId,sources:true,message:'Which site and date?'});
+   await runBrief(requestId);
+   const result=(await chatState(owner,'chat-session',threadId)).briefs![0];
+   expect(result.citations).toMatchObject([{kind:'Lead'},{kind:'Call',quote:'Both sites on Friday?',url:'/dashboard/inbox?conversation='+conversation},{kind:'Email',quote:'Thursday, Dayton only.'}]);
+   expect(provider.mock.calls[0][1].body).toContain('[partial]');
+   scopes.mockResolvedValue({mailboxes:[],lines:[],numbers:[],role:'owner',sync:[]});
+   const hidden=JSON.stringify((await chatState(owner,'chat-session',threadId)).briefs);
+   expect(hidden).not.toContain('Thursday');
+   expect(hidden).not.toContain('Friday');
+  }finally{scopes.mockRestore();transcript.mockRestore();history.mockRestore();}
+ });
+ it('never retries an uncertain brief, stops on a revoked source and honors the company limit',async()=>{
+  const p=await connection(),threadId=randomUUID(),leadId=await selectedLead();
+  const task={threadId,leadId,requestId:randomUUID(),message:'What should I ask?',sources:false};
+  const provider=vi.fn().mockRejectedValue(new Error('Lost response'));vi.stubGlobal('fetch',provider);
+  await saveChatBudget(owner,0);await submitBrief(p,task);await runBrief(task.requestId);
+  expect(provider).not.toHaveBeenCalled();
+  await saveChatBudget(owner,25);
+  const second={...task,requestId:randomUUID()};await submitBrief(p,second);await runBrief(second.requestId);
+  await runBrief(second.requestId);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect((await chatState(owner,'chat-session',threadId)).briefs?.at(-1)?.status).toBe('unknown');
+  const third={...task,requestId:randomUUID()};await submitBrief(p,third);
+  await pool.query('UPDATE leads SET anonymized_at=now() WHERE id=$1',[leadId]);
+  await runBrief(third.requestId);
+  expect(provider).toHaveBeenCalledTimes(1);
+ });
  it('isolates unknown, conflicting and expired work from both workers and review wakeups',async()=>{
   const p=await connection();
   const ids:string[]=[];

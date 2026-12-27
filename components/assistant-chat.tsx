@@ -4,6 +4,9 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState,type FormEvent,typ
 import {useRouter,useSearchParams} from 'next/navigation';
 import {ArrowUp,ArrowUpRight,BriefcaseBusiness,CalendarDays,Files,Clock3,Ellipsis,History,LockKeyhole,MessageSquare,SquarePen,Plus,RefreshCw,Search,Settings2,ShieldCheck,Sparkles,X} from 'lucide-react';
 import type {AssistantSection} from './assistant-workspace';
+import {BriefCard,BriefPicker,useBriefSelection} from './assistant-brief';
+import {correctionTarget,followUpTarget,type Selection} from '@/lib/assistant/brief-target';
+import {briefActive} from '@/lib/assistant/chat-contract';
 import {AssistantMessage} from './assistant-message';
 import {AssistantWork} from './assistant-work';
 import type {ChatState,ChatCapabilities,ChatTurn} from '@/lib/assistant/chat-contract';
@@ -33,16 +36,34 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
  const [pilot,setPilot]=useState<string>();
  const [maxCost,setMaxCost]=useState('1'),[fileIds,setFileIds]=useState<string[]>([]);
  const currentThread=useRef<string|undefined>(undefined),bottom=useRef<HTMLDivElement>(null),initialized=useRef(false);
+ const pendingSubmission=useRef<{key:string;id:string}|undefined>(undefined);
+ const reading=useRef(0);
  const load=useCallback(async(id?:string)=>{
-  try{const next=await request(undefined,id);if(currentThread.current===id){setState(next);setError('');}}
-  catch(e){if(currentThread.current===id)setError(e instanceof Error?e.message:'Unable to load chat.');}
+  const generation=++reading.current;
+  try{const next=await request(undefined,id);if(currentThread.current===id&&generation===reading.current){setState(next);if(!pendingSubmission.current)setError('');}}
+  catch(e){if(currentThread.current===id&&generation===reading.current)setError(e instanceof Error?e.message:'Unable to load chat.');}
   finally{if(currentThread.current===id)setLoading(false);}
  },[]);
  const requestedThread=searchParams.get('thread');
+ const focus=useBriefSelection(searchParams.get('lead'),!!state?.connection);
+ const briefKey=state?.briefs?.map(b=>b.id+b.status).join(',');
+ const briefing=state?.briefs?.some(briefActive);
+
+ useEffect(()=>{
+  if(!thread||!briefing)return;
+  const events=new EventSource('/api/assistant/chat?progress=1&thread='+encodeURIComponent(thread));
+  events.onmessage=()=>void load(thread);
+  const fallback=setInterval(()=>void load(thread),8000);
+  return()=>{events.close();clearInterval(fallback);};
+ },[thread,briefing,load]);
+ function chooseBrief(next?:Selection){
+  if(searchParams.has('lead'))updateThreadUrl(thread);
+  focus.select(next);setError('');composer.current?.focus();
+ }
  const relationshipRequest=searchParams.get('relationship');
  const relationshipPrompt=relationshipRequest&&/^(lead|business|opportunity|client|contact):[0-9a-f-]{36}$/i.test(relationshipRequest)?`Help me draft a solution brief for this CRM relationship: ${relationshipRequest}. Read its relationship overview, discovery notes and existing solution briefs. Use only permitted team-shared meeting sources if available. Identify confirmed needs, unknowns, a practical pilot, human checkpoints, acceptance criteria, delivery responsibility and support scope. Keep unsupported savings and integration promises out. Prepare a draft for us to review; do not mark it reviewed, start a website build, contact anyone, or run paid external research.`:'';
 
- useEffect(()=>{const id=requestedThread&&/^[0-9a-f-]{36}$/i.test(requestedThread)?requestedThread:undefined;if(initialized.current&&currentThread.current===id)return;initialized.current=true;setPilot(undefined);setMessage(!id?relationshipPrompt:'');setFileIds([]);followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);void load(id);},[requestedThread,relationshipPrompt,load]);
+ useEffect(()=>{const id=requestedThread&&/^[0-9a-f-]{36}$/i.test(requestedThread)?requestedThread:undefined;if(initialized.current&&currentThread.current===id)return;initialized.current=true;if(currentThread.current!==id)focus.clear();setPilot(undefined);setMessage(!id?relationshipPrompt:'');setFileIds([]);followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);void load(id);},[requestedThread,relationshipPrompt,load]);
  const accessKey=JSON.stringify(state?.connection);
  const ready=Boolean(state);
  useLayoutEffect(()=>{
@@ -89,7 +110,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
   if(!list||section!=='chat')return;
   if(followLatest.current){list.scrollTop=list.scrollHeight;setNewReply(false);}
   else if(list.scrollHeight-list.clientHeight-list.scrollTop>80)setNewReply(true);
- },[state?.turns.length,running?.id,running?.activity.length,section,thread]);
+ },[briefKey,state?.turns.length,running?.id,running?.activity.length,section,thread]);
  useEffect(()=>{
   const dismiss=(event:Event)=>{
    if(options.current?.open&&!options.current.contains(event.target as Node))options.current.open=false;
@@ -98,8 +119,8 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
   document.addEventListener('focusin',dismiss);
   return()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('focusin',dismiss);};
  },[]);
- function updateThreadUrl(id?:string){const url=new URL(window.location.href);url.searchParams.delete('relationship');if(id)url.searchParams.set('thread',id);else url.searchParams.delete('thread');window.history.replaceState(null,'',url.pathname+url.search);}
- function select(id?:string){setPilot(undefined);setFileIds([]);setMessage('');followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);setError('');updateThreadUrl(id);void load(id);historyDialog.current?.close();}
+ function updateThreadUrl(id?:string){const url=new URL(window.location.href);url.searchParams.delete('relationship');url.searchParams.delete('lead');if(id)url.searchParams.set('thread',id);else url.searchParams.delete('thread');window.history.replaceState(null,'',url.pathname+url.search);}
+ function select(id?:string){pendingSubmission.current=undefined;focus.clear();setPilot(undefined);setFileIds([]);setMessage('');followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);setError('');updateThreadUrl(id);void load(id);historyDialog.current?.close();}
  function suggest(prompt:string){setMessage(prompt);composer.current?.focus();}
  function closeOptions(){
   if(options.current){options.current.open=false;options.current.querySelector('summary')?.focus();}
@@ -110,12 +131,18 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
  }
  async function send(e:FormEvent){
   e.preventDefault();if(!message.trim()||disabled)return;
-  if(activeWork?.status==='waiting_input'){await control({operation:'assignment',id:activeWork.id,threadId:thread,action:'resume',message:message.trim(),...(!activeWork.budget_managed?{maxCostDollars:Number(maxCost)}:{})});setMessage('');return;}
+  if(!briefTarget&&activeWork?.status==='waiting_input'){await control({operation:'assignment',id:activeWork.id,threadId:thread,action:'resume',message:message.trim(),...(!activeWork.budget_managed?{maxCostDollars:Number(maxCost)}:{})});setMessage('');return;}
   const meetingId=state?.analysisContext?.meetingId??pilot;
-  const id=thread??crypto.randomUUID(),requestId=crypto.randomUUID(),text=message.trim();
+  const id=thread??crypto.randomUUID(),text=message.trim();
+  let requestId=crypto.randomUUID();
+  const target=briefTarget;
+  if(target==='choose'){setError('Which brief should I change? Choose Revise brief on the one you mean.');return;}
+  const key=JSON.stringify([id,text,target,fileIds,meetingId,state?.analysisContext?.parent]);
+  if(pendingSubmission.current?.key===key)requestId=pendingSubmission.current.id;
+  else pendingSubmission.current={key,id:requestId};
   followLatest.current=true;currentThread.current=id;setThread(id);updateThreadUrl(id);setBusy(true);setMessage('');setError('');
-  try{const next=await request({operation:'send',threadId:id,requestId,message:text,fileIds,meetingId,analysisParent:state?.analysisContext?.parent,redirect:state?.analysisContext?.redirect});setFileIds([]);if(currentThread.current===id){setPilot(undefined);setState(next);}router.refresh();}
-  catch(e){if(meetingId&&currentThread.current===id){currentThread.current=thread;setThread(thread);updateThreadUrl(thread);setMessage(text);}setError((e instanceof Error?e.message:'Connection interrupted.')+' Refresh the conversation before repeating the request.');}
+  try{const next=await request(target?{operation:'brief',threadId:id,requestId,leadId:target.id,sources:target.sources,message:text,replaces:target.replaces}:{operation:'send',threadId:id,requestId,message:text,fileIds,meetingId,analysisParent:state?.analysisContext?.parent,redirect:state?.analysisContext?.redirect});pendingSubmission.current=undefined;setFileIds([]);if(currentThread.current===id){if(target)focus.clear();reading.current++;setPilot(undefined);setState(next);}router.refresh();}
+  catch(e){if(currentThread.current===id){setMessage(text);if(target)focus.select(target);}if(meetingId&&currentThread.current===id){currentThread.current=thread;setThread(thread);updateThreadUrl(thread);setMessage(text);}setError((e instanceof Error?e.message:'Connection interrupted.')+' Refresh the conversation before repeating the request.');}
   finally{setBusy(false);}
  }
  if(!state){
@@ -127,12 +154,17 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
  const meetingThread=state.turns.some(t=>t.managed);
  const finishedPilot=meetingThread&&!state.analysisContext;
  const redirecting=!!(running&&state.analysisContext?.redirect&&state.analysisContext.parent===running.id);
- const disabled=finishedPilot||!!(pilot&&pilot!==state.meetingPilot?.id)||busy||(!redirecting&&(!!running||!!(activeWork&&activeWork.status!=='waiting_input')))||!state.connection||!state.configured||(!state.uncapped&&state.monthlyLimit===0)||loading;
+ const canBrief=state.briefsEnabled&&state.connection&&!meetingThread&&!pilot&&!state.analysisContext&&!fileIds.length;
+ const correction=canBrief&&!activeWork&&!focus.selection?.replaces?correctionTarget(message,state.briefs??[]):undefined;
+ const followUp=canBrief&&!activeWork&&!focus.selection&&!correction?followUpTarget(message,state.briefs??[],state.turns.at(-1)?.created_at):undefined;
+ const briefTarget=canBrief?(correction??focus.selection??followUp):undefined;
+ const timeline=[...state.turns,...(state.briefs??[])].sort((a,b)=>Date.parse('createdAt' in a?a.createdAt:a.created_at)-Date.parse('createdAt' in b?b.createdAt:b.created_at));
+ const disabled=focus.pending||!!focus.problem||!!(focus.selection&&!canBrief)||finishedPilot||!!(pilot&&pilot!==state.meetingPilot?.id)||busy||(!briefTarget&&!redirecting&&(!!running||!!(activeWork&&activeWork.status!=='waiting_input')))||!state.connection||!state.configured||(!state.uncapped&&state.monthlyLimit===0)||loading;
  const accessLabel=!state.connection?'Set up access':state.connection.paused?'Changes paused':state.connection.mode==='direct'?'Direct actions enabled':state.connection.mode==='review'?'Changes need your review':'Read-only access';
  const threadTitle=state.threads.find(t=>t.id===thread)?.title??'New conversation';
  const recent=state.threads.filter(t=>t.title.toLowerCase().includes(historyQuery.toLowerCase()));
  const showTools=!meetingThread&&!state.analysisContext;
- const sendLabel=redirecting?'Update instructions':busy||running?'Working…':activeWork?.status==='waiting_input'?'Reply and resume':'Send';
+ const sendLabel=briefTarget&&briefTarget!=='choose'&&briefTarget.replaces?'Update brief':redirecting?'Update instructions':busy||running?'Working…':activeWork?.status==='waiting_input'?'Reply and resume':'Send';
  function history(){return <><button type="button" disabled={busy} className="assistant-new-chat" onClick={()=>select()}><Plus size={17} aria-hidden="true"/>New conversation</button><label className="assistant-history-search"><Search size={15} aria-hidden="true"/><input aria-label="Search conversations" value={historyQuery} onChange={e=>setHistoryQuery(e.target.value)} placeholder="Search conversations"/></label><p className="assistant-history-label">Recent conversations</p><nav aria-label="Conversation history">{recent.map(t=><button key={t.id} disabled={busy} aria-current={thread===t.id?'page':undefined} onClick={()=>select(t.id)}><MessageSquare size={15} aria-hidden="true"/><span>{t.follow_up?'Follow-up '+t.follow_up+' · ':''}{t.title}</span></button>)}</nav>{!recent.length&&<p className="assistant-history-empty">{historyQuery?'No conversations match your search.':'Your conversations will appear here. Start with a question or a task.'}</p>}{state!.hasMore&&<p className="assistant-chat-meta">Your 100 most recent conversations.</p>}<span className="assistant-history-private"><LockKeyhole size={13} aria-hidden="true"/>Private to your account</span></>;}
  return <>
   <section id="assistant-view-chat" role="tabpanel" aria-labelledby="assistant-tab-chat" hidden={section!=='chat'}>
@@ -140,7 +172,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
     <div className="assistant-chat-layout" ref={chatLayout}>
      <div className="assistant-chat-main">
       <header className="agent-head">
-       <h1><span className="agent-mark"><Sparkles size={18} aria-hidden="true"/></span>AI Agent</h1>
+       <h1><span className="agent-mark"><Sparkles size={18} aria-hidden="true"/></span>Vision</h1>
        <div className="agent-actions">
         {pendingCount>0&&<button type="button" className="agent-reviews" onClick={()=>onNavigate('work')}>{pendingCount} to review</button>}
         <button type="button" className="assistant-icon-button" aria-label="New conversation" title="New conversation" disabled={busy} onClick={()=>{select();composer.current?.focus();}}><SquarePen size={19}/></button>
@@ -169,7 +201,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
        {!['cancelled','completed'].includes(responsibility.state)&&<button type="button" disabled={busy} onClick={()=>void control({operation:'responsibility',threadId:thread,revision:responsibility.revision,action:'cancelled'})}>Cancel follow-up</button>}
       </div>}
       <div ref={messages} onScroll={e=>{const el=e.currentTarget;followLatest.current=el.scrollHeight-el.scrollTop-el.clientHeight<80;if(followLatest.current)setNewReply(false);}} className="assistant-chat-messages" aria-label={threadTitle} aria-busy={!!running||busy}>
-       {loading?<p role="status">Loading conversation…</p>:state.turns.length===0?<div className="assistant-chat-empty"><h2>What’s on your mind{firstName==='there'?'':', '+firstName}?</h2><button type="button" className="agent-starter" disabled={busy} onClick={()=>suggest('Help me prepare for my next meeting using the client details and history I can access.')}><CalendarDays size={17} aria-hidden="true"/>Prepare for my next meeting</button></div>:state.turns.map(t=><article className="assistant-chat-turn" key={t.id}>
+       {loading?<p role="status">Loading conversation…</p>:timeline.length===0?<div className="assistant-chat-empty"><h2>What’s on your mind{firstName==='there'?'':', '+firstName}?</h2>{focus.selection?<button type="button" className="agent-starter" onClick={()=>suggest('What should I know before I talk to them? Flag anything still open.')}>Prepare me for the conversation</button>:<button type="button" className="agent-starter" disabled={busy} onClick={()=>suggest('Help me prepare for my next meeting using the client details and history I can access.')}><CalendarDays size={17} aria-hidden="true"/>Prepare for my next meeting</button>}</div>:timeline.map(t=>'leadId' in t?<BriefCard key={t.id} brief={t} busy={busy} choose={chooseBrief} stop={()=>{if(focus.selection?.replaces===t.id)focus.clear();void control({operation:'stopBrief',threadId:thread,requestId:t.id});}}/>:<article className="assistant-chat-turn" key={t.id}>
         {t.automatic?<p className="assistant-chat-meta"><span>Background check</span>{t.checkTime&&
          ' · Due '+new Date(t.checkTime.deadline).toLocaleString(undefined,{timeZone:t.checkTime.timezone,timeZoneName:'short'})+
          ' · Checked '+new Date(t.checkTime.asOf).toLocaleString(undefined,{timeZone:t.checkTime.timezone,timeZoneName:'short'})}</p>:<div className="assistant-chat-message assistant-chat-user"><span className="assistant-sr-only">You</span><p>{t.user_message}</p>{t.file_ids?.map((id,i)=><a key={id} href={'/dashboard/assistant/documents/'+id}>Attachment {i+1}{' · '}</a>)}</div>}
@@ -178,14 +210,19 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
       </div>
       {newReply&&<button type="button" className="agent-jump" onClick={()=>{followLatest.current=true;setNewReply(false);bottom.current?.scrollIntoView({block:'nearest'});}}>Latest reply ↓</button>}
       <form className="assistant-chat-composer" onSubmit={send}>
-       {!thread&&state.meetingPilot&&<label className="assistant-chat-meta"><input type="checkbox" checked={!!pilot} disabled={busy||fileIds.length>0} onChange={e=>setPilot(e.target.checked?state.meetingPilot?.id:undefined)}/> Ask about this meeting · {state.meetingPilot.title} · Read-only pilot for fictional questions</label>}
+       {!canBrief&&focus.selection&&<button className="assistant-chat-meta" type="button" onClick={focus.clear}>Clear lead selection</button>}
+       {focus.problem&&<p role="alert">{focus.problem} <button type="button" onClick={focus.clear}>Clear selection</button></p>}
+       {canBrief&&<BriefPicker busy={busy||focus.pending} value={focus.selection} canRead={!!state.connection?.conversations} onChange={chooseBrief}/>}
+       {followUp&&<p className="assistant-composer-note">Following up on {followUp.label} · Read only</p>}
+       {correction&&correction!=='choose'&&<p className="assistant-composer-note">Updating the brief for {correction.label}</p>}
+       {!thread&&!focus.selection&&state.meetingPilot&&<label className="assistant-chat-meta"><input type="checkbox" checked={!!pilot} disabled={busy||fileIds.length>0} onChange={e=>setPilot(e.target.checked?state.meetingPilot?.id:undefined)}/> Ask about this meeting · {state.meetingPilot.title} · Read-only pilot for fictional questions</label>}
        {state.analysisContext&&<p className="assistant-chat-meta">{state.analysisContext.reviewReplies?'Fictional email pilot · Sending requires your review. A new message cancels a pending email proposal.':state.analysisContext.prospects?'Prospect pilot · Fictional data only. A new message replaces a pending proposal in this chat.':state.analysisContext.style?'Private writing preference pilot · Use fictional examples. Each request starts fresh with your saved preference.':state.analysisContext.followUp?'Follow-up pilot · Fictional records only. Updates stay in this chat.':state.analysisContext.privateWork?'Private pilot · Fictional records only. Files and replies stay private. Nothing is sent.':'Read-only pilot · Use fictional questions only. I can compare the approved meeting records.'}</p>}
        {finishedPilot&&!running?<button type="button" className="dashboard-secondary-button" onClick={()=>select()}>Start a new chat</button>:<div className="agent-compose" data-tools={showTools}>
-        {showTools&&<AssistantDocuments selected={fileIds} onChange={setFileIds} disabled={!!pilot||busy||!!activeWork||state.viewer}/>}
+        {showTools&&<AssistantDocuments selected={fileIds} onChange={setFileIds} disabled={!!focus.selection||!!pilot||busy||!!activeWork||state.viewer}/>}
         <label className="assistant-sr-only" htmlFor="assistant-message">Message your assistant</label>
         <textarea ref={composer} id="assistant-message" rows={1} maxLength={8000} value={message} onChange={e=>setMessage(e.target.value)}
          onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey||!window.matchMedia('(pointer: coarse)').matches)){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}
-         placeholder={redirecting?'Update the instructions…':'Ask your agent…'} disabled={busy||!!running&&!redirecting}/>
+         placeholder={briefTarget?'Ask about this lead…':redirecting?'Update the instructions…':'Ask your agent…'} disabled={busy||!!running&&!redirecting&&!briefTarget}/>
         {showTools&&<AssistantDictation disabled={disabled||state.dictationAvailable===false||section!=='chat'} onUse={text=>{const combined=message?message+'\n'+text:text;if(combined.length>8000)return false;setMessage(combined);composer.current?.focus();return true;}}/>}
         <button type="submit" className="agent-send" aria-label={sendLabel} title={sendLabel} disabled={disabled||!message.trim()}><ArrowUp size={21} aria-hidden="true"/></button>
        </div>}

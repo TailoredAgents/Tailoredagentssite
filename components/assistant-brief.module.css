@@ -1,0 +1,132 @@
+.toolbar,
+.card header,
+.card footer,
+.dialog header,
+.toolbar button,
+.card button,
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.toolbar,
+.card header,
+.card footer {
+  flex-wrap: wrap;
+}
+.toolbar {
+  font-size: 13px;
+  color: var(--workspace-muted);
+  margin: 0 0 8px;
+  gap: 6px;
+}
+.toolbar button,
+.card button {
+  color: var(--workspace-ink);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 7px 9px;
+  border-radius: 9px;
+}
+.toolbar .chip,
+.card button {
+  background: var(--workspace-soft);
+  max-width: calc(100% - 42px);
+}
+.chip span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chip svg {
+  flex-shrink: 0;
+}
+.toolbar button:hover,
+.card button:hover {
+  background: var(--workspace-line);
+}
+.toolbar :disabled,
+.card :disabled {
+  opacity: 0.7;
+  cursor: default;
+}
+.toolbar .remove {
+  padding: 8px;
+}
+.toolbar label {
+  cursor: pointer;
+  min-height: 32px;
+}
+.dialog {
+  width: min(440px, 94vw);
+  max-height: 70dvh;
+  overflow: auto;
+  border: 1px solid var(--workspace-line);
+  border-radius: 15px;
+  padding: 18px;
+  background: var(--workspace-surface);
+  color: var(--workspace-ink);
+  margin: auto;
+  font-size: 15px;
+}
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.32);
+}
+.dialog header,
+.card header {
+  justify-content: space-between;
+}
+.dialog input,
+.dialog > button {
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.dialog input {
+  border: 1px solid var(--workspace-line);
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  margin: 10px 0;
+}
+.card {
+  padding: 14px 16px;
+  margin: 8px 0 18px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+  color: var(--workspace-ink);
+  line-height: 1.55;
+}
+.card header,
+.card footer,
+.card details {
+  font-size: 13px;
+}
+.card header span,
+.card details {
+  color: var(--workspace-muted);
+}
+.card p {
+  white-space: pre-wrap;
+  margin: 10px 0;
+}
+.card summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.card blockquote {
+  border-left: 2px solid var(--workspace-line);
+  padding: 0 12px;
+  margin: 12px 0;
+}
+.card a {
+  color: var(--workspace-ink);
+  text-decoration: underline;
+}
+.card footer {
+  margin-top: 10px;
+}

@@ -95,7 +95,7 @@ export default async function LeadPage({
           </em>
         </section>
 
-        <div className="dashboard-record-contact-action" style={{ display: "flex", flexWrap: "wrap", gap: ".65rem" }}><Link className="dashboard-primary-button" href={`/dashboard/inbox?lead=${lead.id}`}><MessageSquareText size={16} aria-hidden="true" />Contact prospect</Link></div>
+        <div className="dashboard-record-contact-action" style={{ display: "flex", flexWrap: "wrap", gap: ".65rem" }}><Link className="dashboard-primary-button" href={`/dashboard/inbox?lead=${lead.id}`}><MessageSquareText size={16} aria-hidden="true" />Contact prospect</Link><Link className="dashboard-secondary-button" href={`/dashboard/assistant?lead=${lead.id}`}>Ask Vision</Link></div>
         <SavedPreviews context={context} leadId={lead.id} />
         <RecordFacts facts={[{label:"Prospect owner",value:lead.ownerName || "Unassigned"},{label:"Service interest",value:lead.interest || "General inquiry"},{label:"Follow-up",value:lead.nextActionAt ? formatOperationalDate(lead.nextActionAt,{dateOnly:true}) : "Not scheduled"}]} />
         <RecordNextStep title={lead.nextAction || "Choose the next conversation"} href="#prospect-management" linkLabel="Manage prospect">

@@ -1,6 +1,17 @@
+import {Pool} from 'pg';
 import {test,expect} from '@playwright/test';
+test.beforeEach(async()=>{
+ test.setTimeout(180000);
+ // The two viewport suites share this employee. Wait for three messages and one subsequent meeting question.
+ const dbUrl=process.env.REPORTING_TEST_DATABASE_URL??'postgresql://ta_test@127.0.0.1:55432/ta_reporting_browser_test';
+ if(!['localhost','127.0.0.1'].includes(new URL(dbUrl).hostname)||new URL(dbUrl).pathname!=='/ta_reporting_browser_test')throw Error('Use the disposable browser fixture.');
+ const db=new Pool({connectionString:dbUrl});
+ try{
+  await expect.poll(async()=>Number((await db.query("SELECT COALESCE(max(count),0) n FROM request_rate_limits WHERE scope='assistant:chat' AND expires_at>now()")).rows[0].n),{timeout:65000,intervals:[1000]}).toBeLessThanOrEqual(2);
+ }finally{await db.end();}
+});
 test('employee enables native chat, completes a tool action, and resumes private history',async({page,request,baseURL},testInfo)=>{
- test.setTimeout(120000);
+ test.setTimeout(180000);
  await page.goto('/sign-in');
  await page.getByLabel('Team email').fill('owner@example.test');
  await page.getByLabel('Password',{exact:true}).fill('Reporting-test-password-2026');
@@ -101,10 +112,75 @@ test('employee enables native chat, completes a tool action, and resumes private
 });
 
 test('employee uploads a private source and downloads a cited brief',async({page},testInfo)=>{
- test.setTimeout(120000);await page.goto('/sign-in');await page.getByLabel('Team email').fill('owner@example.test');await page.getByLabel('Password',{exact:true}).fill('Reporting-test-password-2026');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(/\/dashboard$/,{timeout:45000});await page.goto('/dashboard/assistant');
+ test.setTimeout(180000);await page.goto('/sign-in');await page.getByLabel('Team email').fill('owner@example.test');await page.getByLabel('Password',{exact:true}).fill('Reporting-test-password-2026');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(/\/dashboard$/,{timeout:45000});await page.goto('/dashboard/assistant');
  const chat=page.getByRole('region',{name:'Employee assistant'}),settings=page.getByRole('tabpanel',{name:'Settings',exact:true});await chat.getByLabel('Assistant options').click();await chat.getByRole('button',{name:'Settings',exact:true}).click();await settings.getByLabel('How should the assistant work?').selectOption('direct');await settings.getByRole('button',{name:/Enable my assistant|Update my access/}).click();await expect(settings.getByText('Direct actions enabled',{exact:false}).first()).toBeVisible();await settings.getByLabel('Monthly limit in US dollars').fill('25');await settings.getByRole('button',{name:'Save allowance',exact:true}).click();await page.getByRole('tab',{name:'Chat',exact:true}).click();
  const files=chat.getByRole('region',{name:'Assistant documents'}),name='discovery-'+testInfo.project.name+'-'+Date.now()+'.txt';await files.getByRole('button',{name:'Attach files'}).click();await files.locator('input[type=file]').setInputFiles({name,mimeType:'text/plain',buffer:Buffer.from('Customer asked about document automation.\nBudget is not confirmed.')});
  const source=files.locator('article').filter({hasText:name});await expect(source.getByRole('checkbox')).toBeEnabled({timeout:30000});await source.getByRole('checkbox').check();await chat.getByLabel('Message your assistant').fill('Make a document brief from my attachment.');await chat.getByRole('button',{name:'Send',exact:true}).click();await expect(chat.getByRole('link',{name:'Open Discovery brief',exact:true})).toBeVisible({timeout:60000});await chat.getByRole('link',{name:'Open Discovery brief',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Discovery brief.docx',exact:true})).toBeVisible({timeout:30000});await expect(page.getByText('The customer wants document automation. Budget needs confirmation.',{exact:true})).toBeVisible();const download=page.waitForEvent('download');await page.getByRole('link',{name:'Download DOCX',exact:true}).click();const file=await download;expect(file.suggestedFilename()).toBe('Discovery brief.docx');await file.saveAs(testInfo.outputPath('Discovery brief.docx'));expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:testInfo.outputPath('document-detail.png'),fullPage:true});
  await page.getByText('Sharing & deletion',{exact:true}).click();await page.getByLabel('Delete this file and its derived results').check();await page.getByRole('button',{name:'Delete document',exact:true}).click();await expect(page.getByRole('heading',{name:'Document deleted',exact:true})).toBeVisible();
+});
+
+test('Vision lets a question interrupt a lead brief and reopens the corrected result in a second browser',async({page,browser,baseURL},testInfo)=>{
+ test.setTimeout(180000);
+ async function login(p:typeof page){
+  await p.goto('/sign-in');await p.getByLabel('Team email').fill('owner@example.test');
+  await p.getByLabel('Password',{exact:true}).fill('Reporting-test-password-2026');
+  await p.getByRole('button',{name:'Sign in',exact:true}).click();await expect(p).toHaveURL(/\/dashboard$/,{timeout:45000});
+ }
+ await login(page);
+ await page.goto('/dashboard/assistant');
+ const chat=page.getByRole('region',{name:'Employee assistant'}),settings=page.getByRole('tabpanel',{name:'Settings',exact:true});
+ await chat.getByLabel('Assistant options').click();
+ await chat.getByRole('button',{name:'Settings',exact:true}).click();
+ await settings.getByLabel('How should the assistant work?').selectOption('read');
+ await settings.getByLabel('Authorize these permissions for 30 days, including after I sign out').check();
+ await settings.getByRole('button',{name:/Enable my assistant|Update my access/}).click();
+ await expect(settings.getByText('Read-only access',{exact:false}).first()).toBeVisible();
+ await settings.getByLabel('Monthly limit in US dollars').fill('25');
+ await settings.getByRole('button',{name:'Save allowance',exact:true}).click();
+ await expect.poll(async()=> (await (await page.request.get('/api/assistant/chat')).json()).connection?.background).toBe(true);
+ const path='/dashboard/leads/00000000-0000-4000-8000-000000000317';
+ await page.goto(path);
+ await page.getByRole('link',{name:'Ask Vision'}).click();
+ await expect(chat.getByText(/Ask about · Summit/)).toBeVisible();
+ const draft=chat.getByLabel('Message your assistant');
+ const send=chat.getByRole('button',{name:'Send',exact:true});
+ await draft.fill('Prepare my lead brief.');await send.click();
+ await expect(chat.getByRole('button',{name:'Stop brief'})).toBeVisible();
+ await expect(draft).toBeEnabled();
+ await page.route('**/api/assistant/chat',async route=>{
+  if(route.request().method()==='POST')return route.fulfill({status:429,json:{error_description:'Too many requests. Try again shortly.'}});
+  return route.continue();
+ },{times:1});
+ await draft.fill('What is on my calendar tomorrow?');await send.click();
+ await expect(chat.getByText(/Too many requests/)).toBeVisible();
+ await expect(draft).toHaveValue('What is on my calendar tomorrow?');
+ await send.click();
+ await expect(chat.getByText('I checked your calendar.')).toBeVisible({timeout:14000});
+ await chat.getByRole('button',{name:'Ask about a lead'}).click();
+ await chat.getByLabel('Find an active lead').fill('Example business');
+ await chat.getByRole('button',{name:/Example business/}).first().click();
+ await draft.fill('Actually, Dayton only.');
+ await expect(chat.getByText(/Updating the brief for Summit/)).toBeVisible();
+ await chat.getByRole('button',{name:'Update brief'}).click();
+ await expect(chat.getByText('Updated brief for Dayton.')).toBeVisible({timeout:15000});
+ await chat.getByText(/^Sources ·/).click();
+ await expect(chat.getByRole('link',{name:/Lead ·/}).first()).toHaveAttribute('href',path);
+ await page.screenshot({path:testInfo.outputPath('vision.png')});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ const url=page.url();
+ const context=await browser.newContext({baseURL});
+ try{
+  const next=await context.newPage();await login(next);
+  let posts=0;next.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/api/assistant/chat'))posts++});
+  await next.goto(url);
+  await expect(next.getByText('Updated brief for Dayton.')).toHaveCount(1);
+  await expect(next.getByText('Earlier brief.')).toHaveCount(0);
+  await next.getByText(/^Sources ·/).click();
+  const opened=next.waitForEvent('popup');
+  await next.getByRole('link',{name:/Lead ·/}).first().click();
+  const source=await opened;await expect(source).toHaveURL(new RegExp(path+'$'));
+  await expect(source.getByRole('link',{name:'Ask Vision'})).toBeVisible();
+  expect(posts).toBe(0);
+ }finally{await context.close();}
 });
