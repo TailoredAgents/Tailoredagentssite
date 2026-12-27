@@ -9,7 +9,8 @@ test('Vision team handoff returns to the sender after manual completion', async 
 }, info) => {
   test.setTimeout(240000);
   const connectionString =
-    process.env.REPORTING_TEST_DATABASE_URL ?? 'postgresql://ta_test@127.0.0.1:55432/ta_reporting_browser_test';
+    process.env.REPORTING_TEST_DATABASE_URL ??
+    'postgresql://ta_test@127.0.0.1:55432/ta_reporting_browser_test';
   const url = new URL(connectionString);
   if (!['localhost', '127.0.0.1'].includes(url.hostname) || url.pathname !== '/ta_reporting_browser_test')
     throw Error('Use disposable fixtures');
@@ -74,12 +75,16 @@ test('Vision team handoff returns to the sender after manual completion', async 
       .toBe(true);
     await page.goto('/dashboard/assistant?lead=00000000-0000-4000-8000-000000000317');
     await expect(chat.getByText(/Ask about · Summit/)).toBeVisible();
-    await chat.getByLabel('Message your assistant').fill('Prepare my lead brief. Dayton only. Private aside.');
+    await chat
+      .getByLabel('Message your assistant')
+      .fill('Prepare my lead brief. Dayton only. Private aside.');
     await chat.getByRole('button', { name: 'Send', exact: true }).click();
-    await chat.getByRole('button', { name: 'Check for a booking' }).click({timeout:20000});
-    const watch = chat.getByRole('region',{name:'Appointment watches'});
-    await watch.getByLabel(/Check on/).fill(new Date(Date.now()+86400000*4).toISOString().slice(0,10)+'T10:00');
-    await watch.getByRole('button',{name:'Set private reminder'}).click();
+    await chat.getByRole('button', { name: 'Check for a booking' }).click({ timeout: 20000 });
+    const watch = chat.getByRole('region', { name: 'Appointment watches' });
+    await watch
+      .getByLabel(/Check on/)
+      .fill(new Date(Date.now() + 86400000 * 4).toISOString().slice(0, 10) + 'T10:00');
+    await watch.getByRole('button', { name: 'Set private reminder' }).click();
     await expect(watch).toContainText('Watch saved');
     await chat.getByRole('button', { name: 'Close booking check' }).click();
     await chat.getByRole('button', { name: 'Hand off to a teammate' }).click({ timeout: 20000 });
@@ -101,12 +106,22 @@ test('Vision team handoff returns to the sender after manual completion', async 
     await review.getByRole('button', { name: 'Approve and share handoff' }).click();
     await expect(chat.getByLabel('Team handoff update')).toContainText('Awaiting acceptance');
     const saved = page.url();
-    await expect(await myWork(page)).toContainText('To receiver',{timeout:25000});
-    const watches = page.getByRole('region',{name:'Appointment watches'});
-    await watches.getByRole('button',{name:'Pause watch'}).click();
-    await expect(watches.getByRole('button',{name:'Resume with my access'})).toBeVisible();
-    await watches.getByRole('button',{name:'Cancel watch'}).click();
-    await expect(watches).toContainText('Cancelled');
+    await expect(await myWork(page)).toContainText('To receiver', { timeout: 25000 });
+    const receipts = page.getByRole('region', { name: 'Communication receipts' });
+    await receipts.locator('summary').click();
+    await expect(receipts.getByText(/Checking a receipt never/)).toBeVisible();
+    const watches = page.getByRole('region', { name: 'Appointment watches' });
+    await watches.getByRole('button', { name: 'Pause watch' }).click();
+    await expect(watches.getByRole('button', { name: 'Resume with my access' })).toBeVisible();
+    const cancellation = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/assistant/watches') &&
+        response.request().method() === 'POST' &&
+        response.request().postDataJSON().operation === 'cancel',
+    );
+    await watches.getByRole('button', { name: 'Cancel watch' }).click();
+    expect((await cancellation).ok()).toBe(true);
+    await expect(watches.getByText('Cancelled', { exact: true }).first()).toBeVisible();
     const peer = await third.newPage();
     await login(peer, 'peer');
     await peer.goto('/dashboard?scope=team');
@@ -117,7 +132,7 @@ test('Vision team handoff returns to the sender after manual completion', async 
     const receiver = await recipient.newPage();
     await login(receiver, 'receiver');
     const inbox = await myWork(receiver);
-    await expect(inbox).toContainText('From sender',{timeout:25000});
+    await expect(inbox).toContainText('From sender', { timeout: 25000 });
     await expect(inbox.getByText('Original chat')).toHaveCount(0);
     await receiver.goto('/dashboard');
     await card(receiver).getByRole('button', { name: 'Accept handoff' }).click();
@@ -131,28 +146,40 @@ test('Vision team handoff returns to the sender after manual completion', async 
     await expect(chat.getByText('Tuesday is available.', { exact: true })).toHaveCount(1);
     expect(await count()).toBe(1);
     await exerciseSavedWork(page);
-    const clientId=randomUUID(),projectId=randomUUID(),label='Delivery '+info.project.name;
-    await db.query("INSERT INTO clients(id,workspace_id,name) SELECT $1,workspace_id,'Demo customer' FROM workspace_memberships WHERE user_id='preview-owner'",[clientId]);
-    await db.query("INSERT INTO projects(id,workspace_id,client_id,name,owner_user_id) SELECT $1,workspace_id,id,$3,'phase-two-sender' FROM clients WHERE id=$2",[projectId,clientId,label]);
+    const clientId = randomUUID(),
+      projectId = randomUUID(),
+      label = 'Delivery ' + info.project.name;
+    await db.query(
+      "INSERT INTO clients(id,workspace_id,name) SELECT $1,workspace_id,'Demo customer' FROM workspace_memberships WHERE user_id='preview-owner'",
+      [clientId],
+    );
+    await db.query(
+      "INSERT INTO projects(id,workspace_id,client_id,name,owner_user_id) SELECT $1,workspace_id,id,$3,'phase-two-sender' FROM clients WHERE id=$2",
+      [projectId, clientId, label],
+    );
     await page.goto('/dashboard/assistant?view=work');
-    const spaces=(p:Page)=>p.getByRole('region',{name:'Project spaces'});
-    await spaces(page).getByRole('button',{name:'New project space'}).click();
+    const spaces = (p: Page) => p.getByRole('region', { name: 'Project spaces' });
+    await spaces(page).getByRole('button', { name: 'New project space' }).click();
     await spaces(page).getByLabel('Project to sponsor').selectOption(projectId);
-    await spaces(page).getByLabel(/receiver@example.test/).check();
-    await spaces(page).getByRole('button',{name:'Create for selected members'}).click();
+    await spaces(page)
+      .getByLabel(/receiver@example.test/)
+      .check();
+    await spaces(page).getByRole('button', { name: 'Create for selected members' }).click();
     await spaces(page).getByLabel('Decision for these members').fill('Check the revised scope');
-    await spaces(page).getByRole('button',{name:'Share with these members'}).click();
+    await spaces(page).getByRole('button', { name: 'Share with these members' }).click();
     await expect(spaces(page).getByText('Check the revised scope')).toBeVisible();
     await receiver.goto('/dashboard/assistant?view=work');
-    await spaces(receiver).getByRole('button',{name:label+' · sender'}).click();
+    await spaces(receiver)
+      .getByRole('button', { name: label + ' · sender' })
+      .click();
     await expect(spaces(receiver).getByText('Check the revised scope')).toBeVisible();
     await expect((await peer.request.get('/api/assistant/spaces')).json()).resolves.toEqual([]);
-    await spaces(page).getByRole('button',{name:'Remove receiver'}).click();
-    await expect(spaces(page).getByRole('button',{name:'Remove receiver'})).toHaveCount(0);
-    await spaces(receiver).getByRole('button',{name:'Refresh spaces'}).click();
+    await spaces(page).getByRole('button', { name: 'Remove receiver' }).click();
+    await expect(spaces(page).getByRole('button', { name: 'Remove receiver' })).toHaveCount(0);
+    await spaces(receiver).getByRole('button', { name: 'Refresh spaces' }).click();
     await expect(spaces(receiver)).not.toContainText(label);
     await spaces(page).getByText('Close this space').click();
-    await spaces(page).getByRole('button',{name:'Close for everyone'}).click();
+    await spaces(page).getByRole('button', { name: 'Close for everyone' }).click();
     await expect(spaces(page)).not.toContainText(label);
     await exerciseQuestions(page, receiver, peer, info.project.name, baseURL!);
   } finally {
@@ -177,7 +204,12 @@ async function exerciseSavedWork(page: Page) {
     if (req.method() === 'GET') {
       if (!req.url().includes('briefId=')) return route.continue();
       return route.fulfill({
-        json: { enabled: true, reviewEnabled: true, sources: [{ id: sourceId, label: 'Demo thread' }], versions },
+        json: {
+          enabled: true,
+          reviewEnabled: true,
+          sources: [{ id: sourceId, label: 'Demo thread' }],
+          versions,
+        },
       });
     }
     const data = req.postDataJSON();
