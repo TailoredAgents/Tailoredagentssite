@@ -31,6 +31,19 @@ Answer a simple question in place. Open a saved draft or file directly from the 
 
 Let employees teach the assistant a reusable method. “Use this format for my discovery briefs” belongs to the employee. “Use it for the team” prepares a version for the company knowledge publication flow. Keep client examples, confidential notes and one-time exceptions out of the reusable method. Learning a procedure never authorizes a new action.
 
+## Ask from a personal assistant
+
+Give employees a dedicated work experience in the TA app and an optional way to delegate from a personal assistant. Both reach the same employee's work assistant, assignments and review queue. The [iPhone companion](../apps/ios/README.md) is a starting point for the work app. Employees can do everything directly in TA without owning a personal assistant or connecting a wearable.
+
+> “Ask my work assistant to prepare tomorrow’s Northline briefing and draft a follow-up. Leave it unsent.”
+
+1. Pass only the requested work and necessary identifiers. Keep the surrounding conversation, raw audio, device feed and personal memory outside TA. If “that” refers to ambiguous or mixed material, ask what to include first.
+2. Continue the personal conversation once TA acknowledges the assignment. The work assistant finds its own authorized sources, delegates if useful and saves the result in TA. The employee can say “Dayton only” or open the same job in TA to correct it.
+3. Return a discreet status such as “Your brief is ready in the work app.” Keep customer details, files and decisions inside the authenticated app by default. A customer message still requires the applicable TA authorization.
+4. If another employee is involved, the sender's work assistant prepares the normal TA handoff. The recipient's work assistant can help them respond. Neither employee needs the other's personal assistant.
+
+Design the [connection](OPENCLAW_ARCHITECTURE.md#personal-assistant-connection) alongside the assignment service. After stage 1, verify a simulated text request and status lookup. Add corrections and team scenarios as their TA capabilities pass. Test live voice and each paired device separately at stage 5. No live connection is enabled by this plan.
+
 ## The first whole assignment
 
 Use Northline Freight and a similarly named unrelated prospect, a partial call transcript, a later email, a private negotiation note and a teammate with the same role as the recipient. All names and records in the demonstration are fictional.

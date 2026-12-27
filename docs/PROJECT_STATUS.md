@@ -12,6 +12,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 **Employee assistant direction · December 27, 2026** — The [team plan](OPENCLAW_TEAM_PLAN.md) and [integration design](OPENCLAW_ARCHITECTURE.md) specify one isolated OpenClaw Gateway per enrolled employee, managed from one build. Keep chat, records, permission checks and team handoffs in TA. The December 26 shared installation draft is superseded. Start with two fictional employees, safe routing and a sourced answer, then verify a reviewed handoff and return. Design only. Responses remains the default. The managed pilot evidence below is specific to its original runtime.
 
+December 27, 2026 — The [optional personal assistant connection](OPENCLAW_TEAM_PLAN.md#ask-from-a-personal-assistant) would let a paired employee start a TA assignment and hear a discreet status while work and approvals stay in TA. This is planned separately from current Operations and Mail access. Test a fictional text request before voice and wearables.
+
 December 27, 2026 — The [assistant runtime audit](ASSISTANT_RUNTIME_AUDIT.md) traces the existing stack, scopes and handoffs. Targeted TA checks passed locally with fictional data. A queue probe confirmed the ordinary worker can claim an unfamiliar runtime marker. Separate runtime ownership before adding new work. No OpenClaw integration or production change was made.
 
 Public card and campaign previews reuse bounded PNGs after checking the current profile. See [local staging measurements and reproduction](SHARE_IMAGE_MEMORY.md) for the worker and preview comparison.
