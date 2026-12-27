@@ -57,7 +57,7 @@ export async function workScope(db:PoolClient,p:Principal,thread:string,history:
   work.priorReview=await previousReview(db,p,thread);
  }
  const rows=await db.query(`SELECT r.evidence->'work' saved FROM assistant_meeting_runs r
-  JOIN assistant_chat_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
+  JOIN assistant_managed_turns t ON t.id=r.turn_id JOIN assistant_chat_threads c ON c.id=t.thread_id
   WHERE c.id=$1 AND c.user_id=$2 AND c.workspace_id=$3 AND t.status='completed' ORDER BY t.created_at DESC`,
   [thread,p.context.user.id,p.context.workspace.id]);
  for(const row of rows.rows){

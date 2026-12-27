@@ -8,7 +8,7 @@ import {principal} from '../oauth';
 export async function originVisible(c:DashboardContext,turnId:string){
  try{
   const row=(await getDatabasePool().query(`SELECT t.engine_state->'brief' brief,g.*
-   FROM assistant_chat_turns t JOIN assistant_chat_threads h ON h.id=t.thread_id
+   FROM assistant_managed_turns t JOIN assistant_chat_threads h ON h.id=t.thread_id
    JOIN assistant_grants g ON g.id=t.grant_id AND g.user_id=h.user_id AND g.workspace_id=h.workspace_id
    WHERE t.id=$1 AND h.workspace_id=$2 AND h.user_id=$3 AND t.status='completed'`,
    [turnId,c.workspace.id,c.user.id])).rows[0];

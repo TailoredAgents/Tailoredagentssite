@@ -63,7 +63,7 @@ export async function executeAction(p:Principal,name:string,raw:unknown,key:stri
 // performAction claims once, including if this worker dies after the claim.
 export async function dispatchProspectStep(turn:string){
  const db=getDatabasePool();
- const row=(await db.query(`SELECT a.id,a.grant_id FROM assistant_meeting_runs r JOIN assistant_chat_turns t ON t.id=r.turn_id
+ const row=(await db.query(`SELECT a.id,a.grant_id FROM assistant_meeting_runs r JOIN assistant_managed_turns t ON t.id=r.turn_id
   JOIN assistant_actions a ON a.id::text=r.evidence#>>'{prospect,id}' AND a.grant_id=t.grant_id
   WHERE r.turn_id=$1 AND r.stage='cleaning' AND r.expires_at>now() AND t.status='completed'
   AND r.evidence#>>'{prospect,direct}'='true' AND a.status='awaiting_approval' AND a.tool IN ('set_prospect_next_step','schedule_prospect_consultation')`,[turn])).rows[0];

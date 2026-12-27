@@ -135,7 +135,7 @@ export async function prepareFollowUp(db:PoolClient,p:Principal,thread:string,pr
  const due=row?.deadline&&row.deadline<=now;
  if(wake&&!due&&row.source_hash===hash)throw new Unchanged();
  const previous=row?(await db.query(`SELECT r.evidence->'commitments' items FROM assistant_meeting_runs r
-  JOIN assistant_chat_turns t ON t.id=r.turn_id WHERE t.thread_id=$1 AND (t.grant_id=$2 OR t.id=$3) AND t.status='completed'
+  JOIN assistant_managed_turns t ON t.id=r.turn_id WHERE t.thread_id=$1 AND (t.grant_id=$2 OR t.id=$3) AND t.status='completed'
   ORDER BY t.created_at DESC,t.id DESC LIMIT 1`,[thread,p.grantId,row.turn_id])).rows[0]:null;
  const commitments=z.array(commitment).max(20).parse(previous?.items??[]);
  return {binding,hash,commitments,timezone:target.timezone,asOf:now.toISOString(),deadline:row?.deadline?.toISOString()??null,
@@ -179,7 +179,7 @@ const renewable=`r.state IN ('waiting','blocked') AND r.deadline IS NOT NULL
  AND last_turn.thread_id=r.thread_id AND last_turn.id=(SELECT id FROM assistant_chat_turns
  WHERE thread_id=r.thread_id ORDER BY created_at DESC,id DESC LIMIT 1)`;
 const owned=`FROM assistant_responsibilities r JOIN assistant_chat_threads t ON t.id=r.thread_id
- JOIN assistant_grants g ON g.id=r.grant_id JOIN assistant_chat_turns last_turn ON last_turn.id=r.turn_id
+ JOIN assistant_grants g ON g.id=r.grant_id JOIN assistant_managed_turns last_turn ON last_turn.id=r.turn_id
  WHERE t.workspace_id=$1 AND t.user_id=$2 AND t.id=$3`;
 export async function responsibilityState(c:DashboardContext,thread:string,p?:Principal|null){
  const row=(await getDatabasePool().query(`SELECT r.revision,r.state,r.timezone,r.deadline,r.inconclusive,
@@ -234,12 +234,14 @@ export async function wakeResponsibility(){
  if(!process.env.TA_AGENT_FOLLOW_UP||process.env.TA_AGENT_MEETING_STOP==='true')return false;
  const db=getDatabasePool();
  const row=(await db.query(`UPDATE assistant_responsibilities SET scan_at=now()+interval '90 seconds'
-  WHERE thread_id=(SELECT thread_id FROM assistant_responsibilities WHERE state='waiting' AND scan_at<=now()
-  ORDER BY scan_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`)).rows[0];
+  WHERE thread_id=(SELECT r.thread_id FROM assistant_responsibilities r
+  JOIN assistant_managed_turns t ON t.id=r.turn_id AND t.thread_id=r.thread_id
+  WHERE r.state='waiting' AND r.scan_at<=now()
+  ORDER BY r.scan_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED) RETURNING *`)).rows[0];
  if(!row)return false;
  try{
   const p=await principal((await db.query('SELECT * FROM assistant_grants WHERE id=$1',[row.grant_id])).rows[0]);
-  const last=(await db.query('SELECT engine_state FROM assistant_chat_turns WHERE id=$1',[row.turn_id])).rows[0];
+  const last=(await db.query('SELECT engine_state FROM assistant_managed_turns WHERE id=$1',[row.turn_id])).rows[0];
   const {beginChatTurn}=await import('../chat-store');
   await beginChatTurn(p,row.thread_id,randomUUID(),'Scheduled follow-up',1,[],true,last.engine_state.meetingId,
    {parent:row.turn_id,wake:{revision:row.revision,grant:row.grant_id}});

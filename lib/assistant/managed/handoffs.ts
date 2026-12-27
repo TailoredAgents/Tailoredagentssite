@@ -39,7 +39,7 @@ async function eligible(db:Query,p:Principal,team:Member[],lock=false){
 // Neither private chat text nor the recipient's event notes enter these records.
 async function history(db:Query,p:Principal,thread:string){
  const rows=await db.query(`SELECT h.id,h.lead_id,h.recipient_user_id,h.status,h.revision,h.due_at
-  FROM assistant_chat_turns t JOIN assistant_meeting_runs r ON r.turn_id=t.id
+  FROM assistant_managed_turns t JOIN assistant_meeting_runs r ON r.turn_id=t.id
   JOIN assistant_actions a ON a.id::text=r.evidence#>>'{prospect,id}' AND a.grant_id=t.grant_id
   JOIN crm_relationship_handoffs h ON h.id::text=a.input->>'requestId'
   WHERE t.thread_id=$1 AND t.grant_id=$2 AND h.workspace_id=$3 AND h.created_by=$4

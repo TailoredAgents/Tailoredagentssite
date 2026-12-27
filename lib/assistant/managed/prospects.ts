@@ -144,7 +144,7 @@ async function commitChange(p:Principal,v:z.infer<typeof input>|z.infer<typeof h
    await db.query('BEGIN');
    const fresh=await principal((await db.query('SELECT * FROM assistant_grants WHERE id=$1 FOR SHARE',[p.grantId])).rows[0],db);
    const row=(await db.query(`SELECT t.engine_state->'brief' brief,r.evidence->'prospect' receipt,a.id action_id,a.execution_authority,a.tool
-    FROM assistant_chat_turns t JOIN assistant_chat_threads h ON h.id=t.thread_id
+    FROM assistant_managed_turns t JOIN assistant_chat_threads h ON h.id=t.thread_id
     JOIN assistant_meeting_runs r ON r.turn_id=t.id JOIN assistant_actions a ON a.idempotency_key=$5 AND a.id::text=r.evidence#>>'{prospect,id}'
     WHERE h.workspace_id=$1 AND h.user_id=$2 AND t.id=$3 AND t.grant_id=$4 AND t.status='completed'
     AND a.grant_id=t.grant_id AND a.status='running' FOR UPDATE OF h`,

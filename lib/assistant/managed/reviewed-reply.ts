@@ -20,7 +20,7 @@ export function managedKey(key:string){return key.startsWith(prefix);}
 // Review IDs are generated in the worker transaction and never supplied by the model.
 export async function previousReview(db:PoolClient,p:Principal,thread:string){
  requireScopes(p,['mail:send','conversations:read'],true);
- const row=(await db.query(`SELECT a.id,a.status,a.result FROM assistant_chat_turns t
+ const row=(await db.query(`SELECT a.id,a.status,a.result FROM assistant_managed_turns t
   JOIN assistant_meeting_runs r ON r.turn_id=t.id
   JOIN assistant_actions a ON a.id::text=r.evidence#>>'{work,reviewId}' AND a.grant_id=t.grant_id
   WHERE t.thread_id=$1 AND t.grant_id=$2 AND a.user_id=$3 AND a.workspace_id=$4 AND a.tool='send_email'
@@ -83,7 +83,7 @@ export async function requireReplyOrigin(p:Principal,id:string,key:string){
  const turn=z.uuid().parse(key.slice(prefix.length));
  if(process.env.TA_AGENT_MEETING_STOP==='true'||process.env.TA_AGENT_MEETING_ENABLED!=='true'||
   process.env.TA_AGENT_ANALYSIS_ENABLED!=='true'||process.env.ASSISTANT_CHAT_ENABLED==='false')throw changed();
- const bound=await getDatabasePool().query(`SELECT 1 FROM assistant_chat_turns t JOIN assistant_meeting_runs r ON r.turn_id=t.id
+ const bound=await getDatabasePool().query(`SELECT 1 FROM assistant_managed_turns t JOIN assistant_meeting_runs r ON r.turn_id=t.id
   WHERE t.id=$1 AND t.grant_id=$2 AND r.evidence#>>'{work,reviewId}'=$3 AND t.engine_state#>>'{brief,work,target,reviewRef}' IS NOT NULL`,
   [turn,p.grantId,id]);
  if(!bound.rowCount||!await originVisible(p.context,turn))throw changed();

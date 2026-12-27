@@ -63,7 +63,7 @@ export async function pilotOption(p:Principal|null){
 // Internal evaluation only. An API client cannot supply a collection or historical messages.
 export async function buildBrief(db:PoolClient,p:Principal,thread:string,parent:string|null,wake?:Wake):Promise<Brief>{
  if(process.env.TA_AGENT_ANALYSIS_ENABLED!=='true')throw unavailable();
- const history=(await db.query(`SELECT t.id,t.grant_id,t.user_message,t.status,t.engine_state FROM assistant_chat_turns t
+ const history=(await db.query(`SELECT t.id,t.grant_id,t.user_message,t.status,t.engine_state FROM assistant_managed_turns t
   JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE c.id=$1 AND c.workspace_id=$2 AND c.user_id=$3
   ORDER BY t.created_at DESC,t.id DESC LIMIT 21`,[thread,p.context.workspace.id,p.context.user.id])).rows;
  const prior=history[0]?.engine_state?.brief?.followUp;
@@ -164,7 +164,7 @@ export async function showMeetingAnswer(p:Principal|null,turn:ChatTurn){
  const run=(await getDatabasePool().query('SELECT * FROM assistant_meeting_runs WHERE turn_id=$1',[turn.id])).rows[0];
  if(!run?.evidence)return;
  if(run.evidence.references){
-  const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_chat_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
+  const entry=(await getDatabasePool().query(`SELECT t.engine_state FROM assistant_managed_turns t JOIN assistant_chat_threads c ON t.thread_id=c.id
    WHERE t.id=$1 AND c.workspace_id=$2 AND c.user_id=$3`,[turn.id,p.context.workspace.id,p.context.user.id])).rows[0];
   if((entry?.engine_state?.brief?.work?.target?.reviewRef||entry?.engine_state?.brief?.prospects||entry?.engine_state?.brief?.company||entry?.engine_state?.brief?.calendar||entry?.engine_state?.brief?.followUp||entry?.engine_state?.brief?.style)&&!(await getDatabasePool().query('SELECT 1 FROM assistant_chat_turns WHERE id=$1 AND grant_id=$2',[turn.id,p.grantId])).rowCount)return;
   const records=await readCollection(p,entry?.engine_state?.brief,true).catch(()=>null);

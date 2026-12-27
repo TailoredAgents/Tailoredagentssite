@@ -163,6 +163,15 @@ it.skipIf(process.env.TA_FOLLOW_TEST!==url+'ta_responsibility_test')('checks lea
   await db.query('UPDATE assistant_meeting_runs SET next_check=now()');
   const initial=await finish();
   expect(await state()).toMatchObject({inconclusive:false});
+  // A scheduled scan cannot revive a turn whose checkpoint no longer
+  // agrees with the pinned thread and meeting journal.
+  await due(db);
+  const prior=(await db.query('SELECT engine_state FROM assistant_chat_turns WHERE id=$1',[initial.turn_id])).rows[0];
+  await db.query("UPDATE assistant_chat_turns SET engine_state=$2 WHERE id=$1",[initial.turn_id,{runtime:'future'}]);
+  const before=(await db.query('SELECT * FROM assistant_responsibilities')).rows;
+  expect(await wakeResponsibility()).toBe(false);
+  expect((await db.query('SELECT * FROM assistant_responsibilities')).rows).toEqual(before);
+  await db.query("UPDATE assistant_chat_turns SET engine_state=$2 WHERE id=$1",[initial.turn_id,prior.engine_state]);
   expect((await chatState(owner,user,thread)).turns[0].assistant_message).toBe('Synthetic result');
   expect(await responsibilityState(other,thread)).toBeUndefined();
   await expect(stopResponsibility(other,thread,1,'paused')).rejects.toThrow();

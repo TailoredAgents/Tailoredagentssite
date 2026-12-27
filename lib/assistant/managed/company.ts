@@ -106,7 +106,7 @@ export const renameChange:ChangeTool={
    requireScopes(fresh,[...scopes],true);
    if(process.env.TA_AGENT_MEETING_ENABLED!=='true'||process.env.TA_AGENT_ANALYSIS_ENABLED!=='true'||
       process.env.TA_AGENT_MEETING_STOP==='true'||process.env.ASSISTANT_CHAT_ENABLED==='false')throw denied();
-   const row=(await db.query(`SELECT t.engine_state->'brief' brief,h.id thread,a.id FROM assistant_chat_turns t
+   const row=(await db.query(`SELECT t.engine_state->'brief' brief,h.id thread,a.id FROM assistant_managed_turns t
     JOIN assistant_chat_threads h ON h.id=t.thread_id JOIN assistant_meeting_runs r ON r.turn_id=t.id
     JOIN assistant_actions a ON a.id::text=r.evidence->>'companyReview' AND a.grant_id=t.grant_id
     WHERE h.workspace_id=$1 AND h.user_id=$2 AND t.id=$3 AND t.grant_id=$4 AND t.status='completed'
