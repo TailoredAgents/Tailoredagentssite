@@ -7,8 +7,9 @@ private=$(mktemp -d)
 name=ta-vision-$RANDOM-$RANDOM
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 echo "::add-mask::$POSTGRES_PASSWORD"
-docker run -d --rm --name "$name" -p 127.0.0.1:55486:5432 -e POSTGRES_PASSWORD \
-  -e POSTGRES_DB=ta_openclaw_test postgres:17 -c max_locks_per_transaction=512
+docker run -d --rm --name "$name" --network host -e PGPORT=55486 -e POSTGRES_PASSWORD \
+  -e POSTGRES_DB=ta_openclaw_test -e POSTGRES_INITDB_ARGS=--auth-host=scram-sha-256 \
+  postgres:17 -c listen_addresses=127.0.0.1 -c max_locks_per_transaction=512
 trap 'docker rm -fv "$name" >/dev/null' EXIT
 for i in {1..60}; do
   if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres -d ta_openclaw_test >/dev/null; then break; fi

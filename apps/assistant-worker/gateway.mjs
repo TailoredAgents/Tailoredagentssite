@@ -1,3 +1,4 @@
+import { issueFixtureCertificate } from './fixture-tls.mjs';
 import { GatewayClient } from '@openclaw/gateway-client';
 import { PROTOCOL_VERSION } from '@openclaw/gateway-protocol/version';
 import { createHash, createPublicKey, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
@@ -24,13 +25,14 @@ function device() {
   };
 }
 
-export async function fixtureGateway(home, port, binding, modelToken, launch) {
+export async function fixtureGateway(home, port, binding, modelToken, launch, controllerCert) {
   await mkdir(home, { recursive: true });
   const probe = createServer().listen(0, '127.0.0.1');
   await once(probe, 'listening');
   const gatewayPort = probe.address().port;
   probe.close();
-  const token = randomUUID(),
+  let fingerprint;
+  let token = randomUUID(),
     deviceIdentity = device();
   const config = {
     gateway: {
@@ -61,7 +63,7 @@ export async function fixtureGateway(home, port, binding, modelToken, launch) {
       mode: 'replace',
       providers: {
         fictional: {
-          baseUrl: 'http://127.0.0.1:' + port + '/v1',
+          baseUrl: (controllerCert ? 'https' : 'http') + '://127.0.0.1:' + port + '/v1',
           api: 'openai-completions',
           apiKey: modelToken,
           models: [{ id: 'assistant', name: 'Fictional', contextWindow: 128000, maxTokens: 4096 }],
@@ -84,7 +86,9 @@ export async function fixtureGateway(home, port, binding, modelToken, launch) {
     logs = '';
   const env = {
     ...Object.fromEntries(
-      ['SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]]),
+      ['SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT']
+        .filter((k) => process.env[k])
+        .map((k) => [k, process.env[k]]),
     ),
     PATH: dirname(process.execPath),
     HOME: home,
@@ -104,8 +108,22 @@ export async function fixtureGateway(home, port, binding, modelToken, launch) {
     TA_FIXTURE_BINDING: binding,
   };
   async function start() {
+    let transport;
+    if (launch) {
+      const tls = issueFixtureCertificate(home);
+      assert.notEqual(tls.fingerprint, fingerprint);
+      if (fingerprint) {
+        token = randomUUID();
+        config.gateway.auth.token = token;
+        deviceIdentity = device();
+        issued = undefined;
+        await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
+      }
+      fingerprint = tls.fingerprint;
+      transport = { cert: tls.cert, key: tls.key, controllerCert };
+    }
     child = launch
-      ? launch(home, env, entry, config)
+      ? launch(home, env, entry, config, transport)
       : spawn(process.execPath, [entry, 'gateway', 'run'], {
           cwd: home,
           env,
@@ -125,7 +143,8 @@ export async function fixtureGateway(home, port, binding, modelToken, launch) {
     child.once('exit', earlyExit);
     if (child.exitCode !== null) earlyExit();
     client = new GatewayClient({
-      url: 'ws://127.0.0.1:' + gatewayPort,
+      url: (fingerprint ? 'wss' : 'ws') + '://127.0.0.1:' + gatewayPort,
+      tlsFingerprint: fingerprint,
       token,
       minProtocol: PROTOCOL_VERSION,
       maxProtocol: PROTOCOL_VERSION,
@@ -181,7 +200,9 @@ export async function fixtureGateway(home, port, binding, modelToken, launch) {
       await client.stopAndWait();
       await connect();
     },
-    deviceId: deviceIdentity.deviceId,
+    get deviceId() {
+      return deviceIdentity.deviceId;
+    },
     get client() {
       return client;
     },

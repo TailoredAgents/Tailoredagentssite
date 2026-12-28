@@ -12,7 +12,8 @@ export default {
         async execute(callId) {
           const { agentId, sessionKey, sessionId, runId } = ctx;
           const port = Number(process.env.TA_FIXTURE_PORT);
-          const response = await fetch('http://127.0.0.1:' + port + '/selected', {
+          const scheme = process.env.NODE_EXTRA_CA_CERTS ? 'https' : 'http';
+          const response = await fetch(scheme + '://127.0.0.1:' + port + '/selected', {
             method: 'POST',
             redirect: 'error',
             signal: AbortSignal.timeout(5000),

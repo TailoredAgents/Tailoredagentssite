@@ -7,6 +7,7 @@ import {
   chmodSync,
   chownSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -21,8 +22,22 @@ if (process.argv[2] === 'host') {
   assert(process.getuid() > 0 && !process.getgroups().includes(0));
   const ownerDir = process.argv[3],
     dir = join(ownerDir, 'state');
-  process.once('message', ({ home, env, entry, config }) => {
+  process.once('message', ({ home, env, entry, config, transport }) => {
     mkdirSync(dir, { mode: 0o700, recursive: true });
+    const sessions = join(dir, 'agents', 'main', 'sessions');
+    const snapshot = join(ownerDir, 'snapshot');
+    if (basename(ownerDir) === 'Dayton' && process.argv[4] === 'last') {
+      assert(!existsSync(sessions));
+      cpSync(snapshot, sessions, { recursive: true });
+      rmSync(snapshot, { recursive: true });
+    }
+    const certPath = join(dir, 'server.crt'),
+      keyPath = join(dir, 'server.key');
+    env.NODE_EXTRA_CA_CERTS = join(dir, 'controller.crt');
+    writeFileSync(env.NODE_EXTRA_CA_CERTS, transport.controllerCert, { mode: 0o600 });
+    writeFileSync(certPath, transport.cert, { mode: 0o600 });
+    writeFileSync(keyPath, transport.key, { mode: 0o600 });
+    config.gateway.tls = { enabled: true, autoGenerate: false, certPath, keyPath };
     const local = join(dir, 'plugin');
     cpSync(config.plugins.load.paths[0], local, { recursive: true });
     config.plugins.load.paths = [local];
@@ -51,7 +66,11 @@ if (process.argv[2] === 'host') {
     process.once('message', stop);
     process.once('disconnect', stop);
     child.once('exit', () => {
-      if (process.argv[4] === 'last' || child.exitCode) rmSync(dir, { recursive: true, force: true });
+      // Save only this worker's conversations. Never restore authentication or leases.
+      if (process.argv[4] === 'first' && !child.exitCode && existsSync(sessions))
+        cpSync(sessions, snapshot, { recursive: true });
+      rmSync(dir, { recursive: true, force: true });
+      assert(!existsSync(dir));
       process.exit();
     });
   });
@@ -92,11 +111,11 @@ if (process.argv[2] === 'host') {
   process.setuid(controller);
   assert.equal(process.getuid(), controller);
   console.log('Unprivileged controller and worker UIDs', ids);
-  globalThis.taFixtureLauncher = (home, env, entry, config) => {
+  globalThis.taFixtureLauncher = (home, env, entry, config, transport) => {
     const index = hosts.findIndex((h) => h.name === basename(home));
     assert(index >= 0);
     const [{ child }] = hosts.splice(index, 1);
-    child.send({ home, env, entry, config });
+    child.send({ home, env, entry, config, transport });
     return child;
   };
   try {
@@ -110,17 +129,21 @@ if (process.argv[2] === 'host') {
     await import('./rehearsal.mjs');
   } finally {
     for (const { child } of hosts) if (child.connected) child.disconnect();
+    let retained = false;
     for (const name of ['Dayton', 'Toledo']) {
       try {
         rmdirSync(join(root, name));
       } catch {
+        retained = true;
         console.error('Retained failed worker state in', join(root, name));
       }
     }
     try {
       rmdirSync(root);
     } catch {
+      retained = true;
       console.error('Worker cleanup needed at', root);
     }
+    assert(!retained, 'Worker storage cleanup failed');
   }
 }

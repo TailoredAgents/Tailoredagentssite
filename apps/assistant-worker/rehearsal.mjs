@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createServer as createSecureServer } from 'node:https';
+import { issueFixtureCertificate } from './fixture-tls.mjs';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -60,6 +62,7 @@ function scriptedResponse(res, answer) {
 }
 
 async function handle(req, res) {
+  if (launcher) assert(req.socket.encrypted);
   const auth = req.headers.authorization;
   const gate = gates.find((g) => auth === 'Bearer ' + (req.url === '/selected' ? g.secret : g.modelToken));
   if (!gate || !gate.run || req.method !== 'POST') return res.writeHead(403).end();
@@ -76,7 +79,8 @@ async function handle(req, res) {
     const source = await selectedSource(gate.worker, { ...gate.run, sessionKey, sessionId, runId }).catch(
       () => null,
     );
-    if (!source || source.id !== gate.input.source.id || source.revision !== 1) return res.writeHead(403).end();
+    if (!source || source.id !== gate.input.source.id || source.revision !== 1)
+      return res.writeHead(403).end();
     gate.reads++;
     return res.end(gate.dialogue?.id === 'C06b' ? 'Newer email: Thursday confirmed.' : gate.site);
   }
@@ -102,12 +106,15 @@ async function handle(req, res) {
   scriptedResponse(res, result ? gate.site : null);
 }
 
-const server = createServer((req, res) =>
-  handle(req, res).catch((error) => {
-    failure ??= error;
-    res.writeHead(400).end();
-  }),
-).listen(0, '127.0.0.1');
+const tls = launcher ? issueFixtureCertificate(root) : undefined;
+const server = (tls ? createSecureServer({ cert: tls.cert, key: tls.key }) : createServer())
+  .on('request', (req, res) =>
+    handle(req, res).catch((error) => {
+      failure ??= error;
+      res.writeHead(400).end();
+    }),
+  )
+  .listen(0, '127.0.0.1');
 
 async function prepare(gate, input = instruction()) {
   gate.input = input;
@@ -170,12 +177,24 @@ try {
   ]) {
     const secret = randomUUID(),
       modelToken = randomUUID();
-    const gateway = await fixtureGateway(join(root, site), server.address().port, secret, modelToken, launcher);
+    const gateway = await fixtureGateway(
+      join(root, site),
+      server.address().port,
+      secret,
+      modelToken,
+      launcher,
+      tls?.cert,
+    );
     gates.push({ ...employee, secret, modelToken, gateway, site, calls: 0, reads: 0 });
   }
   const [one, two] = gates;
   assert.notEqual(one.gateway.deviceId, two.gateway.deviceId);
+  const startup = performance.now();
   await Promise.all(gates.map((g) => g.gateway.start()));
+  const ready = performance.now();
+  await delay(1500);
+  assert(gates.every((g) => !g.calls && !g.reads));
+  const parallel = performance.now();
   await Promise.all(gates.map((g) => prepare(g)));
   await Promise.all([send(one, true), send(two)]);
   const [first, second] = await Promise.all(gates.map(history));
@@ -186,6 +205,15 @@ try {
       [2, 1],
     ],
   );
+  console.log(
+    JSON.stringify({
+      gateways: 2,
+      startupMs: Math.round(ready - startup),
+      idleMs: Math.round(parallel - ready),
+      idleModelCalls: 0,
+      parallelPairMs: Math.round(performance.now() - parallel),
+    }),
+  );
   await assert.rejects(complete(two.worker, one.run, first));
   await assert.rejects(complete(one.worker, two.run, second));
   await assert.rejects(selectedSource(one.worker, { ...one.run, sessionId: two.run.sessionId }));
@@ -194,9 +222,20 @@ try {
 
   offline = true;
   process.env.TA_OPENCLAW_FIXTURE_INTAKE = 'false';
+  const previousDevice = one.gateway.deviceId;
+  const recovery = performance.now();
   await one.gateway.close();
   await one.gateway.start();
   assert.equal(await history(one), first);
+  assert.equal(await history(two), second);
+  if (launcher) {
+    assert.notEqual(one.gateway.deviceId, previousDevice);
+    console.log(
+      'Restored sessions in a clean home with rotated device, token and pinned TLS. Peer unchanged.',
+      Math.round(performance.now() - recovery),
+      'ms',
+    );
+  }
   await complete(one.worker, one.run, first);
   await assert.rejects(complete(one.worker, one.run, first));
   await f.db.query('UPDATE assistant_grants SET revoked_at=now() WHERE id=$1', [two.p.grantId]);
@@ -297,7 +336,7 @@ try {
   console.log(JSON.stringify(scores));
   if (failure) throw failure;
 } catch (e) {
-  for (const gate of gates) console.error(gate.gateway.diagnostics());
+  if (!launcher) for (const gate of gates) console.error(gate.gateway.diagnostics());
   throw failure ?? e;
 } finally {
   await Promise.allSettled(gates.map((g) => g.gateway.close()));
