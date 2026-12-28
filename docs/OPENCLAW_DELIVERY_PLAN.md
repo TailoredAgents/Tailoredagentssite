@@ -1,8 +1,8 @@
 # Employee assistant implementation plan
 
-**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 4 · memory and follow-through.**
+**December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 5 · employee access and recovery.**
 
-**Next 5A on fictional records.** [Phase 4](OPENCLAW_PHASE_FOUR.md) covers private preferences, appointment watches, project spaces, record checks and communication receipts. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
+**Phase 5 in progress.** [Hosted and employee release evidence](OPENCLAW_PHASE_FIVE.md) covers the current work app, voice notes, hosted synthetic Gateways, guest recovery and fallback. The remaining gates include production-like isolation, independent host restore, metered trials and employee and device acceptance. [Phase 4](OPENCLAW_PHASE_FOUR.md) covers private preferences, appointment watches, project spaces, record checks and communication receipts. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
 
 This is the execution order for the [product plan](OPENCLAW_TEAM_PLAN.md) and [architecture](OPENCLAW_ARCHITECTURE.md). The [conversation standard](ASSISTANT_CONVERSATION_STANDARD.md) defines how it should feel. [A1–A20](EMPLOYEE_AGENT_ACCEPTANCE.md#acceptance-matrix) test outcomes. Use the same phase numbers throughout. A checked box records a demonstrated result at the stated level, never a prediction.
 
@@ -109,7 +109,7 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 
 ## Delivery log
 
-**Current position · 5A on fictional records.** [Phase 3](OPENCLAW_PHASE_THREE.md) extends [team handoffs](OPENCLAW_PHASE_TWO.md) and [lead briefs](OPENCLAW_PHASE_ONE.md). [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Hosted isolation, blinded model comparisons, additional helpers and production personal pairing remain open.
+**Current position · 5A–5E engineering checks and conditional rollout.** The [Phase 5 runbook](OPENCLAW_PHASE_FIVE.md) separates live web features, hosted scripted acceptance and remaining device and employee work. [Phase 3](OPENCLAW_PHASE_THREE.md) extends [team handoffs](OPENCLAW_PHASE_TWO.md) and [lead briefs](OPENCLAW_PHASE_ONE.md). [Phase 0](OPENCLAW_PHASE_ZERO.md) covers the isolated Gateway rehearsal. Production isolation, blinded model comparisons, additional helpers and production personal pairing remain open.
 
 | Date | Item | Code | Demonstration |
 | --- | --- | --- | --- |
@@ -125,6 +125,11 @@ Repeat with intentionally crossed identities, a revoked source, unavailable wear
 | Dec 27, 2026 | 4B | `33b025d` | [Appointment watches](OPENCLAW_PHASE_FOUR.md#appointment-watches). Four targeted cases and one desktop workflow passed. Render applied 0103 and served the release. Both hosts denied anonymous reads. No production reminder issued. Next 4C. |
 | Dec 27, 2026 | 4C | `9cc05bb` | [Project spaces](OPENCLAW_PHASE_FOUR.md#project-spaces-and-work-checks). Six targeted cases and a desktop workflow passed. Scripted comparison only. Render applied 0104 and served the commit. Both hosts denied anonymous reads. Next 4D. |
 | Dec 27, 2026 | 4D | `c89c47a`, `b137304`, `1d44574` | [Receipt and regression checks](OPENCLAW_PHASE_FOUR.md#verification-and-rollback). 264 assistant tests passed, 10 managed computer skips. 200 channel and booking cases passed. All 12 browser cases passed across the full run and targeted rerun. Synthetic providers only. Next 5A. |
+| Dec 27, 2026 | 5A | `c0decf1`, `dd16a3a` | [Hosted Linux rehearsal](OPENCLAW_PHASE_FIVE.md#5a--hosted-rehearsal). Two Gateway identities, encrypted transport, rotated credentials, SQLite restore, scripted cost contention, stop and cleanup passed. Independent production host and real metering remain open. |
+| Dec 27, 2026 | 5B | `92d6ac1`, `f0701a9` | [Vision web launch and unsigned iPhone](OPENCLAW_PHASE_FIVE.md#5b--work-app). Desktop and phone browser trials and 52 Mac checks passed. Signed hardware and closed-app return remain open. |
+| Dec 27, 2026 | 5C | `ab5df8c` | [Voice note recovery](OPENCLAW_PHASE_FIVE.md#5c--voice-and-private-return). Two synthetic browser tests passed. Real-time voice, a personal app and wearable trials remain open. |
+| Dec 27, 2026 | 5D | `da56048` | [Hosted guest](OPENCLAW_PHASE_FIVE.md#5d--disposable-computation). Three disposable containers, changed file, reviewed private output, single save, source deletion and isolation passed. Production computer tools remain off. |
+| Dec 27, 2026 | 5E | `281d256`, `0039d9d`, `73f1696` | [Fallback and inventory](OPENCLAW_PHASE_FIVE.md#5e--cutover-and-rollback). 267 local assistant tests passed, 10 skipped. All 12 chat browser cases and 14 hosted database and guest tests passed. The controlled employee trial and retirement decisions remain open. |
 
 For every completed increment update the current position and append a dated line with the item ID, code revision, evidence link, tested environment, counts including skips, remaining limits and next task. Use [release criteria](EMPLOYEE_AGENT_ACCEPTANCE.md#release-scorecard) and the [run record](EMPLOYEE_AGENT_ACCEPTANCE.md#record-each-run). Keep secrets and private transcripts out of Git.
 

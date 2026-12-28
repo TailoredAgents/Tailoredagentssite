@@ -10,6 +10,10 @@ Open [Vision](https://www.tailoredagents.com/vision) and sign in with your TA ac
 
 On a connection loss, keep the page open. Vision checks saved replies on reconnect without sending your draft. If your session ends, sign in again. Unsent text and audio are not synced to another device. For saved work, choose **Conversations** on the other device.
 
+### Voice notes
+
+Choose the microphone, then **Record voice note**. **Cancel recording** discards a take. **Stop recording** leaves a private preview. Check your surroundings before playing it. Changing audio devices or leaving the page interrupts recording. Choose **Transcribe voice note** to send the clip to OpenAI. If you lose the response, choose **Check transcript status**. Edit names, numbers and any background speech, then choose **Use text in message**. You still decide when to send.
+
 ## Vision in Chat
 
 - From a lead, choose **Ask Vision**. In Chat, **Ask about a lead** lets you find or switch active leads. Check the company, name and record suffix. Clear the selection to return to ordinary chat.
