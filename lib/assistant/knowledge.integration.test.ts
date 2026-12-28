@@ -5,7 +5,7 @@ import type {Pool} from 'pg';
 vi.mock('server-only',()=>({}));
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {draftKnowledge,controlKnowledge,listKnowledge,readKnowledge} from './knowledge';
-import {validateTurnKnowledgeAccess} from './knowledge-lifecycle';
+import {knowledgeVisible,validateTurnKnowledgeAccess} from './knowledge-lifecycle';
 import {storeDocument,processDocuments,controlDocument,documentDownload,exportDocument,expireDocuments} from './documents';
 import {knowledgeDraftSchema} from './knowledge-contract';
 const url=process.env.ASSISTANT_KNOWLEDGE_TEST_DATABASE_URL,ws='00000000-0000-4000-8000-000000000001';let db:Pool;
@@ -42,6 +42,21 @@ describe.skipIf(!url)('Published knowledge permissions, versions and source life
  });
  it('publishes corrections as a new version, stops old work, and rejects stale or older publication',async()=>{
   const first=await draft();await publish(first.id);const id=await turn();await readKnowledge(other,first.id,id);const second=await draft(owner,{...input(),content:'Updated discovery guidance.',replaces:first.id}),third=await draft(owner,{...input(),content:'Current discovery guidance.',replaces:first.id});await publish(third.id);expect((await listKnowledge(other)).items.map(k=>k.id)).toEqual([third.id]);expect((await readKnowledge(owner,first.id)).status).toBe('superseded');await expect(validateTurnKnowledgeAccess(other,id)).rejects.toThrow();await expect(publish(second.id)).rejects.toThrow('newer version');await expect(controlKnowledge(owner,third.id,{operation:'archive',revision:1})).rejects.toThrow('changed');
+ });
+ it('shows published guidance on its UTC date across database time zones and hides future entries',async()=>{
+  const entry=await draft();await publish(entry.id);
+  const client=await db.connect();
+  try{
+   await client.query('BEGIN');
+   for(const zone of ['Pacific/Kiritimati','Etc/GMT+12']){
+    await client.query("SELECT set_config('TimeZone',$1,true)",[zone]);
+    for(const days of [0,1]){
+     await client.query("UPDATE assistant_knowledge SET effective_on=(now() AT TIME ZONE 'UTC')::date+$2::int WHERE id=$1",[entry.id,days]);
+     const rows=await client.query(`SELECT 1 FROM assistant_knowledge k WHERE ${knowledgeVisible} AND k.id=$3`,[ws,other.user.id,entry.id]);
+     expect(rows.rowCount).toBe(days===0?1:0);
+    }
+   }
+  }finally{await client.query('ROLLBACK');client.release();}
  });
  it('flags stale and conflicting topics without mixing drafts into approved answers',async()=>{
   const first=await draft(),second=await draft(other,{...input(),content:'Different discovery process.'});await publish(first.id);await publish(second.id,other);await draft(other);await db.query("UPDATE assistant_knowledge SET effective_on='2020-01-01',review_on='2021-01-01' WHERE id=$1",[first.id]);expect((await readKnowledge(other,first.id))).toMatchObject({stale:true,conflicts:1});expect((await listKnowledge(other)).items).toHaveLength(2);

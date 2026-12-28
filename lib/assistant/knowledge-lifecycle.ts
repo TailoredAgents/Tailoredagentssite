@@ -5,7 +5,8 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import {AssistantError} from './config';
 type DB=Pick<PoolClient,'query'>;
 // Parameters 1 and 2 are always the current workspace and employee.
-export const knowledgeVisible=`k.workspace_id=$1 AND k.status='published' AND k.effective_on<=CURRENT_DATE AND (k.user_id=$2 OR k.audience='workspace' OR (k.audience='employees' AND $2=ANY(k.shared_with)))`;
+// Draft dates, review dates and the turn check all use UTC calendar days.
+export const knowledgeVisible=`k.workspace_id=$1 AND k.status='published' AND k.effective_on<=(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date AND (k.user_id=$2 OR k.audience='workspace' OR (k.audience='employees' AND $2=ANY(k.shared_with)))`;
 export async function validateTurnKnowledgeAccess(c:DashboardContext,id:string){
  const denied=await getDatabasePool().query(`SELECT 1 FROM assistant_knowledge_uses u JOIN assistant_knowledge k ON k.id=u.knowledge_id WHERE u.turn_id=$3 AND (NOT(${knowledgeVisible}) OR u.revision<>k.revision) LIMIT 1`,[c.workspace.id,c.user.id,id]);
  if(denied.rowCount)throw new AssistantError('knowledge_changed','A knowledge source changed or was withdrawn. Start a new request using current guidance.',409);
