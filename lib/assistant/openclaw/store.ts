@@ -31,6 +31,10 @@ export type Attempt = Receipt & {
 export type Run = Attempt & { sessionId: string; runId: string };
 const unavailable = () => new Error('Isolated assignment unavailable');
 const capability = 'fixture.selected_lead';
+// Artificial amounts for the loopback test database only. No external model
+// credentials, live pricing or production usage tables in this controller.
+const fixtureReservation = 5000;
+const fixtureLimit = 25000;
 const accepting = () =>
   process.env.TA_OPENCLAW_FIXTURE_INTAKE === 'true' &&
   process.env.TA_OPENCLAW_FIXTURE_STOP !== 'true' &&
@@ -138,9 +142,9 @@ export function submit(p: Principal, input: Instruction): Promise<Receipt> {
       await stopChildren(db, jobId);
     } else {
       await db.query(
-        `INSERT INTO assistant_worker_jobs(id,thread_id,binding_id,grant_id,capability,deadline)
-        VALUES($1,$2,$3,$4,$5,now()+interval '10 minutes')`,
-        [jobId, threadId, binding.id, p.grantId, capability],
+        `INSERT INTO assistant_worker_jobs(id,thread_id,binding_id,grant_id,capability,deadline,budget_micros)
+        VALUES($1,$2,$3,$4,$5,now()+interval '10 minutes',$6)`,
+        [jobId, threadId, binding.id, p.grantId, capability, fixtureReservation],
       );
     }
     await db.query(
@@ -233,7 +237,7 @@ async function current(db: PoolClient, w: WorkerIdentity, a: Attempt) {
     throw unavailable();
   const row = (
     await db.query(
-      `SELECT j.grant_id,j.thread_id,b.workspace_id,b.user_id,m.content,a.session_id,a.run_id
+      `SELECT j.grant_id,j.thread_id,j.budget_micros,b.workspace_id,b.user_id,m.content,a.session_id,a.run_id
     FROM assistant_worker_attempts a JOIN assistant_worker_jobs j ON j.id=a.job_id
     JOIN assistant_worker_bindings b ON b.id=j.binding_id
     JOIN assistant_worker_messages m ON m.job_id=j.id AND m.revision=j.revision
@@ -254,22 +258,40 @@ export function bindRun(w: WorkerIdentity, a: Attempt, sessionId: string): Promi
   return transaction(async (db) => {
     const row = await current(db, w, a);
     if (!sessionId || row.session_id || !accepting()) throw unavailable();
+    // Serialize competing reservations across every binding in this workspace.
+    // A lost receipt consumes its full bound even after lease expiry or revocation.
+    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [
+      'fixture-usage:' + row.workspace_id,
+    ]);
+    const held = await db.query(
+      `SELECT COALESCE(sum(COALESCE(u.settled_micros,u.reserved_micros)),0) AS total
+       FROM assistant_worker_usage u JOIN assistant_worker_attempts a ON a.id=u.attempt_id
+       JOIN assistant_worker_jobs j ON j.id=a.job_id
+       JOIN assistant_worker_bindings b ON b.id=j.binding_id WHERE b.workspace_id=$1`,
+      [row.workspace_id],
+    );
+    if (
+      Number(row.budget_micros) !== fixtureReservation ||
+      Number(held.rows[0].total) + fixtureReservation > fixtureLimit
+    )
+      throw Error('Fixture allowance exhausted');
     // The pinned Gateway uses chat.send's idempotency key as the run ID.
-    await db.query(`UPDATE assistant_worker_attempts SET session_id=$2,run_id=submission_id::text WHERE id=$1`, [
-      a.attemptId,
-      sessionId,
-    ]);
-    await db.query(`INSERT INTO assistant_worker_usage(attempt_id,operation_id,reserved_micros) VALUES($1,$2,0)`, [
-      a.attemptId,
-      a.submissionId,
-    ]);
+    await db.query(
+      `UPDATE assistant_worker_attempts SET session_id=$2,run_id=submission_id::text WHERE id=$1`,
+      [a.attemptId, sessionId],
+    );
+    await db.query(
+      `INSERT INTO assistant_worker_usage(attempt_id,operation_id,reserved_micros) VALUES($1,$2,$3)`,
+      [a.attemptId, a.submissionId, fixtureReservation],
+    );
     return { ...a, sessionId, runId: a.submissionId };
   });
 }
 
 async function verifyRun(db: PoolClient, w: WorkerIdentity, r: Run) {
   const row = await current(db, w, r);
-  if (!r.sessionId || !r.runId || row.session_id !== r.sessionId || row.run_id !== r.runId) throw unavailable();
+  if (!r.sessionId || !r.runId || row.session_id !== r.sessionId || row.run_id !== r.runId)
+    throw unavailable();
   return row;
 }
 
@@ -297,8 +319,26 @@ export function complete(w: WorkerIdentity, r: Run, answer: string) {
       event,
       row.thread_id,
     ]);
-    await db.query('UPDATE assistant_worker_usage SET settled_micros=0 WHERE attempt_id=$1', [r.attemptId]);
+    await db.query(
+      'UPDATE assistant_worker_usage SET settled_micros=0 WHERE attempt_id=$1 AND settled_micros IS NULL',
+      [r.attemptId],
+    );
     await stopChildren(db, r.jobId);
+  });
+}
+
+// A controller-only receipt for a known scripted operation. This is deliberately
+// independent of the execution lease and available during emergency shutdown.
+export function settleFixtureReceipt(attemptId: string, operationId: string, actual: number) {
+  if (!Number.isSafeInteger(actual) || actual < 0) throw unavailable();
+  return transaction(async (db) => {
+    const reconciled = await db.query(
+      `UPDATE assistant_worker_usage SET settled_micros=$3
+       WHERE attempt_id=$1 AND operation_id=$2 AND reserved_micros >= $3
+         AND (settled_micros IS NULL OR settled_micros=$3)`,
+      [attemptId, operationId, actual],
+    );
+    if (!reconciled.rowCount) throw unavailable();
   });
 }
 

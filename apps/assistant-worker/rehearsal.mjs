@@ -17,7 +17,16 @@ import fixtures from '../../tests/assistant/openclaw-fixture.ts';
 import store from '../../lib/assistant/openclaw/store.ts';
 
 const { fixture, instruction } = fixtures;
-const { submit, claimWork, bindRun, selectedSource, complete, stopWork, disableWorker } = store;
+const {
+  settleFixtureReceipt,
+  submit,
+  claimWork,
+  bindRun,
+  selectedSource,
+  complete,
+  stopWork,
+  disableWorker,
+} = store;
 assert.equal(process.versions.node, '24.24.0');
 const f = await fixture();
 const root = await mkdtemp(join(tmpdir(), 'ta-gateways-'));
@@ -274,7 +283,7 @@ try {
   const usage = await f.db.query(
     'SELECT count(*)::int AS calls,sum(reserved_micros)::int AS reserved FROM assistant_worker_usage',
   );
-  assert.deepEqual(usage.rows, [{ calls: 3, reserved: 0 }]);
+  assert.deepEqual(usage.rows, [{ calls: 3, reserved: 15000 }]);
   if (failure) throw failure;
   console.log('Targeted cancellation confirmed. One authorized answer. No legacy or paid requests.');
   one.hold = null;
@@ -333,6 +342,21 @@ try {
     );
   }
   assert.equal((await f.db.query('SELECT 1 FROM assistant_actions')).rowCount, 0);
+  process.env.TA_OPENCLAW_FIXTURE_STOP = 'true';
+  assert.equal(await claimWork(one.worker), null);
+  const held = await f.db.query(
+    'SELECT attempt_id,operation_id FROM assistant_worker_usage WHERE settled_micros IS NULL',
+  );
+  assert(held.rowCount > 0);
+  // All operations terminate at this scripted loopback provider. It can
+  // attest to zero paid usage without repeating a model call.
+  for (const r of held.rows) await settleFixtureReceipt(r.attempt_id, r.operation_id, 0);
+  assert.equal(
+    (await f.db.query('SELECT 1 FROM assistant_worker_usage WHERE settled_micros IS DISTINCT FROM 0'))
+      .rowCount,
+    0,
+  );
+  console.log('Emergency stop, reconciled zero-cost scripted receipts', held.rowCount);
   console.log(JSON.stringify(scores));
   if (failure) throw failure;
 } catch (e) {

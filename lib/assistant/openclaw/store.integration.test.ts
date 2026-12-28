@@ -6,7 +6,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { randomUUID } from 'node:crypto';
 import { fixture, instruction, workspace } from '../../../tests/assistant/openclaw-fixture';
 import { beginChatTurn, chatState } from '../chat-store';
-import { bindRun, claimWork, complete, disableWorker, selectedSource, stopWork, submit } from './store';
+import {
+  settleFixtureReceipt,
+  bindRun,
+  claimWork,
+  complete,
+  disableWorker,
+  selectedSource,
+  stopWork,
+  submit,
+} from './store';
 vi.mock('server-only', () => ({}));
 
 describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee assignments', () => {
@@ -147,9 +156,9 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
       ),
     ]);
     expect(Number(phone.ok) + Number(desktop)).toBe(1);
-    expect((await send({ ...change, arguments: { ...change.arguments, requestId: randomUUID() } })).status).toBe(
-      403,
-    );
+    expect(
+      (await send({ ...change, arguments: { ...change.arguments, requestId: randomUUID() } })).status,
+    ).toBe(403);
     const revision = {
       ...change,
       arguments: { ...change.arguments, requestId: randomUUID(), expectedRevision: 2 },
@@ -159,12 +168,15 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
     expect(await read(revision)).toEqual(next);
     const stop = { name: 'stop_brief', arguments: { receipt, expectedRevision: 2, requestId: randomUUID() } };
     expect((await send(stop)).status).toBe(403);
-    const latest = { ...stop, arguments: { ...stop.arguments, expectedRevision: 3, requestId: randomUUID() } };
+    const latest = {
+      ...stop,
+      arguments: { ...stop.arguments, expectedRevision: 3, requestId: randomUUID() },
+    };
     expect(await read(latest)).toEqual({ receipt, status: 'stopped', revision: 3 });
     expect((await read(latest)).status).toBe('stopped');
-    expect((await f.db.query('SELECT * FROM assistant_worker_messages WHERE job_id=$1', [receipt])).rowCount).toBe(
-      3,
-    );
+    expect(
+      (await f.db.query('SELECT * FROM assistant_worker_messages WHERE job_id=$1', [receipt])).rowCount,
+    ).toBe(3);
   });
   it('C13 routes one scoped colleague request to exact TA review and shares only status with its origin', async () => {
     const d = delegationFixture(f),
@@ -177,9 +189,10 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
       [leadId, workspace.id],
     );
     vi.stubEnv('OPERATIONS_ASSISTANT_WRITES_ENABLED', 'true');
-    await f.db.query("UPDATE assistant_grants SET scopes=array_append(scopes,'operations:write') WHERE id=$1", [
-      p.grantId,
-    ]);
+    await f.db.query(
+      "UPDATE assistant_grants SET scopes=array_append(scopes,'operations:write') WHERE id=$1",
+      [p.grantId],
+    );
     try {
       const key = d.pair(p, undefined, ['brief:prepare', 'brief:status', 'handoff:prepare'], {
         leadId,
@@ -201,7 +214,9 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
       const requestId = randomUUID(),
         share = { name: 'propose_handoff', arguments: { requestId, receipt, expectedRevision: 1 } };
       expect((await send({ ...share, arguments: { ...share.arguments, recipientUserId } })).status).toBe(403);
-      expect((await send({ ...share, arguments: { ...share.arguments, expectedRevision: 2 } })).status).toBe(403);
+      expect((await send({ ...share, arguments: { ...share.arguments, expectedRevision: 2 } })).status).toBe(
+        403,
+      );
       await send(share);
       expect(await read(share)).toEqual({ receipt, status: 'handoff_review' });
       expect(
@@ -226,14 +241,16 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
       d.revoke(key);
       expect((await send(status)).status).toBe(403);
     } finally {
-      await f.db.query("UPDATE assistant_grants SET scopes=array_remove(scopes,'operations:write') WHERE id=$1", [
-        p.grantId,
-      ]);
+      await f.db.query(
+        "UPDATE assistant_grants SET scopes=array_remove(scopes,'operations:write') WHERE id=$1",
+        [p.grantId],
+      );
     }
   });
   it('migrates populated history without guessing empty, mixed or unsupported routes', async () => {
-    const rows = (await f.db.query("SELECT title,runtime_route FROM assistant_chat_threads WHERE user_id='old'"))
-      .rows;
+    const rows = (
+      await f.db.query("SELECT title,runtime_route FROM assistant_chat_threads WHERE user_id='old'")
+    ).rows;
     expect(Object.fromEntries(rows.map((r) => [r.title, r.runtime_route]))).toEqual({
       legacy: 'responses',
       native: 'responses',
@@ -283,10 +300,9 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
     expect(new Set(claims.map((job) => job!.jobId)).size).toBe(2);
     expect(await claimWork(worker)).toBeNull();
     expect(await claimWork(f.two.worker)).toBeNull();
-    expect((await f.db.query('SELECT sequence FROM assistant_worker_messages ORDER BY sequence')).rows).toEqual([
-      { sequence: '1' },
-      { sequence: '2' },
-    ]);
+    expect(
+      (await f.db.query('SELECT sequence FROM assistant_worker_messages ORDER BY sequence')).rows,
+    ).toEqual([{ sequence: '1' }, { sequence: '2' }]);
   });
   it('fences an expired attempt and prior worker credentials before a read or receipt', async () => {
     const { p, worker } = f.one;
@@ -321,10 +337,52 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
     expect(await submit(p, correction)).toEqual(revised);
     await expect(submit(p, { ...correction, requestId: randomUUID() })).rejects.toThrow('Stale');
     await expect(complete(worker, run, 'obsolete')).rejects.toThrow();
-    expect((await f.db.query('SELECT stopped_at FROM assistant_worker_children')).rows[0].stopped_at).toBeTruthy();
+    expect(
+      (await f.db.query('SELECT stopped_at FROM assistant_worker_children')).rows[0].stopped_at,
+    ).toBeTruthy();
     await expect(stopWork(f.two.p, revised)).rejects.toThrow();
     await stopWork(p, revised);
     expect(await claimWork(worker)).toBeNull();
+  });
+  it('reserves before dispatch under contention and retains missing receipts through an emergency stop', async () => {
+    const { p, worker } = f.one;
+    const attempts = [];
+    for (let i = 0; i < 6; i++) {
+      await submit(p, instruction());
+      attempts.push((await claimWork(worker))!);
+    }
+    const outcomes = await Promise.allSettled(attempts.map((a) => bindRun(worker, a, randomUUID())));
+    expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(5);
+    const denied = outcomes.findIndex((result) => result.status === 'rejected');
+    expect(
+      (
+        await f.db.query('SELECT run_id FROM assistant_worker_attempts WHERE id=$1', [
+          attempts[denied].attemptId,
+        ])
+      ).rows[0].run_id,
+    ).toBeNull();
+    const used = async () =>
+      Number(
+        (
+          await f.db.query(
+            'SELECT sum(coalesce(settled_micros,reserved_micros)) AS held FROM assistant_worker_usage',
+          )
+        ).rows[0].held,
+      );
+    expect(await used()).toBe(25000);
+    vi.stubEnv('TA_OPENCLAW_FIXTURE_STOP', 'true');
+    expect(await claimWork(worker)).toBeNull();
+    await disableWorker(worker);
+    expect(await used()).toBe(25000);
+    const first = attempts[outcomes.findIndex((result) => result.status === 'fulfilled')];
+    const settle = (amount: number) => settleFixtureReceipt(first.attemptId, first.submissionId, amount);
+    await expect(settleFixtureReceipt(first.attemptId, randomUUID(), 0)).rejects.toThrow();
+    await expect(settle(5001)).rejects.toThrow();
+    await settle(750);
+    await settle(750);
+    await expect(settle(0)).rejects.toThrow();
+    expect(await used()).toBe(20750);
+    expect((await f.db.query('SELECT 1 FROM assistant_worker_deliveries')).rowCount).toBe(0);
   });
   it('drains after closing intake, suppresses duplicate publication and keeps one zero-cost receipt', async () => {
     const { p, worker } = f.one,
@@ -370,7 +428,9 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
     await expect(complete(worker, run, 'private')).rejects.toThrow();
     await f.db.query("UPDATE assistant_worker_jobs SET lease_until=now()-interval '1 second'");
     expect(await claimWork(worker)).toBeNull();
-    expect((await f.db.query('SELECT state FROM assistant_worker_jobs')).rows).toEqual([{ state: 'uncertain' }]);
+    expect((await f.db.query('SELECT state FROM assistant_worker_jobs')).rows).toEqual([
+      { state: 'uncertain' },
+    ]);
     expect((await f.db.query('SELECT * FROM assistant_worker_events')).rowCount).toBe(0);
   });
 });
