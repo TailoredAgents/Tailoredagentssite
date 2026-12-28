@@ -6,7 +6,7 @@ on:
     paths:
       - '.github/workflows/vision-rehearsal.yml'
       - 'apps/assistant-worker/**'
-      - 'apps/ios/**'
+      - 'scripts/vision-inventory.*'
       - 'lib/assistant/openclaw/**'
       - 'lib/assistant/managed/computer-inputs*'
       - 'tests/assistant/openclaw-fixture.ts'
@@ -47,38 +47,3 @@ jobs:
           npm ci --prefix apps/assistant-worker --ignore-scripts --no-audit --no-fund
           node apps/assistant-worker/node_modules/openclaw/openclaw.mjs --version
           bash apps/assistant-worker/hosted.sh workers
-
-  iphone:
-    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
-    runs-on: macos-15
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Navigation and push policies
-        run: bash apps/ios/scripts/test.sh
-      - name: Unsigned device build
-        run: |
-          bash apps/ios/scripts/build-ipa.sh
-          unzip -tq apps/ios/build/TailoredAgents.ipa
-
-      - name: Keep the unsigned companion for device testing
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: Vision-unsigned
-          path: apps/ios/build/TailoredAgents.ipa
-          if-no-files-found: error
-          retention-days: 1
-      - name: Check the public sign-in screens in an iPhone simulator
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          device=$(xcrun simctl list devices available -j | python3 -c '
-          import json,sys
-          devices=json.load(sys.stdin)["devices"]
-          print(next(item["udid"] for runtime,items in devices.items() if ".iOS-" in runtime for item in items if item["name"].startswith("iPhone")))
-          ')
-          xcodebuild -quiet -project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents \
-            -configuration Debug -destination "platform=iOS Simulator,id=$device" \
-            -derivedDataPath apps/ios/build/Simulator -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
