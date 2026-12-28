@@ -22,12 +22,18 @@ if (process.argv[2] === 'host') {
   assert(process.getuid() > 0 && !process.getgroups().includes(0));
   const ownerDir = process.argv[3],
     dir = join(ownerDir, 'state');
+  process.on('uncaughtException', (error) => {
+    console.error('Fixture host failed', error.code, error.syscall, error.stack?.split('\n').find(line => line.includes('linux-isolation.mjs:')));
+    process.exit(1);
+  });
   process.once('message', ({ home, env, entry, config, transport }) => {
     mkdirSync(dir, { mode: 0o700, recursive: true });
     const sessions = join(dir, 'agents', 'main', 'sessions');
     const snapshot = join(ownerDir, 'snapshot');
     if (basename(ownerDir) === 'Dayton' && process.argv[4] === 'last') {
       assert(!existsSync(sessions));
+      assert(existsSync(snapshot), 'No stopped session snapshot');
+      mkdirSync(join(dir, 'agents', 'main'), { mode: 0o700, recursive: true });
       cpSync(snapshot, sessions, { recursive: true });
       rmSync(snapshot, { recursive: true });
     }
@@ -67,8 +73,10 @@ if (process.argv[2] === 'host') {
     process.once('disconnect', stop);
     child.once('exit', () => {
       // Save only this worker's conversations. Never restore authentication or leases.
-      if (process.argv[4] === 'first' && !child.exitCode && existsSync(sessions))
+      if (process.argv[4] === 'first' && existsSync(sessions)) {
         cpSync(sessions, snapshot, { recursive: true });
+        assert(existsSync(snapshot));
+      }
       rmSync(dir, { recursive: true, force: true });
       assert(!existsSync(dir));
       process.exit();
@@ -115,9 +123,14 @@ if (process.argv[2] === 'host') {
     const index = hosts.findIndex((h) => h.name === basename(home));
     assert(index >= 0);
     const [{ child }] = hosts.splice(index, 1);
+    child.stderr.on('data', chunk => {
+      for (const line of chunk.toString().split('\n'))
+        if (/^Fixture host failed /.test(line)) console.error(line);
+    });
     child.send({ home, env, entry, config, transport });
     return child;
   };
+  let completed = false;
   try {
     if (process.env.TA_OPENCLAW_FIXTURE_URL_FILE) {
       process.env.TA_OPENCLAW_TEST_DATABASE_URL = readFileSync(
@@ -127,6 +140,7 @@ if (process.argv[2] === 'host') {
     }
     await import('tsx');
     await import('./rehearsal.mjs');
+    completed = true;
   } finally {
     for (const { child } of hosts) if (child.connected) child.disconnect();
     let retained = false;
@@ -144,6 +158,6 @@ if (process.argv[2] === 'host') {
       retained = true;
       console.error('Worker cleanup needed at', root);
     }
-    assert(!retained, 'Worker storage cleanup failed');
+    if (completed) assert(!retained, 'Worker storage cleanup failed');
   }
 }
