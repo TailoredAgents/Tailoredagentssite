@@ -41,3 +41,9 @@ Both workers must receive an access error when reading the other worker's config
 - Treat any extra model tools, missing run identity, ambiguous send or unsupported protocol as a failed rehearsal. Inspect the pinned package, manifest and the negotiated methods before changing configuration. Do not enable general execution or fallback providers.
 - The controller recognizes the assigned job only by the private binding, current lease, instruction version and Gateway session and run. On a lost acknowledgement it reads saved history. It never reissues the prompt to obtain a cleaner response.
 - See the [phase evidence and rollback](../../docs/OPENCLAW_PHASE_ZERO.md) for boundaries and untested cases. Keep real customer data, login credentials, model keys and private logs out of test evidence.
+
+## Hosted rehearsal
+
+[Vision rehearsal](../../.github/workflows/vision-rehearsal.yml) runs on the public repository's main branch for selected paths or a manual dispatch. It uses disposable GitHub-hosted runners, read-only checkout without persisted credentials, no production secrets and no uploads. The Linux job runs the controller tests and fixed computer calculation against a private temporary PostgreSQL 17 container, then starts two unprivileged workers against a fresh database. The Mac job checks navigation policy and compiles an unsigned iPhone build. A successful run covers these fixtures only. It does not provision persistent employee workers, sign a phone build or establish live model quality.
+
+Stop a rehearsal by cancelling its workflow run. Retire the job by removing the workflow. The disposable runner and its test records are discarded. Production routing is independent.

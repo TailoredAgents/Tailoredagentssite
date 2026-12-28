@@ -1,0 +1,64 @@
+name: Vision rehearsal
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/vision-rehearsal.yml'
+      - 'apps/assistant-worker/**'
+      - 'apps/ios/**'
+      - 'lib/assistant/openclaw/**'
+      - 'lib/assistant/managed/computer-inputs*'
+      - 'tests/assistant/openclaw-fixture.ts'
+permissions:
+  contents: read
+
+jobs:
+  rehearsal:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Prepare a clean test tree
+        run: |
+          root=$(mktemp -d)
+          git archive HEAD | tar -x -C "$root"
+          echo "FIXTURE_ROOT=$root" >> "$GITHUB_ENV"
+          cd "$root"
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Fictional records, offboarding and disposable guest replacement
+        run: |
+          cd "$FIXTURE_ROOT"
+          bash apps/assistant-worker/hosted.sh controller
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+      - name: Separate unprivileged Gateways and recovery
+        run: |
+          cd "$FIXTURE_ROOT"
+          npm ci --prefix apps/assistant-worker --ignore-scripts --no-audit --no-fund
+          node apps/assistant-worker/node_modules/openclaw/openclaw.mjs --version
+          bash apps/assistant-worker/hosted.sh workers
+
+  iphone:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Navigation and push policies
+        run: bash apps/ios/scripts/test.sh
+      - name: Unsigned device build
+        run: |
+          bash apps/ios/scripts/build-ipa.sh
+          unzip -tq apps/ios/build/TailoredAgents.ipa
