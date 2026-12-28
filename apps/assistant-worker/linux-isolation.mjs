@@ -8,6 +8,7 @@ import {
   chownSync,
   cpSync,
   existsSync,
+  renameSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -23,19 +24,32 @@ if (process.argv[2] === 'host') {
   const ownerDir = process.argv[3],
     dir = join(ownerDir, 'state');
   process.on('uncaughtException', (error) => {
-    console.error('Fixture host failed', error.code, error.syscall, error.stack?.split('\n').find(line => line.includes('linux-isolation.mjs:')));
+    console.error(
+      'Fixture host failed',
+      error.code,
+      error.syscall,
+      error.stack?.split('\n').find((line) => line.includes('linux-isolation.mjs:')),
+    );
     process.exit(1);
   });
+  const { DatabaseSync } = await import('node:sqlite');
   process.once('message', ({ home, env, entry, config, transport }) => {
     mkdirSync(dir, { mode: 0o700, recursive: true });
-    const sessions = join(dir, 'agents', 'main', 'sessions');
+    const agent = join(dir, 'agents', 'main', 'agent');
+    const sessions = join(agent, 'openclaw-agent.sqlite');
     const snapshot = join(ownerDir, 'snapshot');
     if (basename(ownerDir) === 'Dayton' && process.argv[4] === 'last') {
       assert(!existsSync(sessions));
       assert(existsSync(snapshot), 'No stopped session snapshot');
-      mkdirSync(join(dir, 'agents', 'main'), { mode: 0o700, recursive: true });
-      cpSync(snapshot, sessions, { recursive: true });
-      rmSync(snapshot, { recursive: true });
+      mkdirSync(agent, { mode: 0o700, recursive: true });
+      renameSync(snapshot, sessions);
+      const db = new DatabaseSync(sessions, { readOnly: true });
+      try {
+        assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+        assert(db.prepare('SELECT 1 FROM session_transcript_active_events LIMIT 1').get());
+      } finally {
+        db.close();
+      }
     }
     const certPath = join(dir, 'server.crt'),
       keyPath = join(dir, 'server.key');
@@ -72,10 +86,19 @@ if (process.argv[2] === 'host') {
     process.once('message', stop);
     process.once('disconnect', stop);
     child.once('exit', () => {
-      // Save only this worker's conversations. Never restore authentication or leases.
+      // The pinned build keeps history in SQLite. Remove profile rows in the stopped
+      // synthetic database, then compact into a separate backup to exclude free pages.
       if (process.argv[4] === 'first' && existsSync(sessions)) {
-        cpSync(sessions, snapshot, { recursive: true });
-        assert(existsSync(snapshot));
+        const db = new DatabaseSync(sessions);
+        try {
+          for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all()) {
+            if (['auth_profile_state', 'auth_profile_store'].includes(name)) db.exec('DELETE FROM ' + name);
+          }
+          db.prepare('VACUUM INTO ?').run(snapshot);
+          chmodSync(snapshot, 0o600);
+        } finally {
+          db.close();
+        }
       }
       rmSync(dir, { recursive: true, force: true });
       assert(!existsSync(dir));
@@ -123,9 +146,9 @@ if (process.argv[2] === 'host') {
     const index = hosts.findIndex((h) => h.name === basename(home));
     assert(index >= 0);
     const [{ child }] = hosts.splice(index, 1);
-    child.stderr.on('data', chunk => {
+    child.stderr.on('data', (chunk) => {
       for (const line of chunk.toString().split('\n'))
-        if (/^Fixture host failed /.test(line)) console.error(line);
+        if (line.startsWith('Fixture host failed ')) console.error(line);
     });
     child.send({ home, env, entry, config, transport });
     return child;
