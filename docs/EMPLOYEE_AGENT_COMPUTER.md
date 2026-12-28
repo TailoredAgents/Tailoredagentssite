@@ -16,6 +16,10 @@ The opt-in exercise uses a disposable PostgreSQL database called ta_computer_tes
 
 This is a deterministic recovery test on a local machine. No model, hosted sandbox, published result or paid compute was involved. Type checking and lint passed.
 
+## Hosted rehearsal extension
+
+The [Vision rehearsal](../.github/workflows/vision-rehearsal.yml) runs this fixture on a disposable hosted Linux VM. Each guest tests a fixed calculation and rejects malformed input. The controller checks the returned total and source hash against the approved revision before creating a private derived CSV. It checks repeated save acknowledgements, changed bytes, download hash, the linked source, a second employee, revocation and the absence of any external action. No user device, arbitrary code, external publication or personal browser profile participates.
+
 ## Next acceptance work
 
 - Bind an operator-approved fictional input manifest and verified output versions to managed assignments. Reuse the existing document grants and storage. Keep approval and revocation checks at each boundary.

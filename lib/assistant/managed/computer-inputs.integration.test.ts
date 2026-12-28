@@ -4,7 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {configure,seed,owner,employee,ws} from '@/tests/assistant/prospect-fixture';
 import {chatLease} from '../chat-lease';
 import {beginChatTurn,connectNative,nativePrincipal} from '../chat-store';
-import {processDocuments,storeDocument,controlDocument} from '../documents';
+import {processDocuments,storeDocument,controlDocument,documentDownload,readDocument} from '../documents';
 import {recoverComputerInputs} from './computer-inputs';
 
 vi.mock('server-only',()=>({}));
@@ -20,7 +20,19 @@ function probe(file:Awaited<ReturnType<typeof recoverComputerInputs>>[number],cr
   const file='/work/'+process.argv[1];
   fs.writeFileSync(file,fs.readFileSync(0),{flag:'wx'});
   const bytes=fs.readFileSync(file);
-  const total=bytes.toString().trim().split('\\n').slice(1).reduce((n,line)=>n+Number(line.split(',')[1]),0);
+  const assert=require('node:assert/strict');
+  function calculate(input){
+    const [header,...rows]=input.trim().split('\\n');
+    assert.equal(header,'batch,units');
+    assert(rows.length>0);
+    return rows.reduce((n,line)=>{
+      assert(/^[A-Z],[0-9]{1,5}$/.test(line));
+      return n+Number(line.split(',')[1]);
+    },0);
+  }
+  assert.equal(calculate('batch,units\\nA,9\\nB,4'),13);
+  assert.throws(()=>calculate('batch,units\\nA,unverified'));
+  const total=calculate(bytes.toString());
   fs.writeSync(1,JSON.stringify({hash:crypto.createHash('sha256').update(bytes).digest('hex'),total}));
   if(process.argv[2]==='crash')process.kill(process.pid,'SIGKILL');
  `;
@@ -74,7 +86,28 @@ it.skipIf(process.env.TA_COMPUTER_TEST!==url)('recovers approved bytes after gue
   const v2=await upload(12);
   await expect(recover(token)).rejects.toThrow();
   await expect(recover(replacement,v2)).rejects.toThrow();
-  expect(probe((await recover(replacement))[0],false)).toEqual({hash:v1.hash,total:21});
+  const restored=probe((await recover(replacement))[0],false);
+  expect(restored).toEqual({hash:v1.hash,total:21});
+  // Recompute from the fixture on the controller. Treat every guest byte as untrusted.
+  function reviewedBytes(result:unknown) {
+    if(JSON.stringify(result)!==JSON.stringify({hash:v1.hash,total:14+7}))throw Error('Unverified output');
+    return Buffer.from('source_sha256,units\n'+v1.hash+',21\n');
+  }
+  expect(()=>reviewedBytes({hash:v2.hash,total:21})).toThrow();
+  expect(()=>reviewedBytes({hash:v1.hash,total:26})).toThrow();
+  const chunk=(await readDocument(owner,v1.id)).chunks[0].key;
+  const output={idempotency:randomUUID(),name:'Verified totals.csv',bytes:reviewedBytes(restored),
+    sources:[{id:v1.id,chunk}],generated:true,turnId:turn};
+  const saved=await storeDocument(owner,output);
+  // Lose the save acknowledgement. Resolve the same publication, never rerun the guest.
+  expect((await storeDocument(owner,output)).id).toBe(saved.id);
+  await expect(storeDocument(owner,{...output,bytes:Buffer.from('different')})).rejects.toThrow();
+  await processDocuments(1,saved.id);
+  expect(hash((await documentDownload(owner,saved.id)).bytes)).toBe(hash(output.bytes));
+  expect((await readDocument(owner,saved.id)).sources[0].hash).toBe(v1.hash);
+  await expect(documentDownload(other,saved.id)).rejects.toThrow();
+  expect((await db.query('SELECT 1 FROM assistant_documents WHERE generated')).rowCount).toBe(1);
+  expect((await db.query('SELECT 1 FROM assistant_actions')).rowCount).toBe(0);
   const next=randomUUID();
   await beginChatTurn(p,randomUUID(),next,'Recalculate',1,[v2.id]);
   const newKey=randomUUID();
@@ -85,5 +118,6 @@ it.skipIf(process.env.TA_COMPUTER_TEST!==url)('recovers approved bytes after gue
   const row=(await db.query('SELECT revision FROM assistant_documents WHERE id=$1',[v1.id])).rows[0];
   await controlDocument(owner,v1.id,{operation:'delete',revision:row.revision});
   await expect(recover(replacement)).rejects.toThrow();
+  await expect(documentDownload(owner,saved.id)).rejects.toThrow();
  }finally{await db.end();vi.unstubAllEnvs();vi.unstubAllGlobals();}
 },90000);
