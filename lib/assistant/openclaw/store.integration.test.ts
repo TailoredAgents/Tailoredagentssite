@@ -4,6 +4,7 @@ import { transitionHandoff } from '../../relationships/handoffs';
 import { delegationFixture, personalRequest } from '../../../tests/assistant/delegation-resource';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { fixture, instruction, workspace } from '../../../tests/assistant/openclaw-fixture';
 import { beginChatTurn, chatState } from '../chat-store';
 import {
@@ -267,6 +268,30 @@ describe.skipIf(!process.env.TA_OPENCLAW_TEST_DATABASE_URL)('Isolated employee a
     await expect(
       f.db.query("UPDATE assistant_chat_threads SET runtime_route='responses' WHERE title='meeting'"),
     ).rejects.toThrow('reassign');
+  });
+  it('inventories a shutdown and returns new work to Responses without moving prior history', async () => {
+    const sql = await readFile('scripts/vision-inventory.sql', 'utf8');
+    const inventory = async () => (await f.db.query(sql)).rows[0];
+    const before = await inventory();
+    const { p, worker } = f.one;
+    const previous = instruction();
+    await submit(p, previous);
+    const attempt = (await claimWork(worker))!;
+    const run = await bindRun(worker, attempt, randomUUID());
+    vi.stubEnv('TA_OPENCLAW_FIXTURE_INTAKE', 'false');
+    vi.stubEnv('TA_OPENCLAW_FIXTURE_STOP', 'true');
+    await expect(complete(worker, run, 'late')).rejects.toThrow();
+    await expect(beginChatTurn(p, previous.threadId, randomUUID(), 'Retry')).rejects.toThrow();
+    await expect(submit(p, instruction())).rejects.toThrow();
+    await beginChatTurn(p, randomUUID(), randomUUID(), 'Plan my day');
+    const after = await inventory();
+    expect(Number(after.responses_threads)).toBe(Number(before.responses_threads) + 1);
+    expect(Number(after.gateway_threads)).toBe(Number(before.gateway_threads) + 1);
+    expect(after.quarantined_threads).toBe(before.quarantined_threads);
+    expect(after.open_gateway_jobs).toBe('1');
+    expect(after.gateway_holds).toBe('1');
+    expect(after.outstanding_gateway_deliveries).toBe('0');
+    expect((await f.db.query('SELECT 1 FROM assistant_worker_events')).rowCount).toBe(0);
   });
   it('refuses disabled intake, absent enrollment, missing capability and a legacy thread', async () => {
     const input = instruction();

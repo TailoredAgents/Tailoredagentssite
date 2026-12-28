@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import pg from "pg";
+import { reportVisionInventory } from "./vision-inventory.mjs";
 
 const databaseUrl = process.env.DATABASE_URL?.trim();
 
@@ -50,6 +51,9 @@ try {
       await client.query("ROLLBACK");
       throw error;
     }
+  }
+  if (process.env.RENDER === "true" && process.env.VISION_INVENTORY_ENABLED !== "false") {
+    await reportVisionInventory(client);
   }
 } finally {
   client.release();

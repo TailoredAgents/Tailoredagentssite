@@ -1,0 +1,26 @@
+-- Aggregate operations only. Run as a single read-only statement against one TA database.
+-- Retained rows are not permission to migrate, retry, delete or mark anything delivered.
+SELECT
+  (SELECT count(*) FROM assistant_chat_threads WHERE runtime_route='responses') AS responses_threads,
+  (SELECT count(*) FROM assistant_chat_threads WHERE runtime_route='managed-meeting-v1') AS meeting_threads,
+  (SELECT count(*) FROM assistant_chat_threads WHERE runtime_route='quarantined') AS quarantined_threads,
+  (SELECT count(*) FROM assistant_chat_threads WHERE runtime_route='openclaw') AS gateway_threads,
+  (SELECT count(*) FROM assistant_chat_turns WHERE status IN ('queued','running')) AS active_turns,
+  (SELECT count(*) FROM assistant_chat_turns WHERE status IN ('waiting','waiting_input','paused','blocked')) AS paused_turns,
+  (SELECT count(*) FROM assistant_chat_turns WHERE status='outcome_unknown') AS uncertain_turns,
+  (SELECT count(*) FROM assistant_lead_briefs WHERE status IN ('queued','reading','writing','unknown')) AS open_briefs,
+  (SELECT count(*) FROM assistant_work_versions WHERE state IN ('writing','prepared','partial') OR review_state='checking') AS open_versions,
+  (SELECT count(*) FROM assistant_actions WHERE status='awaiting_approval') AS pending_reviews,
+  (SELECT count(*) FROM assistant_actions WHERE status IN ('running','outcome_unknown')) AS unresolved_actions,
+  (SELECT count(*) FROM assistant_chat_requests WHERE status='reserved') AS provider_holds,
+  (SELECT count(*) FROM assistant_dictations WHERE status IN ('reserved','unknown')) AS transcription_holds,
+  (SELECT count(*) FROM assistant_documents WHERE deleted_at IS NULL) AS retained_files,
+  (SELECT count(*) FROM assistant_routines WHERE enabled) AS enabled_routines,
+  (SELECT count(*) FROM assistant_responsibilities WHERE state NOT IN ('completed','cancelled')) AS open_responsibilities,
+  (SELECT count(*) FROM assistant_booking_watches WHERE state NOT IN ('booked','reminded','cancelled','done')) AS open_watches,
+  (SELECT count(*) FROM assistant_notification_deliveries WHERE status IN ('sending','accepted','unknown')) AS unconfirmed_alerts,
+  (SELECT count(*) FROM assistant_worker_bindings WHERE enabled) AS enrolled_workers,
+  (SELECT count(*) FROM assistant_worker_jobs WHERE state IN ('queued','running','uncertain')) AS open_gateway_jobs,
+  (SELECT count(*) FROM assistant_worker_usage WHERE settled_micros IS NULL) AS gateway_holds,
+  (SELECT count(*) FROM assistant_worker_effects WHERE receipt IS NULL) AS missing_gateway_receipts,
+  (SELECT count(*) FROM assistant_worker_deliveries WHERE delivered_at IS NULL) AS outstanding_gateway_deliveries;
