@@ -164,6 +164,7 @@ test('Vision lets a question interrupt a lead brief and reopens the corrected re
  await expect(chat.getByText(/Updating the brief for Summit/)).toBeVisible();
  await chat.getByRole('button',{name:'Update brief'}).click();
  await expect(chat.getByText('Updated brief for Dayton.')).toBeVisible({timeout:15000});
+ await expect(chat.getByRole('link',{name:'Open source record'}).first()).toHaveAttribute('href',path);
  await chat.getByText(/^Sources ·/).click();
  await expect(chat.getByRole('link',{name:/Lead ·/}).first()).toHaveAttribute('href',path);
  await page.screenshot({path:testInfo.outputPath('vision.png')});

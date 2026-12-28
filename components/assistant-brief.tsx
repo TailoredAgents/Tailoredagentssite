@@ -220,6 +220,11 @@ export function BriefCard({
         ) : (
           b.answer && <p>{b.answer}</p>
         )}
+        {b.citations.some(c => c.kind === 'Lead') && (
+          <a href={b.citations.find(c => c.kind === 'Lead')?.url} target="_blank" rel="noopener noreferrer">
+            Open source record
+          </a>
+        )}
         {b.citations.length > 0 && (
           <details>
             <summary>Sources · {b.citations.length}</summary>

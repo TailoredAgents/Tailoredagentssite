@@ -42,13 +42,17 @@ export function AssistantWorkspace({name, initialSection, pendingCount, work, ac
   useEffect(() => {
     if (previousSection.current !== section) {
       if(section==='chat')document.getElementById('assistant-options')?.focus({preventScroll:true});
-      else tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      else {
+        const tab = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+        tab?.focus({preventScroll:true});
+        tab?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      }
       previousSection.current = section;
     }
   }, [section]);
 
   return <div className="assistant-workspace" data-section={section}>
-    <nav hidden={section==='chat'} className="assistant-workspace-tabs" aria-label="Assistant workspace" role="tablist" ref={tabs}>
+    <nav className="assistant-workspace-tabs" aria-label="Assistant workspace" role="tablist" ref={tabs}>
       {sections.map(({id, label, icon: Icon}, index) => <button key={id} id={'assistant-tab-' + id} role="tab" aria-selected={section === id} aria-controls={'assistant-view-' + id} tabIndex={section === id ? 0 : -1} onClick={() => navigate(id)} onKeyDown={event => {
         const next = event.key === 'ArrowRight' ? (index + 1) % sections.length : event.key === 'ArrowLeft' ? (index + sections.length - 1) % sections.length : event.key === 'Home' ? 0 : event.key === 'End' ? sections.length - 1 : null;
         if (next === null) return;

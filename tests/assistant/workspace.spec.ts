@@ -3,12 +3,15 @@ import AxeBuilder from '@axe-core/playwright';
 
 test('workspace keeps a draft across sections and supports keyboard, mobile history and safe rich replies', async ({page}, testInfo) => {
   test.setTimeout(120000);
-  await page.goto('/sign-in');
+  const manifest = await (await page.request.get('/vision.webmanifest')).json();
+  expect(manifest.start_url).toBe('/vision');
+  await page.goto('/vision?next=https://untrusted.example&action=wrong');
+  await expect(page).toHaveURL(/\/sign-in\?next=%2Fdashboard%2Fassistant$/);
   await page.getByLabel('Team email').fill('owner@example.test');
   await page.getByLabel('Password', {exact:true}).fill('Reporting-test-password-2026');
   await page.getByRole('button', {name:'Sign in',exact:true}).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await page.goto('/dashboard/assistant');
+  await expect(page).toHaveURL(/\/dashboard\/assistant$/,{timeout:45000});
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href','/vision.webmanifest');
   const chat = page.getByRole('region', {name:'Employee assistant'});
   const draft = chat.getByLabel('Message your assistant');
   await expect(chat.getByRole('heading',{name:/What’s on your mind/})).toBeVisible();
@@ -17,8 +20,11 @@ test('workspace keeps a draft across sections and supports keyboard, mobile hist
   await expect(draft).toBeFocused();
   await expect(draft).toHaveValue(/Help me prepare for my next meeting/);
   await draft.fill('Keep this unsent while I look at my work.');
-  await chat.getByLabel('Assistant options').click();
-  await chat.getByRole('button',{name:'My work',exact:true}).click();
+  await page.getByRole('tab',{name:'Files',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Your files & results'})).toBeVisible();
+  await page.getByRole('tab',{name:'Chat',exact:true}).click();
+  await expect(draft).toHaveValue('Keep this unsent while I look at my work.');
+  await page.getByRole('tab',{name:/My work/}).click();
   await expect(page.getByRole('heading',{name:'Needs your review',exact:true})).toBeVisible();
   await page.getByRole('tab',{name:'Files',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Your files & results'})).toBeVisible();
@@ -74,4 +80,19 @@ test('workspace keeps a draft across sections and supports keyboard, mobile hist
   await expect(chat.locator('.assistant-message-body script')).toHaveCount(0);
   await expect(chat.getByText('<script>window.unsafeAssistant=true</script>',{exact:false})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('assistant-conversation.png'),fullPage:false});
+
+  let sends = 0;
+  page.on('request', r => { if (r.url().includes('/api/assistant/chat') && r.method()==='POST') sends++; });
+  await draft.fill('Only on this page.');
+  await page.context().setOffline(true);
+  await expect(page.getByText(/You’re offline/)).toBeVisible();
+  await expect(chat.getByRole('button',{name:'Send',exact:true})).toBeDisabled();
+  await page.context().setOffline(false);
+  await expect(page.getByText(/You’re offline/)).toHaveCount(0);
+  await expect(draft).toHaveValue('Only on this page.');
+  await page.route('**/api/assistant/chat?thread=*', route => route.fulfill({status:401,json:{}}));
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await expect(page.getByRole('link',{name:'Sign in to Vision'})).toHaveAttribute('href','/vision?thread=11111111-1111-4111-8111-111111111111');
+  await expect(chat).toHaveCount(0);
+  expect(sends).toBe(0);
 });

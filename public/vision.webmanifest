@@ -1,0 +1,18 @@
+{
+  "name": "Vision by Tailored Agents",
+  "short_name": "Vision",
+  "id": "/vision",
+  "start_url": "/vision",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#142134",
+  "icons": [
+    { "src": "/icon.png", "type": "image/png", "sizes": "256x256" },
+    { "src": "/brand/vision.png", "type": "image/png", "sizes": "1024x1024" }
+  ],
+  "shortcuts": [
+    { "name": "My work and reviews", "url": "/vision?view=work" },
+    { "name": "Files", "url": "/vision?view=files" }
+  ]
+}

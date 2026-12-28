@@ -2,6 +2,14 @@
 
 Updated December 27, 2026.
 
+## Open Vision
+
+Open [Vision](https://www.tailoredagents.com/vision) and sign in with your TA account. Bookmark it or add it to your phone’s Home Screen. The web shortcut works independently of the [iPhone companion](../apps/ios/README.md). Both need internet access.
+
+**Chat**, **My work**, **Files**, **Activity** and **Settings** are available across the top. Your unsent text stays on the page as you switch tabs. Choose **Open source record** on a cited lead brief. Check pending changes under **My work**. A notification or review link never approves a change.
+
+On a connection loss, keep the page open. Vision checks saved replies on reconnect without sending your draft. If your session ends, sign in again. Unsent text and audio are not synced to another device. For saved work, choose **Conversations** on the other device.
+
 ## Vision in Chat
 
 - From a lead, choose **Ask Vision**. In Chat, **Ask about a lead** lets you find or switch active leads. Check the company, name and record suffix. Clear the selection to return to ordinary chat.

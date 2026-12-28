@@ -19,8 +19,10 @@ import {AssistantDictation} from './assistant-dictation';
 import {AssistantInlineReview} from './assistant-inline-review';
 import {AssistantWorkPlan} from './assistant-work-plan';
 
+class SessionExpired extends Error {}
 async function request(payload?:unknown,thread?:string){
  const response=await fetch('/api/assistant/chat'+(thread?'?thread='+encodeURIComponent(thread):''),payload?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)}:{cache:'no-store'});
+ if(response.status===401)throw new SessionExpired('Sign in again to use Vision.');
  const result=await response.json();
  if(!response.ok)throw new Error(result.error_description??'The assistant is unavailable. Try refreshing.');
  return result as ChatState;
@@ -41,24 +43,47 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
  const currentThread=useRef<string|undefined>(undefined),bottom=useRef<HTMLDivElement>(null),initialized=useRef(false);
  const pendingSubmission=useRef<{key:string;id:string}|undefined>(undefined);
  const reading=useRef(0);
+ const [expired,setExpired]=useState(false),[offline,setOffline]=useState(false);
  const load=useCallback(async(id?:string)=>{
   const generation=++reading.current;
   try{const next=await request(undefined,id);if(currentThread.current===id&&generation===reading.current){setState(next);if(!pendingSubmission.current)setError('');}}
-  catch(e){if(currentThread.current===id&&generation===reading.current)setError(e instanceof Error?e.message:'Unable to load chat.');}
+  catch(e){if(currentThread.current===id&&generation===reading.current){
+   if(e instanceof SessionExpired)setExpired(true);
+   setError(e instanceof Error?e.message:'Unable to load chat.');
+  }}
   finally{if(currentThread.current===id)setLoading(false);}
  },[]);
+ useEffect(()=>{
+  if(expired)return;
+  const disconnect=()=>setOffline(true);
+  const reconnect=()=>{
+   if(document.hidden||!navigator.onLine||busy)return;
+   setOffline(false);
+   // Reconcile by reading the saved conversation. Never resubmit on reconnect.
+   void load(currentThread.current);
+  };
+  setOffline(!navigator.onLine);
+  window.addEventListener('offline',disconnect);
+  window.addEventListener('online',reconnect);
+  document.addEventListener('visibilitychange',reconnect);
+  return()=>{
+   window.removeEventListener('offline',disconnect);
+   window.removeEventListener('online',reconnect);
+   document.removeEventListener('visibilitychange',reconnect);
+  };
+ },[busy,expired,load]);
  const requestedThread=searchParams.get('thread');
  const focus=useBriefSelection(searchParams.get('lead'),!!state?.connection);
  const briefKey=state?.briefs?.map(b=>b.id+b.status).join(',');
  const briefing=state?.briefs?.some(briefActive);
 
  useEffect(()=>{
-  if(!thread||!briefing)return;
+  if(expired||!thread||!briefing)return;
   const events=new EventSource('/api/assistant/chat?progress=1&thread='+encodeURIComponent(thread));
   events.onmessage=()=>void load(thread);
   const fallback=setInterval(()=>void load(thread),8000);
   return()=>{events.close();clearInterval(fallback);};
- },[thread,briefing,load]);
+ },[thread,briefing,load,expired]);
  function chooseBrief(next?:Selection){
   if(searchParams.has('lead'))updateThreadUrl(thread);
   focus.select(next);setError('');composer.current?.focus();
@@ -97,13 +122,13 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
  const settling=activeWork?.status==='waiting'&&activeWork.id===reviewed;
  useEffect(()=>{
   const watching=state?.responsibility?.state==='waiting'||tracking;
-  if(!thread||(!running&&!busy&&!settling&&!watching&&!applying))return;
+  if(expired||!thread||(!running&&!busy&&!settling&&!watching&&!applying))return;
   const timer=setInterval(()=>void load(thread),watching&&!busy?30000:2500);
   const refresh=()=>{if(watching&&!busy)void load(thread);};
   window.addEventListener('focus',refresh);
   const timeout=settling?setTimeout(()=>setReviewed(undefined),45000):undefined;
   return()=>{window.removeEventListener('focus',refresh);clearInterval(timer);clearTimeout(timeout);};
- },[thread,running?.id,busy,settling,applying,tracking,load,state?.responsibility?.state]);
+ },[expired,thread,running?.id,busy,settling,applying,tracking,load,state?.responsibility?.state]);
  useLayoutEffect(()=>{
   const field=composer.current;
   if(field&&section==='chat'){
@@ -133,7 +158,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
  }
  async function control(payload:unknown){
   setBusy(true);setError('');
-  try{await request(payload);await load(currentThread.current);if((payload as {operation?:string}).operation!=='budget')router.refresh();}catch(e){setError(e instanceof Error?e.message:'The change could not be saved.');}finally{setBusy(false);}
+  try{await request(payload);await load(currentThread.current);if((payload as {operation?:string}).operation!=='budget')router.refresh();}catch(e){if(e instanceof SessionExpired)setExpired(true);setError(e instanceof Error?e.message:'The change could not be saved.');}finally{setBusy(false);}
  }
  async function send(e:FormEvent){
   e.preventDefault();if(!message.trim()||disabled)return;
@@ -148,9 +173,12 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
   else pendingSubmission.current={key,id:requestId};
   followLatest.current=true;currentThread.current=id;setThread(id);updateThreadUrl(id);setBusy(true);setMessage('');setError('');
   try{const next=await request(target?{operation:'brief',threadId:id,requestId,leadId:target.id,sources:target.sources,message:text,replaces:target.replaces}:{operation:'send',threadId:id,requestId,message:text,fileIds,meetingId,analysisParent:state?.analysisContext?.parent,redirect:state?.analysisContext?.redirect});pendingSubmission.current=undefined;setFileIds([]);if(currentThread.current===id){if(target)focus.clear();reading.current++;setPilot(undefined);setState(next);}router.refresh();}
-  catch(e){if(currentThread.current===id){setMessage(text);if(target)focus.select(target);}if(meetingId&&currentThread.current===id){currentThread.current=thread;setThread(thread);updateThreadUrl(thread);setMessage(text);}setError((e instanceof Error?e.message:'Connection interrupted.')+' Refresh the conversation before repeating the request.');}
+  catch(e){if(e instanceof SessionExpired)setExpired(true);if(currentThread.current===id){setMessage(text);if(target)focus.select(target);}if(meetingId&&currentThread.current===id){currentThread.current=thread;setThread(thread);updateThreadUrl(thread);setMessage(text);}setError((e instanceof Error?e.message:'Connection interrupted.')+' Refresh the conversation before repeating the request.');}
   finally{setBusy(false);}
  }
+ if(expired)return <section className="assistant-panel" role="alert"><h2>Sign in again</h2>
+  <p>Your session ended. Any unsent text will be cleared when you sign in.</p>
+  <a href={thread?'/vision?thread='+encodeURIComponent(thread):'/vision'}>Sign in to Vision</a></section>;
  if(!state){
   const placeholder=<section className="assistant-panel assistant-loading"><span className="assistant-brand-icon"><Sparkles size={24} aria-hidden="true"/></span><h2>Your assistant</h2><p role="status">{loading?'Getting your workspace ready…':error}</p>{!loading&&<button className="dashboard-secondary-button" onClick={()=>void load(currentThread.current)}>Try again</button>}</section>;
   return <>{(['chat','work','files','activity','settings'] as const).map(view=><section key={view} id={'assistant-view-'+view} role="tabpanel" aria-labelledby={'assistant-tab-'+view} hidden={section!==view}>{view==='activity'?activityContent:view==='settings'?settingsContent:view==='work'?<>{workContent.reviews}{section==='work'&&<AssistantWork/>}{workContent.goals}</>:placeholder}</section>)}</>;
@@ -167,7 +195,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
  const refreshTeam=()=>{followLatest.current=true;void load(thread);router.refresh();};
  const canShare=state.teamEnabled&&thread&&state.connection&&!state.connection.paused&&state.connection.mode!=='read';
  const timeline=[...state.turns,...(state.briefs??[]),...(state.handoffs??[]).filter(h=>!h.turnId||h.status!=='review')].sort((a,b)=>Date.parse('createdAt' in a?a.createdAt:a.created_at)-Date.parse('createdAt' in b?b.createdAt:b.created_at));
- const disabled=focus.pending||!!focus.problem||!!(focus.selection&&!canBrief)||finishedPilot||!!(pilot&&pilot!==state.meetingPilot?.id)||busy||(!briefTarget&&!redirecting&&(!!running||!!(activeWork&&activeWork.status!=='waiting_input')))||!state.connection||!state.configured||(!state.uncapped&&state.monthlyLimit===0)||loading;
+ const disabled=offline||focus.pending||!!focus.problem||!!(focus.selection&&!canBrief)||finishedPilot||!!(pilot&&pilot!==state.meetingPilot?.id)||busy||(!briefTarget&&!redirecting&&(!!running||!!(activeWork&&activeWork.status!=='waiting_input')))||!state.connection||!state.configured||(!state.uncapped&&state.monthlyLimit===0)||loading;
  const accessLabel=!state.connection?'Set up access':state.connection.paused?'Changes paused':state.connection.mode==='direct'?'Direct actions enabled':state.connection.mode==='review'?'Changes need your review':'Read-only access';
  const threadTitle=state.threads.find(t=>t.id===thread)?.title??'New conversation';
  const recent=state.threads.filter(t=>t.title.toLowerCase().includes(historyQuery.toLowerCase()));
@@ -199,6 +227,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
        </div>
       </header>
       {(!state.configured||(!state.uncapped&&state.monthlyLimit===0)||!state.connection)&&<div className="assistant-chat-alert" role="status"><span>{!state.configured?'The server’s OpenAI connection needs to be enabled.':!state.connection?'Choose what your assistant may access to start a conversation.':state.canManageBudget?'Set a monthly company allowance to begin.':'An owner or administrator needs to set the monthly company allowance.'}</span><button type="button" onClick={()=>onNavigate('settings')}>Open settings <ArrowUpRight size={14} aria-hidden="true"/></button></div>}
+      {offline&&<p className="assistant-notice" role="status">You’re offline. Keep this page open to keep your draft. I’ll check for replies when you reconnect.</p>}
       {error&&<p role="alert" className="assistant-notice">{error}</p>}
       {responsibility&&<div className="assistant-chat-alert" role="status">
        <span>Follow-up · {responsibility.state}{responsibility.inconclusive?' · Unable to confirm the latest information.':''}
@@ -231,7 +260,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
         <textarea ref={composer} id="assistant-message" rows={1} maxLength={8000} value={message} onChange={e=>setMessage(e.target.value)}
          onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey||!window.matchMedia('(pointer: coarse)').matches)){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}
          placeholder={briefTarget?'Ask about this lead…':redirecting?'Update the instructions…':'Ask your agent…'} disabled={busy||!!running&&!redirecting&&!briefTarget}/>
-        {showTools&&<AssistantDictation disabled={disabled||state.dictationAvailable===false||section!=='chat'} onUse={text=>{const combined=message?message+'\n'+text:text;if(combined.length>8000)return false;setMessage(combined);composer.current?.focus();return true;}}/>}
+        {showTools&&<AssistantDictation key={thread??'new'} disabled={disabled||state.dictationAvailable===false||section!=='chat'} onUse={text=>{const combined=message?message+'\n'+text:text;if(combined.length>8000)return false;setMessage(combined);composer.current?.focus();return true;}}/>}
         <button type="submit" className="agent-send" aria-label={sendLabel} title={sendLabel} disabled={disabled||!message.trim()}><ArrowUp size={21} aria-hidden="true"/></button>
        </div>}
        {activeWork&&<div className="assistant-controls assistant-work-controls">{running&&!meetingThread&&<button type="button" className="dashboard-secondary-button" disabled={busy} onClick={()=>void control({operation:'assignment',threadId:thread,id:running.id,action:'pause'})}>Pause</button>}{['paused','blocked'].includes(activeWork.status)&&<button type="button" className="dashboard-secondary-button" disabled={busy} onClick={()=>void control({operation:'assignment',threadId:thread,id:activeWork.id,action:'resume',message:message.trim(),...(!activeWork.budget_managed?{maxCostDollars:Number(maxCost)}:{})})}>Resume saved work</button>}<button type="button" className="dashboard-secondary-button" disabled={busy} onClick={()=>void control({operation:'stop',threadId:thread,requestId:activeWork.id})}>Stop</button><button type="button" className="assistant-text-button" onClick={()=>onNavigate('work')}>View my work <ArrowUpRight size={14} aria-hidden="true"/></button></div>}
