@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 import type { ChatResponse } from '../chat-provider';
+import type { GatewayTarget } from './private-gateway';
 import { VisionSession } from './vision-session';
 
 export const briefSchema = z
@@ -46,7 +47,7 @@ type Model = (payload: {
 
 // This is a separate OpenClaw loop. It gets neither the parent transcript nor its tools.
 // The caller alone holds the grant, provider credentials and per-turn charge receipt.
-export async function runSpecialist(id: string, brief: Brief, model: Model) {
+export async function runSpecialist(id: string, brief: Brief, model: Model, gateway?: GatewayTarget) {
   const agent = new VisionSession();
   const state = {
     step: 0,
@@ -57,7 +58,7 @@ export async function runSpecialist(id: string, brief: Brief, model: Model) {
     input: [{ role: 'user', content: JSON.stringify({ task: brief.task, evidence: brief.evidence }) }],
   };
   try {
-    const request = await agent.next(id, state, []);
+    const request = await agent.next(id, state, [], gateway);
     if (request.kind !== 'model' || request.tools.length) throw Error('unexpected_specialist_request');
     const response = await model({
       instructions: state.instructions,
@@ -65,7 +66,7 @@ export async function runSpecialist(id: string, brief: Brief, model: Model) {
       tool_choice: 'none',
       tools: [],
     });
-    const result = await agent.next(id, { ...state, response }, []);
+    const result = await agent.next(id, { ...state, response }, [], gateway);
     if (result.kind !== 'answer' || Buffer.byteLength(result.text) > 20000)
       throw Error('invalid_specialist_result');
     return result.text;

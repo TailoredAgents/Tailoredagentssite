@@ -1,5 +1,6 @@
 import 'server-only';
 import {z} from 'zod';
+import {gatewayFor} from './openclaw/private-gateway';
 import {specialistTool} from './openclaw/specialist-core';
 import {consultSpecialist} from './openclaw/specialists';
 import {VISION_ENGINE,type VisionSession} from './openclaw/vision-session';
@@ -71,10 +72,11 @@ export async function advanceVisionTurn(vision:VisionSession,p:Principal,threadI
    if(state.step>=WORK_MAX_STEPS)throw new AssistantError('tool_limit','This assignment reached its total 36-step limit. Saved results and receipts are available; start a new request using them.',409);
   }
   const tools=[reasoningTool,...(routinePolicy.getStore()?.routine||process.env.VISION_SPECIALISTS_ENABLED==='false'?[]:[specialistTool]),...nativeModelTools,...workModelTools,...documentModelTools,...(process.env.ASSISTANT_KNOWLEDGE_ENABLED==='false'?[]:knowledgeModelTools),...(p.scopes.includes('research:use')&&!routinePolicy.getStore()?.recommendationsOnly?[researchModelTool]:[])];
-  const event=await vision.next(id,state,tools);
+  const gateway=gatewayFor(p);
+  const event=await vision.next(id,state,tools,gateway);
   await assertTurnActive(p,id);
   if(!state.step){
-   const receipt=JSON.stringify([{label:'Vision engine',status:VISION_ENGINE}]);
+   const receipt=JSON.stringify([{label:'Vision engine',status:gateway?'OpenClaw · Private Gateway':VISION_ENGINE}]);
    await getDatabasePool().query("UPDATE assistant_responses_turns SET activity=activity || $3::jsonb WHERE id=$1 AND lease_token=$2 AND status='running' AND NOT (activity @> $3::jsonb)",[id,token,receipt]);
   }
   if(event.kind==='model'){

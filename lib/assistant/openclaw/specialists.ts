@@ -6,6 +6,7 @@ import { requestChatResponse } from '../chat-provider';
 import { chatLease } from '../chat-lease';
 import { AssistantError } from '../config';
 import type { Principal } from '../oauth';
+import { gatewayFor } from './private-gateway';
 import { briefSchema, runSpecialist } from './specialist-core';
 
 export async function consultSpecialist(
@@ -58,8 +59,11 @@ export async function consultSpecialist(
       [turn, lease.token, JSON.stringify([{ label, status: 'Requested' }])],
     );
   const slot = step * 2 + 1;
-  const answer = await runSpecialist(child.id, brief, (payload) =>
-    requestChatResponse(p, turn, slot, payload),
+  const answer = await runSpecialist(
+    child.id,
+    brief,
+    (payload) => requestChatResponse(p, turn, slot, payload),
+    gatewayFor(p),
   );
   await assertTurnActive(p, turn);
   const saved = await db.query(

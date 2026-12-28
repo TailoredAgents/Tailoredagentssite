@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import type { ChatResponse } from '../chat-provider';
+import { GatewaySession, type GatewayTarget } from './private-gateway';
 import { AssistantError } from '../config';
 import { DEFAULT_PROFILE, type ModelProfile } from '../model-policy';
 
@@ -91,19 +92,28 @@ function exchange(child: ChildProcess, value: object) {
 
 export class VisionSession {
   private child?: ChildProcess;
+  private remote?: GatewaySession;
+  private async exchange(value: object) {
+    if (!this.remote) return exchange(this.child!, value);
+    const reply = eventSchema.safeParse(await this.remote.exchange(value));
+    if (!reply.success) throw unavailable();
+    return reply.data;
+  }
   private turn?: string;
   private step = -1;
   private registered: string[] = [];
   private pending?: Extract<AgentEvent, { kind: 'model' | 'tool' }>;
 
   close() {
+    this.remote?.close();
+    this.remote = undefined;
     this.child?.kill();
     this.child = undefined;
     this.pending = undefined;
     this.turn = undefined;
   }
 
-  async next(turn: string, state: Checkpoint, tools: Tool[]) {
+  async next(turn: string, state: Checkpoint, tools: Tool[], gateway?: GatewayTarget) {
     const profile = state.profile ?? DEFAULT_PROFILE;
     const names = tools.map((t) => t.name);
     const last = state.input.at(-1) as { type?: string; call_id?: string; output?: string } | undefined;
@@ -116,25 +126,27 @@ export class VisionSession {
       last.call_id === this.pending.callId;
     if (
       this.turn !== turn ||
-      !this.child?.connected ||
+      this.remote?.target.binding !== gateway?.binding ||
+      (!this.remote && !this.child?.connected) ||
       !isDeepStrictEqual(this.registered, names) ||
       (!resume && (this.pending?.kind !== 'model' || this.step !== state.step))
     ) {
       this.close();
     }
     let request: AgentEvent | undefined = this.pending;
-    if (!this.child) {
-      this.child = start();
+    if (!this.child && !this.remote) {
+      if (gateway) this.remote = new GatewaySession(gateway);
+      else this.child = start();
       this.turn = turn;
       this.registered = names;
-      request = await exchange(this.child, {
+      request = await this.exchange({
         input: state.input,
         tools,
         instructions: state.instructions,
         profile,
       });
     } else if (resume) {
-      request = await exchange(this.child, { output: last!.output });
+      request = await this.exchange({ output: last!.output });
     }
     // Never let an SDK projection change a saved message, approval or tool receipt.
     if (
@@ -154,14 +166,24 @@ export class VisionSession {
         'Vision received multiple actions in one step. No action was taken.',
         409,
       );
-    const event = await exchange(this.child, { response: state.response, profile });
+    const event = await this.exchange({ response: state.response, profile });
     if (event.kind === 'repeat')
       throw new AssistantError(
         'agent_repeat',
         'Vision stopped a repeated tool call. Check saved work before starting a different request.',
         409,
       );
-    if (event.kind === 'answer' && !calls.length) return event;
+    if (event.kind === 'answer' && !calls.length) {
+      const expected = state.response.output
+        .filter((o) => o.type === 'message')
+        .flatMap((o) => o.content ?? [])
+        .map((c) => (c.type === 'output_text' ? c.text : c.type === 'refusal' ? c.refusal : undefined))
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+      if (event.text !== expected) throw unavailable();
+      return event;
+    }
     const call = calls[0];
     if (
       event.kind !== 'tool' ||

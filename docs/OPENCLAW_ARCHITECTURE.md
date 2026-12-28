@@ -1,6 +1,6 @@
 # OpenClaw integration for TA employees
 
-**Current employee path · December 27, 2026** — [OpenClaw agent runtime](VISION_OPENCLAW.md) supersedes the earlier routing description for ordinary conversations. An assignment runs the official SDK in a short-lived Node process using TA's existing history, permissions, tools and model budget. The dedicated Gateway topology below remains a design for longer-lived workers.
+**Current employee path · December 27, 2026** — [OpenClaw agent runtime](VISION_OPENCLAW.md) supersedes the earlier routing description for ordinary conversations. An assignment runs the official SDK in a short-lived Node process using TA's existing history, permissions, tools and model budget. [The first dedicated employee service](VISION_OPENCLAW.md#private-employee-gateway) hosts these processes through a private OpenClaw plugin. The paired Gateway chat queue and automatic enrollment described below remain design targets.
 
 **December 27, 2026 · Vision Phase 4** — [Operating notes](OPENCLAW_PHASE_FOUR.md) cover reply preferences, reviewed writing methods, private appointment watches, project spaces and communication receipts. These run in the existing TA dashboard, PostgreSQL and scheduled worker. A record check has read-only access through the employee’s current grant. Space decisions and private question text stay outside the model context. No new Gateway or device authorization is implied.
 

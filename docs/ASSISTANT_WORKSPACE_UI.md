@@ -6,7 +6,7 @@ Updated December 27, 2026.
 
 Open [Vision](https://www.tailoredagents.com/vision) and sign in with your TA account. Bookmark it or add it to your phone’s Home Screen. The web shortcut works independently of the [iPhone companion](../apps/ios/README.md). Both need internet access.
 
-Continue an existing conversation or start a new one. For a model-backed reply, expand **Activity** below the message. The **Vision engine** entry shows **OpenClaw**. Older answers keep their original activity. A quick settings card or a delivery receipt can come directly from TA.
+Continue an existing conversation or start a new one. For a model-backed reply, expand **Activity** below the message. The **Vision engine** entry shows **OpenClaw** or **OpenClaw · Private Gateway** for an enrolled employee. Older answers keep their original activity. A quick settings card or a delivery receipt can come directly from TA.
 
 Ask “Have a reviewer check this against the source”, “Ask an analyst to compare these options” or “Have a writer draft a reply”. Vision can consult one AI specialist for the assignment. Its request and return appear in **Activity**. It uses the current allowance and receives the brief Vision prepares for it. It cannot contact a person or change a record.
 

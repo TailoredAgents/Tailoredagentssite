@@ -125,6 +125,21 @@ try {
     },
   };
   await launch();
+  execFileSync(
+    process.execPath,
+    ['--conditions=react-server', '--import', 'tsx', 'scripts/vision-transport-check.ts'],
+    {
+      input: JSON.stringify({
+        token: bootstrap.token,
+        binding: bootstrap.binding,
+        cert: bootstrap.cert,
+        port,
+      }),
+      stdio: ['pipe', 'inherit', 'inherit'],
+      timeout: 35000,
+      windowsHide: true,
+    },
+  );
   assert.equal((await rpc(start, 'wrong-account')).status, 403);
   assert.equal((await rpc(start)).event.kind, 'model');
   assert.equal((await rpc(start)).status, 409);

@@ -2,7 +2,7 @@
 
 **December 27, 2026 · Starting point [de406f9](https://github.com/TailoredAgents/Tailoredagentssite/commit/de406f9) · Vision Phase 5 · employee access and recovery.**
 
-**Engine change after Phase 5.** [Vision now uses the OpenClaw agent loop](VISION_OPENCLAW.md) for ordinary employee chat, including the next message in an existing thread. The hosted per-employee Gateway design below remains a separate target. The old thread storage label and the OpenAI model API remain in use.
+**Engine change after Phase 5.** [Vision now uses the OpenClaw agent loop](VISION_OPENCLAW.md) for ordinary employee chat, including the next message in an existing thread. The first employee has a [persistent Gateway and scoped specialist sessions](VISION_OPENCLAW.md#private-employee-gateway). Wider enrollment, native background delegation and end-user trials remain open. The old thread storage label and the OpenAI model API remain in use.
 
 **Phase 5 evidence.** [Hosted and employee release evidence](OPENCLAW_PHASE_FIVE.md) covers the current work app, voice notes, hosted synthetic Gateways, guest recovery and fallback. The remaining gates include production-like isolation, independent host restore, metered trials and employee and device acceptance. [Phase 4](OPENCLAW_PHASE_FOUR.md) covers private preferences, appointment watches, project spaces, record checks and communication receipts. [Phase 3 operation and limits](OPENCLAW_PHASE_THREE.md) covers the saved PDF, unsent reply, private exchanges and independent check. Real Gateway intake stays closed until hosted isolation and live conversation acceptance pass.
 
