@@ -1,8 +1,12 @@
-# Isolated employee Gateway rehearsal
+# Vision worker
+
+[Vision](../../docs/VISION_OPENCLAW.md) launches `vision.mjs` from the TA chat worker. This entry point runs the locked OpenClaw agent core with a private IPC channel and no listening port. From the repository root run `npm run vision:install` then `npm run vision:check` before local chat tests. Keep the script and nested installation with the web release. The following instructions apply only to the separate Gateway rehearsal.
+
+## Isolated employee Gateway rehearsal
 
 Run only with synthetic records in a disposable development environment. There is no web listener for employees, production startup command or provisioning path. The TA server never imports the Gateway package. The [fixture controller](../../lib/assistant/openclaw/store.ts) sits on the TA side and uses the current dashboard grant. The [plugin](plugin/index.mjs) has one read for a preselected fictional record. The [rehearsal](rehearsal.mjs) provides the simulated model and the private controller on loopback.
 
-## Repeat locally
+### Repeat locally
 
 1. Install the repository's locked dependencies at the repository root. Use PostgreSQL 17 with an empty disposable database named `ta_openclaw_test`. Use a local role that can create schemas in this database. The [fixture](../../tests/assistant/openclaw-fixture.ts) uses a random schema and drops only that schema. Use a password on a multi-user host. Avoid shared or forwarded databases.
 2. Set `TA_OPENCLAW_TEST_DATABASE_URL` in the test shell to a `postgresql://` URL for that database on `127.0.0.1` with no query parameters. Do not set a production database URL, model key or API credentials. Run the database tests from the repository root with the usual app Node version.

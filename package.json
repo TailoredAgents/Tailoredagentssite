@@ -4,6 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "vision:install": "npm ci --prefix apps/assistant-worker --include=optional --ignore-scripts --no-audit --no-fund",
+    "vision:check": "node --conditions=react-server --import tsx scripts/vision-check.ts",
+    "prebuild": "npm run vision:install && npm run vision:check",
     "build": "next build",
     "start": "next start -H 0.0.0.0",
     "lint": "oxlint app components lib scripts next.config.ts",

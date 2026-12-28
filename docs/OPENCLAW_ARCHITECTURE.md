@@ -1,5 +1,7 @@
 # OpenClaw integration for TA employees
 
+**Current employee path · December 27, 2026** — [OpenClaw agent runtime](VISION_OPENCLAW.md) supersedes the earlier routing description for ordinary conversations. An assignment runs the official SDK in a short-lived Node process using TA's existing history, permissions, tools and model budget. The dedicated Gateway topology below remains a design for longer-lived workers.
+
 **December 27, 2026 · Vision Phase 4** — [Operating notes](OPENCLAW_PHASE_FOUR.md) cover reply preferences, reviewed writing methods, private appointment watches, project spaces and communication receipts. These run in the existing TA dashboard, PostgreSQL and scheduled worker. A record check has read-only access through the employee’s current grant. Space decisions and private question text stay outside the model context. No new Gateway or device authorization is implied.
 
 [Phase 1](OPENCLAW_PHASE_ONE.md) adds read-only lead briefs to existing Responses conversations in [0099](../db/migrations/0099_assistant_lead_briefs.sql). They use a separate table, current TA grants and the company usage ledger. The isolated Gateway path uses only the Phase 0 worker tables on fictional records. The employee Gateway and delegation routes below are still design targets.

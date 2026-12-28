@@ -18,6 +18,9 @@ done
 url="postgresql://postgres:$POSTGRES_PASSWORD@127.0.0.1:55486/ta_openclaw_test"
 case "$1" in
   controller)
+    docker exec "$name" createdb -U postgres ta_assistant_chat_test
+    PGPASSWORD="$POSTGRES_PASSWORD" ASSISTANT_CHAT_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55486/ta_assistant_chat_test \
+      node node_modules/vitest/vitest.mjs run --maxWorkers 1 --testTimeout 20000 lib/assistant/chat.integration.test.ts
     docker exec "$name" createdb -U postgres ta_computer_test
     docker pull node:22-alpine
     export TA_COMPUTER_TEST=postgresql://postgres@127.0.0.1:55486/ta_computer_test

@@ -3,11 +3,22 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "24.24.0" },
-  "scripts": { "test": "cd ../.. && node --conditions=react-server --import tsx apps/assistant-worker/rehearsal.mjs" },
+  "engines": {
+    "node": "24.24.0"
+  },
+  "scripts": {
+    "test": "cd ../.. && node --conditions=react-server --import tsx apps/assistant-worker/rehearsal.mjs"
+  },
   "dependencies": {
     "@openclaw/gateway-client": "2026.12.22",
     "@openclaw/gateway-protocol": "2026.12.22",
     "openclaw": "2026.12.22"
+  },
+  "optionalDependencies": {
+    "node-darwin-arm64": "24.24.0",
+    "node-darwin-x64": "24.24.0",
+    "node-linux-arm64": "24.24.0",
+    "node-linux-x64": "24.24.0",
+    "node-win-x64": "24.24.0"
   }
 }

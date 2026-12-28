@@ -803,6 +803,36 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   expect(a.status).toBe('succeeded');expect(b.id).toBe(a.id);expect((await listGoals(owner)).total).toBe(2);
   await manageConnection(owner,direct.grantId,'pause');await expect(invokeNativeTool(direct,next,'save_goal','{"title":"Paused"}')).rejects.toThrow('paused');
  });
+ it('continues an existing pre-OpenClaw conversation without rewriting its messages, receipts or links',async()=>{
+  const {id,thread,p}=await turn();await saveChatBudget(owner,25);
+  await pool.query("UPDATE assistant_chat_turns SET user_message='Remember the Juniper deadline',assistant_message='Friday, 3 PM',status='completed',finished_at=now(),created_at=now()-interval '3 days' WHERE id=$1",[id]);
+  const legacy=async()=>(await pool.query('SELECT * FROM assistant_chat_turns WHERE id=$1',[id])).rows[0];
+  const original=await legacy();
+  const fetcher=vi.fn().mockResolvedValueOnce(Response.json(answer('Friday, 3 PM.')));vi.stubGlobal('fetch',fetcher);
+  const next=randomUUID();await runChatTurn(p,thread,next,'When is that due?');
+  expect(JSON.parse(fetcher.mock.calls[0][1].body).input).toEqual([
+   {role:'user',content:'Remember the Juniper deadline'},{role:'assistant',content:'Friday, 3 PM'},{role:'user',content:'When is that due?'}]);
+  const state=await chatState(owner,'chat-session',thread);
+  expect(state.turns).toHaveLength(2);
+  expect(state.turns.find(t=>t.id===next)).toMatchObject({status:'completed',assistant_message:'Friday, 3 PM.',activity:[{label:'Vision engine',status:'OpenClaw'}]});
+  expect(await legacy()).toEqual(original);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+ });
+ it('does not dispatch a model-selected tool outside the OpenClaw registry',async()=>{
+  const {id,thread}=await turn();await saveChatBudget(owner,25);
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json(call('unregistered_tool',{name:'save_goal'}))));
+  await runAssistantWorker(id,8);
+  const state=await chatState(owner,'chat-session',thread);
+  expect(state.turns[0].status).toBe('failed');expect(state.turns[0].assistant_message).toContain('validate');
+  expect(fetch).toHaveBeenCalledTimes(1);expect((await listGoals(owner)).total).toBe(0);
+ });
+ it('lets OpenClaw terminate repetitive tool calls before the assignment ceiling',async()=>{
+  const {id,thread}=await turn();await saveChatBudget(owner,25);
+  vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(call('update_work_plan',{steps:[{id:'review',label:'Review saved records',status:'working',dependsOn:[],evidence:''}]}))));
+  await runAssistantWorker(id,60);
+  const state=await chatState(owner,'chat-session',thread);
+  expect(state.turns[0].assistant_message).toContain('repeated tool call');expect(fetch).toHaveBeenCalledTimes(20);
+ },20000);
  it('runs a real tool round trip, preserves reasoning, and saves a final answer with activity',async()=>{
   const p=await connection();await saveChatBudget(owner,25);
   const responses=[call('find_business_tools',{query:'save_goal'}),{...call('use_business_tool',{name:'save_goal',arguments:'{"title":"Finish agent onboarding"}'}),output:[{type:'reasoning',id:'rs_test',encrypted_content:'synthetic-reasoning',summary:[]},...call('use_business_tool',{name:'save_goal',arguments:'{"title":"Finish agent onboarding"}'}).output]},answer('Your goal is saved.')];
@@ -901,8 +931,8 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
  });
  it('continues beyond twelve steps without resetting its total ceiling and stops at thirty-six',async()=>{
   const {id,thread}=await turn();await saveChatBudget(owner,25);
-  const steps=[{id:'review',label:'Review saved records',status:'working',dependsOn:[],evidence:''}];
-  vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(call('update_work_plan',{steps}))));
+  let record=0;
+  vi.stubGlobal('fetch',vi.fn().mockImplementation(async()=>Response.json(call('update_work_plan',{steps:[{id:'review',label:'Review saved record '+(++record),status:'working',dependsOn:[],evidence:''}]}))));
   await runAssistantWorker(id,30);expect((await pool.query('SELECT engine_state FROM assistant_chat_turns WHERE id=$1',[id])).rows[0].engine_state.step).toBe(15);
   await runAssistantWorker(id,60);const t=(await chatState(owner,'chat-session',thread)).turns[0];expect(t.status).toBe('blocked');expect(t.blocked_reason).toContain('36');expect(fetch).toHaveBeenCalledTimes(36);expect(t.max_cost_micros).toBe('1000000');
   await expect(controlAssignment(owner,{operation:'assignment',id,threadId:thread,action:'resume'})).rejects.toThrow('total step limit');

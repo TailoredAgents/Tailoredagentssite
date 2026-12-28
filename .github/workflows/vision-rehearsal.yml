@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/vision-rehearsal.yml'
       - 'apps/assistant-worker/**'
+      - 'lib/assistant/chat-runner.ts'
+      - 'lib/assistant/chat-worker.ts'
+      - 'lib/assistant/chat.integration.test.ts'
+      - 'app/api/health/vision/**'
       - 'scripts/vision-inventory.*'
       - 'lib/assistant/openclaw/**'
       - 'lib/assistant/managed/computer-inputs*'
@@ -36,6 +40,8 @@ jobs:
       - name: Fictional records, offboarding and disposable guest replacement
         run: |
           cd "$FIXTURE_ROOT"
+          npm run vision:install
+          npm run vision:check
           bash apps/assistant-worker/hosted.sh controller
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -44,6 +50,5 @@ jobs:
       - name: Separate unprivileged Gateways and recovery
         run: |
           cd "$FIXTURE_ROOT"
-          npm ci --prefix apps/assistant-worker --ignore-scripts --no-audit --no-fund
           node apps/assistant-worker/node_modules/openclaw/openclaw.mjs --version
           bash apps/assistant-worker/hosted.sh workers
