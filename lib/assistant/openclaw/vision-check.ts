@@ -1,4 +1,5 @@
 import 'server-only';
+import { runSpecialist } from './specialist-core';
 import { VisionSession, VISION_ENGINE } from './vision-session';
 
 // Exercise the same child, SDK, tool validation, continuation and reply path as
@@ -54,7 +55,23 @@ export async function checkVision() {
       tools,
     );
     if (reply.kind !== 'answer' || reply.text !== 'Friday') throw Error('answer');
-    return { status: 'ok', engine: VISION_ENGINE, probe: 'history-tool-answer', model: 'scripted' };
+    agent.close();
+    const result = await runSpecialist(
+      'sample-review',
+      { role: 'reviewer', task: 'Check the day', evidence: 'Friday' },
+      async (payload) => {
+        if (payload.tools.length || payload.input.length !== 1) throw Error('unexpected_context');
+        return { status: 'completed', output: [message], usage };
+      },
+    );
+    if (result !== 'Friday') throw Error('specialist');
+    return {
+      status: 'ok',
+      engine: VISION_ENGINE,
+      specialist: 'verified',
+      probe: 'history-tool-answer',
+      model: 'scripted',
+    };
   } finally {
     agent.close();
   }

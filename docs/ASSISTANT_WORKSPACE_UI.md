@@ -8,6 +8,8 @@ Open [Vision](https://www.tailoredagents.com/vision) and sign in with your TA ac
 
 Continue an existing conversation or start a new one. For a model-backed reply, expand **Activity** below the message. The **Vision engine** entry shows **OpenClaw**. Older answers keep their original activity. A quick settings card or a delivery receipt can come directly from TA.
 
+Ask “Have a reviewer check this against the source”, “Ask an analyst to compare these options” or “Have a writer draft a reply”. Vision can consult one AI specialist for the assignment. Its request and return appear in **Activity**. It uses the current allowance and receives the brief Vision prepares for it. It cannot contact a person or change a record.
+
 **Chat**, **My work**, **Files**, **Activity** and **Settings** are available across the top. Your unsent text stays on the page as you switch tabs. Choose **Open source record** on a cited lead brief. Check pending changes under **My work**. A notification or review link never approves a change.
 
 On a connection loss, keep the page open. Vision checks saved replies on reconnect without sending your draft. If your session ends, sign in again. Unsent text and audio are not synced to another device. For saved work, choose **Conversations** on the other device.

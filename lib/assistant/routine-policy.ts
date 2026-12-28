@@ -6,7 +6,7 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import {asAssistant,requireScopes} from './access';
 import {requireSource,scopes,authorizedSources} from '@/lib/conversations/access';
 import type {RoutineSource} from './routine-contract';
-export const routinePolicy=new AsyncLocalStorage<{recommendationsOnly:boolean}>();
+export const routinePolicy=new AsyncLocalStorage<{recommendationsOnly:boolean;routine?:boolean}>();
 export async function validateRoutineWork(p:Principal,turnId:string){
  const db=getDatabasePool(),r=(await db.query('SELECT t.routine_revision,t.routine_sources,r.* FROM assistant_responses_turns t JOIN assistant_routines r ON r.id=t.routine_id WHERE t.id=$1',[turnId])).rows[0];if(!r)return;
  if(!r.enabled||r.grant_id!==p.grantId||(r.routine_revision!==null&&r.revision!==r.routine_revision))throw new AssistantError('routine_changed','This routine was paused, changed or needs renewed access.',409);

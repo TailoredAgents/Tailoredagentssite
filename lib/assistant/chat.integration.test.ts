@@ -803,6 +803,40 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   expect(a.status).toBe('succeeded');expect(b.id).toBe(a.id);expect((await listGoals(owner)).total).toBe(2);
   await manageConnection(owner,direct.grantId,'pause');await expect(invokeNativeTool(direct,next,'save_goal','{"title":"Paused"}')).rejects.toThrow('paused');
  });
+ it('delegates one scoped brief to an independent specialist and settles it against the parent',async()=>{
+  const {thread,id}=await turn();await saveChatBudget(owner,25);
+  const args={role:'reviewer',task:'Check this deadline',evidence:'Brief A says Friday.'};
+  const responses=[call('consult_specialist',args),answer('Friday is supported.'),call('consult_specialist',{...args,role:'writer'}),answer('The deadline is Friday.')];
+  const fetcher=vi.fn().mockImplementation(async()=>Response.json(responses.shift()));vi.stubGlobal('fetch',fetcher);
+  await runAssistantWorker(id,15);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+  const bodies=fetcher.mock.calls.map(c=>JSON.parse(c[1].body));
+  expect(bodies[1]).toMatchObject({tool_choice:'none',tools:[],model:'gpt-6.1-sol',store:false,input:[{role:'user',content:JSON.stringify({task:args.task,evidence:args.evidence})}]});
+  expect(JSON.stringify(bodies[1])).not.toContain('Help with my work');
+  expect(JSON.stringify(bodies[1])).not.toContain(owner.user.email);
+  expect(JSON.stringify(bodies[2].input)).toContain('Friday is supported.');
+  expect(JSON.stringify(bodies[3].input)).toContain('No additional specialist');
+  const result=(await chatState(owner,'chat-session',thread)).turns[0];expect(result.status).toBe('completed');
+  expect(result.activity).toContainEqual({label:'Vision reviewer',status:'Returned findings'});
+  expect((await pool.query('SELECT c.specialty,r.step,r.status FROM assistant_vision_children c JOIN assistant_chat_requests r ON c.request_id=r.id WHERE c.turn_id=$1',[id])).rows).toEqual([{specialty:'reviewer',step:1,status:'completed'}]);
+ },20000);
+ it('stops a specialist that asks to use a tool and never treats it as a successful review',async()=>{
+  const {id,thread}=await turn();await saveChatBudget(owner,25);
+  const responses=[call('consult_specialist',{role:'analyst',task:'Assess',evidence:'Fictional'}),call('use_business_tool',{name:'save_goal',arguments:'{"title":"Forbidden child write"}'})];
+  const fetcher=vi.fn().mockImplementation(async()=>Response.json(responses.shift()));vi.stubGlobal('fetch',fetcher);
+  await runAssistantWorker(id,10);
+  expect(fetcher).toHaveBeenCalledTimes(2);expect((await listGoals(owner)).total).toBe(0);
+  const result=(await chatState(owner,'chat-session',thread)).turns[0];expect(result.status).toBe('failed');
+  expect(result.activity.some(a=>a.status==='Returned findings')).toBe(false);
+ },15000);
+ it('keeps an uncertain specialist request reserved across a worker restart',async()=>{
+  const {id,thread}=await turn();await saveChatBudget(owner,25);
+  const fetcher=vi.fn().mockResolvedValueOnce(Response.json(call('consult_specialist',{role:'writer',task:'Draft',evidence:'Fictional'}))).mockRejectedValueOnce(Error('lost ack'));vi.stubGlobal('fetch',fetcher);
+  await runAssistantWorker(id,10);await runAssistantWorker(id,10);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect((await chatState(owner,'chat-session',thread)).turns[0].status).toBe('outcome_unknown');
+  expect((await pool.query("SELECT step FROM assistant_chat_requests WHERE turn_id=$1 AND status='reserved'",[id])).rows).toEqual([{step:1}]);
+ },15000);
  it('continues an existing pre-OpenClaw conversation without rewriting its messages, receipts or links',async()=>{
   const {id,thread,p}=await turn();await saveChatBudget(owner,25);
   await pool.query("UPDATE assistant_chat_turns SET user_message='Remember the Juniper deadline',assistant_message='Friday, 3 PM',status='completed',finished_at=now(),created_at=now()-interval '3 days' WHERE id=$1",[id]);

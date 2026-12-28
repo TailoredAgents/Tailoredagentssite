@@ -17,7 +17,13 @@ This release requires no schema migration, transcript copy, ownership change, ne
 
 Each child starts with the locked Node 24.24.0 executable, a small heap limit, an IPC channel and a minimal environment. Only the worker directory is granted read access by the Node permission flags. The child receives no database URL, provider secret, session cookie, shell tool, browser tool or desktop connection. It shares the web host and OS identity. This does not establish network isolation or provide a general-purpose sandbox. Do not install third-party plugins or enable arbitrary code execution here.
 
-Direct preference cards and delivery receipt lookups remain deterministic. Dedicated meeting analysis, brief generation, file processing, reviewed actions, the Operations API and notification delivery retain their specialized paths. Persistent employee Gateways, delegated specialist workers and EDITH pairing have separate acceptance requirements.
+Direct preference cards and delivery receipt lookups remain deterministic. Dedicated meeting analysis, brief generation, file processing, reviewed actions, the Operations API and notification delivery retain their specialized paths. Persistent employee Gateways and EDITH pairing have separate acceptance requirements.
+
+## Specialist sub-agents
+
+An employee can ask for a second opinion, comparison or draft. For substantial decisions Vision may request one without a separate prompt. The `consult_specialist` tool starts an independent, single-response OpenClaw loop as a reviewer, analyst or writer. The child receives only the task and evidence supplied by Vision. It cannot invoke tools, spawn another helper, approve, send or write records. Review the findings against the source. A returned opinion alone does not establish a correct result.
+
+The [child record](../db/migrations/0105_vision_specialists.sql) fixes the parent step, requested role, tool call ID and brief digest. A unique constraint limits a turn to one child. The child uses the parent's reserved tool slot through the same company and assignment budget checks. A confirmed result is linked to its provider receipt. Unknown results remain held. An interruption can leave a provider request in progress. TA rechecks access and the lease before accepting results. The child never executes inside scheduled routines. Set VISION_SPECIALISTS_ENABLED=false to withdraw the tool. The existing provider harness and the service probe use scripted test responses.
 
 ## Release and recovery
 

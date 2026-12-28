@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {AssistantError} from './config';
 import type {Principal} from './oauth';
+import {chatLease} from './chat-lease';
 import {assertTurnActive} from './chat-store';
 import {DEFAULT_PROFILE,resolveProfile,outputLimit,modelCost,modelReservation,transferableInput,type ModelProfile} from './model-policy';
 
@@ -29,7 +30,8 @@ export async function requestChatResponse(p:Principal,turnId:string,step:number,
  const db=await getDatabasePool().connect();let month='';
  try{
   await db.query('BEGIN');
-  const turn=(await db.query(`SELECT id,max_cost_micros,budget_managed FROM assistant_responses_turns WHERE id=$1 AND grant_id=$2 AND status IN ('queued','running') FOR UPDATE`,[turnId,p.grantId])).rows[0];
+  const lease=chatLease.getStore();
+  const turn=(await db.query(`SELECT id,max_cost_micros,budget_managed FROM assistant_responses_turns WHERE id=$1 AND grant_id=$2 AND status IN ('queued','running') AND ($3::uuid IS NULL OR (lease_token=$3 AND lease_until>now())) FOR UPDATE`,[turnId,p.grantId,lease?.turnId===turnId?lease.token:null])).rows[0];
   if(!turn)throw new AssistantError('stopped','This reply stopped.',409);
   if(profile.model==='gpt-6-astra'){
    const lockedHistory=(await db.query('SELECT model,effort,status FROM assistant_chat_requests WHERE turn_id=$1',[turnId])).rows;
