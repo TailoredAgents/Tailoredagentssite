@@ -1,0 +1,22 @@
+# Provision one isolated service per approved employee. Never sync this as the web Blueprint.
+services:
+  - type: pserv
+    name: ta-vision-private-01
+    runtime: node
+    plan: 1c-2g
+    region: ohio
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --prefix apps/assistant-worker --include=optional --ignore-scripts --no-audit --no-fund
+    startCommand: ./apps/assistant-worker/node_modules/node-linux-x64/bin/node apps/assistant-worker/employee-gateway.mjs
+    disk:
+      name: vision-state
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 22.18.0
+      - key: PORT
+        value: "10000"
+      - key: VISION_BOOTSTRAP
+        sync: false

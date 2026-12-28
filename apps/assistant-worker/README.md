@@ -2,6 +2,14 @@
 
 [Vision](../../docs/VISION_OPENCLAW.md) launches `vision.mjs` from the TA chat worker. This entry point runs the locked OpenClaw agent core with a private IPC channel and no listening port. From the repository root run `npm run vision:install` then `npm run vision:check` before local chat tests. Keep the script and nested installation with the web release. The following instructions apply only to the separate Gateway rehearsal.
 
+## Persistent employee service
+
+[Private service Blueprint](render-employee.yaml) creates one separately billed service with a 1 GB disk. Use only for the approved employee. Prepare a new random bearer credential and a private TLS key and certificate for `vision.internal` outside git. Provision `VISION_BOOTSTRAP` as base64 JSON with `binding` (the 64-character lowercase SHA-256 digest of the JSON workspace ID and user ID pair), `token` (32 random bytes in lowercase hex), `key` and `cert` (PEM). Rotate before expiry. Never put the private key on the TA web service. Never reuse a disk for another person.
+
+The pinned Node executable runs [the launcher](employee-gateway.mjs). The native Gateway listens only on loopback. Its [service plugin](employee-plugin/index.mjs) owns the private, authenticated TLS listener and short-lived OpenClaw agent processes. A TLS client must supply the exact binding and credential. Only one event may be outstanding per session. The persistent home contains configuration, the binding and Gateway state. TA owns transcript and provider checkpoints. A restart invalidates in-memory sessions. Stop intake and settle work before a planned update. Deploy and verify this service independently of the website. Do not give it any TA database, user login or model credential.
+
+Run `node apps/assistant-worker/employee-test.mjs` under the pinned Node 24 build with OpenSSL available to exercise the actual Gateway with a disposable home and test certificate. No customer record or network provider is involved.
+
 ## Isolated employee Gateway rehearsal
 
 Run only with synthetic records in a disposable development environment. There is no web listener for employees, production startup command or provisioning path. The TA server never imports the Gateway package. The [fixture controller](../../lib/assistant/openclaw/store.ts) sits on the TA side and uses the current dashboard grant. The [plugin](plugin/index.mjs) has one read for a preselected fictional record. The [rehearsal](rehearsal.mjs) provides the simulated model and the private controller on loopback.

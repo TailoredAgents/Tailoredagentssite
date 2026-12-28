@@ -51,4 +51,5 @@ jobs:
         run: |
           cd "$FIXTURE_ROOT"
           node apps/assistant-worker/node_modules/openclaw/openclaw.mjs --version
+          node apps/assistant-worker/employee-test.mjs
           bash apps/assistant-worker/hosted.sh workers

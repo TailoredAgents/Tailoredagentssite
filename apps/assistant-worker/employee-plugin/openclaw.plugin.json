@@ -1,0 +1,6 @@
+{
+  "id":"ta-vision",
+  "name":"Vision private employee runtime",
+  "activation":{"onStartup":true},
+  "configSchema":{"type":"object","additionalProperties":false,"properties":{}}
+}
