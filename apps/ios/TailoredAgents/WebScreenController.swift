@@ -34,7 +34,7 @@ final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDel
         let configuration = WKWebViewConfiguration()
         // WebKit retains secure session cookies; native code never reads passwords.
         configuration.websiteDataStore = .default()
-        configuration.applicationNameForUserAgent = "TailoredAgents-iOS/1.0"
+        configuration.applicationNameForUserAgent = "TailoredAgents-iOS/1.1"
         if appTab == .dashboard { configuration.userContentController.add(PushCoordinator.shared, name: "taAssistantPush") }
         webView = WKWebView(frame: .zero, configuration: configuration)
         if appTab == .dashboard { PushCoordinator.shared.attach(webView, presenter: self) }
@@ -70,6 +70,12 @@ final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDel
             }
         ]
         if appTab == .dashboard {
+            menuActions.append(UIAction(title: "Open Vision", image: UIImage(systemName: "bubble.left.and.bubble.right")) { [weak self] _ in
+                self?.open(URLRequest(url: AppTab.dashboard.homeURL))
+            })
+            menuActions.append(UIAction(title: "Dashboard home", image: UIImage(systemName: "square.grid.2x2")) { [weak self] _ in
+                self?.open(URLRequest(url: URL(string: "https://www.tailoredagents.com/dashboard")!))
+            })
             menuActions.append(UIAction(title: "Assistant notifications", image: UIImage(systemName: "bell")) { _ in PushCoordinator.shared.showSettings() })
         }
         let menu = UIMenu(children: menuActions)

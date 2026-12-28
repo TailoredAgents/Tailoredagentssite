@@ -7,10 +7,14 @@ final class WorkspaceUITests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         let mailTab = app.tabBars.buttons["Mail"]
-        let dashboardTab = app.tabBars.buttons["Dashboard"]
+        let dashboardTab = app.tabBars.buttons["Vision"]
         XCTAssertTrue(mailTab.waitForExistence(timeout: 15))
         XCTAssertTrue(dashboardTab.exists)
 
+        XCTAssertTrue(dashboardTab.isSelected)
+        XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.webViews.textFields.firstMatch.waitForExistence(timeout: 45))
+        mailTab.tap()
         let email = app.webViews.textFields.firstMatch
         XCTAssertTrue(email.waitForExistence(timeout: 45), "Mail sign-in should load from the existing deployment")
         saveScreenshot("Mail sign-in", app: app)
@@ -23,9 +27,13 @@ final class WorkspaceUITests: XCTestCase {
         dashboardTab.tap()
         let dashboardEmail = app.webViews.textFields.firstMatch
         XCTAssertTrue(dashboardEmail.waitForExistence(timeout: 45), "Dashboard sign-in should load from Render")
-        XCTAssertTrue(app.navigationBars["Dashboard"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 10))
         saveScreenshot("Dashboard sign-in", app: app)
 
+        app.navigationBars.buttons["Page options"].tap()
+        XCTAssertTrue(app.buttons["Open Vision"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Dashboard home"].exists)
+        app.buttons["Open Vision"].tap()
         mailTab.tap()
         XCTAssertTrue(app.navigationBars["Mail"].exists)
         XCTAssertEqual(app.webViews.textFields.firstMatch.value as? String, "mobile-check@example.invalid",

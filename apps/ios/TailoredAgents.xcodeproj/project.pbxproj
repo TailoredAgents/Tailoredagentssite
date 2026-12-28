@@ -312,9 +312,9 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>1</string>
+				<string>2</string>
 				<key>MARKETING_VERSION</key>
-				<string>1.0.0</string>
+				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
 				<string>disabled</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
@@ -383,9 +383,9 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>1</string>
+				<string>2</string>
 				<key>MARKETING_VERSION</key>
-				<string>1.0.0</string>
+				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
 				<string>disabled</string>
 				<key>TARGETED_DEVICE_FAMILY</key>

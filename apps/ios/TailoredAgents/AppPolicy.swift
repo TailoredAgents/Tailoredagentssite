@@ -1,14 +1,14 @@
 import Foundation
 
 enum AppTab: Int, CaseIterable {
-    case mail, dashboard
+    case dashboard, mail
 
-    var title: String { self == .mail ? "Mail" : "Dashboard" }
-    var symbol: String { self == .mail ? "tray" : "square.grid.2x2" }
+    var title: String { self == .mail ? "Mail" : "Vision" }
+    var symbol: String { self == .mail ? "tray" : "bubble.left.and.bubble.right" }
     var homeURL: URL {
         URL(string: self == .mail
             ? "https://mail.tailoredagents.com/inbox"
-            : "https://www.tailoredagents.com/dashboard")!
+            : "https://www.tailoredagents.com/vision")!
     }
 }
 
@@ -80,6 +80,8 @@ enum PushPolicy {
               components.path == "/dashboard/assistant", components.fragment == nil else { return nil }
         let items = components.queryItems ?? []
         guard items.count <= 1, items.allSatisfy({ ["action", "thread"].contains($0.name) && UUID(uuidString: $0.value ?? "") != nil }) else { return nil }
-        return URL(string: "https://www.tailoredagents.com" + path)
+        var target = URLComponents(url: AppTab.dashboard.homeURL, resolvingAgainstBaseURL: false)
+        if !items.isEmpty { target?.queryItems = items }
+        return target?.url
     }
 }

@@ -1,8 +1,8 @@
 # Tailored Agents for iPhone
 
-A private UIKit/WebKit companion with Mail and Dashboard tabs. The first version loads the existing Cloudflare mail site and Render dashboard. It has no separate backend, database, embedded credentials, analytics SDK, or paid dependencies. The iOS app requires iOS 17 or later and an internet connection.
+Version 1.1 opens Vision first. The Vision tab shares its existing WebKit dashboard session, reviews, records and chat history with the TA web service. Mail keeps its separate tab and sign-in. It has no separate backend, database, embedded credentials, analytics SDK, or paid dependencies. The iOS app requires iOS 17 or later and an internet connection.
 
-Each tab retains its own web view when switching. Both use WebKit's persistent website data store; sign in separately to Mail and Dashboard with the existing account credentials. Session expiration, password resets, and authorization remain controlled by the servers. Browser sessions in Safari are separate from the app's sessions.
+Each tab retains its own web view when switching. Both use WebKit's persistent website data store. Sign in separately to Mail and Vision with the existing account credentials. Session expiration, password resets, and authorization remain controlled by the servers. Browser sessions in Safari are separate from the app's sessions.
 
 ## Build and install
 
@@ -29,7 +29,8 @@ Open `TailoredAgents.xcodeproj` for normal Xcode development. Its checked-in pro
 
 ## Behavior and boundaries
 
-- Mail opens `https://mail.tailoredagents.com/inbox`; Dashboard opens `https://www.tailoredagents.com/dashboard`.
+- Vision opens [the work app](https://www.tailoredagents.com/vision). Chat, My work, Files, Activity and Settings share the same conversation. In Page options choose **Dashboard home** for the rest of TA or **Open Vision** to start again. Mail opens the existing inbox.
+- A push can return only to chat or one validated thread or review. The server resolves the signed-in employee and checks access again. If sign-in is needed the work app keeps the intended destination. Never put a conversation title or message in a notification.
 - First-party HTTPS links stay in the appropriate tab. External websites, phone links, and email links open through iOS. New-window links work without creating untracked web views. Unknown URL schemes, credential-bearing URLs, and insecure versions of the app origins are blocked.
 - The web views use native safe areas and the keyboard layout guide. A Done button dismisses the keyboard so the bottom tabs are reachable while composing. The Back button and swipe navigation follow web history. The page menu provides Reload and Open in Safari. Reloading a compose/thread page asks the user to check the draft's Saved status first.
 - Attachment downloads and CSV/PDF exports use WebKit's authenticated download flow and the iOS share sheet, including Save to Files. Download filenames are bounded and reduced to a single safe path component. Temporary files are protected, excluded from backup, and removed after sharing or on the next launch. Cross-origin download redirects are rejected; current attachment endpoints stream through their original host.
@@ -44,7 +45,7 @@ The [employee-assistant delivery plan](../../docs/OPERATIONS_ASSISTANT_PLAN.md) 
 
 ## Verification
 
-Verified on October 21, 2026 with Xcode 26.3: the Release device build and IPA archive check passed, all 38 policy checks passed, and the live sign-in/tab-state UI test passed on the existing iOS 26.3.1 simulator. No account was signed in and no email or SMS was sent during these checks.
+Previous version verified on October 21, 2026 with Xcode 26.3: the Release device build and IPA archive check passed, all 38 policy checks passed, and the live sign-in/tab-state UI test passed on the existing iOS 26.3.1 simulator. No account was signed in and no email or SMS was sent during these checks.
 
 Owner confirmation on October 21: Sideloadly reported Done, Jeffrey enabled Developer Mode, and the installed app opened and allowed sign-in on his iPhone. He reported that it was working well with no blocking problems observed. This confirms initial installation and access; it does not establish completion of every workflow below.
 

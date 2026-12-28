@@ -211,7 +211,7 @@ final class PushCoordinator: NSObject, WKScriptMessageHandler, UNUserNotificatio
         } else if opened, let id = payload["ta_notification"] as? String, UUID(uuidString: id) != nil {
             pending = payload
         } else { return }
-        if opened { openDashboard?(URL(string: "https://www.tailoredagents.com/dashboard/assistant")!) }
+        if opened { openDashboard?(AppTab.dashboard.homeURL) }
         Task { await handlePending() }
     }
     private func handlePending() async {

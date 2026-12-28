@@ -3,6 +3,10 @@ import Foundation
 @main
 enum PolicyTests {
     static func main() {
+        precondition(AppTab.allCases.first == .dashboard && AppTab.dashboard.rawValue == 0)
+        precondition(AppTab.dashboard.title == "Vision")
+        precondition(AppTab.dashboard.homeURL.absoluteString == "https://www.tailoredagents.com/vision")
+        precondition(AppPolicy.tab(for: AppTab.dashboard.homeURL) == .dashboard)
         let destinations: [(String, AppTab, AppDestination)] = [
             ("https://mail.tailoredagents.com/inbox", .mail, .tab(.mail)),
             ("https://www.tailoredagents.com/dashboard?site=123", .mail, .tab(.dashboard)),
@@ -47,10 +51,13 @@ enum PolicyTests {
         precondition(AppPolicy.downloadFilename(String(repeating: "📧", count: 200)).utf8.count <= 200)
         let pushId = "00000000-0000-4000-8000-000000000001"
         precondition(PushPolicy.destination("/dashboard/assistant") != nil)
-        precondition(PushPolicy.destination("/dashboard/assistant?thread=" + pushId) != nil)
+        precondition(PushPolicy.destination("/dashboard/assistant?thread=" + pushId)?.absoluteString ==
+                     "https://www.tailoredagents.com/vision?thread=" + pushId)
+        precondition(PushPolicy.destination("/dashboard/assistant?action=" + pushId)?.absoluteString ==
+                     "https://www.tailoredagents.com/vision?action=" + pushId)
         for path in ["//evil.example/dashboard/assistant", "https://evil.example/dashboard/assistant", "/api/assistant/push", "/dashboard/assistant?action=bad", "/dashboard/assistant?thread=" + pushId + "&action=" + pushId, "/dashboard/assistant#other", "/dashboard/assistant?next=https://evil.example"] {
             precondition(PushPolicy.destination(path) == nil, "Push destination: " + path)
         }
-        print("Passed \(destinations.count + filenames.count + 17) navigation, download, and filename checks.")
+        print("Passed \(destinations.count + filenames.count + 22) navigation, download, and filename checks.")
     }
 }
