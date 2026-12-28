@@ -6,7 +6,7 @@ Each tab retains its own web view when switching. Both use WebKit's persistent w
 
 ## Build and install
 
-[Vision iPhone](../../.github/workflows/vision-iphone.yml) checks changes on main in a hosted Mac environment. It compiles the navigation policies, builds an unsigned package, keeps the IPA artifact for one day and opens only the public sign-in screens in a disposable simulator. The artifact contains no account or profile. For a fresh package run the same workflow manually on main.
+[Vision iPhone](../../.github/workflows/vision-iphone.yml) checks changes on main in a hosted Mac environment. It compiles the navigation policies, builds an unsigned package and keeps the IPA artifact for one day. [Simulator acceptance](../../.github/workflows/vision-simulator.yml) runs separately on a hosted ARM Mac for iPhone source changes or manual dispatch. It uses only the public sign-in screens. The artifact contains no account or profile. For a fresh package run the same workflow manually on main.
 
 Install full Xcode and complete its first-launch setup. The scripts default to `/Applications/Xcode.app/Contents/Developer`; override `DEVELOPER_DIR` for another installation. They do not change the Mac's global command-line-tools selection. No third-party Swift packages or project generators are required.
 
