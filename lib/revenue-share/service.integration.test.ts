@@ -1,6 +1,9 @@
+import {PDFDocument} from 'pdf-lib';
+import {paperworkReview} from './review';
+import {agreementRegister} from './register';
 import {outreachProspect,prospects} from "../partners/prospects";
 import {saveProspect} from "../partners/onboarding";
-import {sendAsRecruiter} from "./signing";
+import {recordPaperAgreement,releasedAgreement,sendAsRecruiter} from "./signing";
 import {workTransaction} from "../relationships/transactions";
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
@@ -9,7 +12,7 @@ vi.mock('server-only',()=>({}));
 import type {DashboardContext} from '@/lib/dashboard/data';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {saveProgram,approveProgram,saveIdentity,createAgreement,linkRecruitment,enrollCustomer,recordDeparture,agentWorkspace,getAgreement} from './service';
-import {signAndSend,requestCode,verifyCode,portalSession,signAgreement,invitation,signingDocument,readArtifact,resendAgreement} from './signing';
+import {signAndSend,requestCode,verifyCode,portalSession,signAgreement,invitation,signingDocument,readArtifact,resendAgreement,voidAgreement} from './signing';
 import {starterTemplates} from './templates';
 import {unseal,digest} from './core';
 import {portalData} from './portal';
@@ -77,6 +80,108 @@ describe.skipIf(!url)('Native agreements and agent commissions',()=>{
    await linkRecruitment(owner,{requestId:req(),partnerAgreementId:agreement,recruiterAgreementId:recruiter.id});
    expect((await prospects(member)).rows[0].linked).toBe(true);
  });
+ it('keeps pre-issue drafts, void documents and staff tax references out of recipient reads',async()=>{
+  const {c}=await enrolled(),portal={...c.session,agreementId:null};
+  const next=await createAgreement(owner,{requestId:req(),programId:program,identityId:customerIdentity,
+    representativeId:owner.user.id,representativeTitle:'Director',kind:'customer_service',fields:{...fields,interval:'year'}});
+  const summary=(await db.query('SELECT details FROM crm_commercial_documents WHERE id=$1',[next.id])).rows[0].details;
+  expect(summary.paymentTerms).toContain('per year');
+  const data=await portalData(portal);
+  expect(data.agreements.map(a=>a.id)).toEqual([c.id]);
+  expect(data.subscriptions[0].fields).toEqual({interval:'month',recurringCents:100000,setupCents:0});
+  expect(JSON.stringify(data)).not.toContain(fields.taxEvidence);
+  expect((await signingDocument(c.session,c.id)).fields).toEqual({signerName:fields.signerName});
+  await expect(signingDocument(portal,next.id)).rejects.toThrow(/unavailable/);
+  await voidAgreement(owner,next.id);
+  await expect(signingDocument(portal,next.id)).rejects.toThrow(/unavailable/);
+ });
+ it('blocks invalid templates and unprintable or unfinished documents before issue',async()=>{
+  for(const body of [starterTemplates.customer_service.replace('{{recurring_price}}',''),
+    starterTemplates.customer_service+' {{recruiter_rate}}',starterTemplates.customer_service+' {{bad}']){
+   await expect(saveProgram(owner,{requestId:req(),mode:'live',settings,templates:{...starterTemplates,customer_service:body}})).rejects.toThrow(/template|private/);
+  }
+  for(const scope of ['Replace {{missing}}','Unprintable 🚀']){
+   await expect(createAgreement(owner,{requestId:req(),programId:program,identityId:partnerIdentity,
+    representativeId:owner.user.id,representativeTitle:'Director',kind:'external_referral',fields:{...fields,scope}})).rejects.toThrow(/unfilled|font/);
+  }
+  expect((await agentWorkspace(owner)).agreements).toHaveLength(0);
+ });
+ it('never dispatches an old queued link after replacement or void',async()=>{
+  const {id}=await createAgreement(owner,{requestId:req(),programId:program,identityId:partnerIdentity,
+    representativeId:owner.user.id,representativeTitle:'Director',kind:'external_referral',fields});
+  const {agreement}=await getAgreement(owner,id);
+  await signAndSend(owner,id,{name:owner.user.name,digest:agreement.digest,consent:true});
+  await resendAgreement(owner,id);
+  const transport=vi.fn<typeof fetch>(async()=>Response.json({id:'blocked'}));
+  vi.stubEnv('REVENUE_SHARE_EMAIL_ENABLED','true');vi.stubEnv('RESEND_API_KEY','synthetic');vi.stubEnv('REVENUE_SHARE_FROM_EMAIL','sender@example.test');
+  try{
+   await deliverAgreementMail(transport);
+   await voidAgreement(owner,id);
+   await deliverAgreementMail(transport);
+   expect(transport).not.toHaveBeenCalled();
+   expect((await db.query("SELECT id FROM crm_agent_outbox WHERE status='failed'")).rowCount).toBe(2);
+  }finally{vi.stubEnv('REVENUE_SHARE_EMAIL_ENABLED','false');}
+ });
+ it('distinguishes missing CRM evidence, shared portal identities and live authority from confirmed signing',async()=>{
+  await expect(paperworkReview(member,{})).rejects.toThrow(/Finance/);
+  expect((await paperworkReview(foreign,{})).total).toBe(0);
+  const results=await paperworkReview(owner,{});
+  expect(results.items.filter(i=>i.record==='client')).toHaveLength(3);
+  expect(results.items.filter(i=>i.record==='partner')).toHaveLength(1);
+  await db.query("UPDATE clients SET account_manager_user_id=$1 WHERE id=$2",[member.user.id,client]);
+  await db.query("INSERT INTO contacts(id,workspace_id,client_id,name,email,is_primary) VALUES($1,$2,$3,'Primary','test@example.test',true)",[req(),ws,client]);
+  const live=await saveProgram(owner,{requestId:req(),mode:'live',settings,templates:starterTemplates});
+  const {fingerprint}=(await db.query('SELECT fingerprint FROM crm_agent_programs WHERE id=$1',[live.id])).rows[0];
+  await approveProgram(owner,{id:live.id,fingerprint,confirm:true});
+  program=live.id;
+  await complete('customer_service',customerIdentity);
+  await complete('external_referral',partnerIdentity);
+  expect((await paperworkReview(owner,{})).total).toBe(0);
+  const {id}=await createAgreement(owner,{requestId:req(),programId:program,identityId:recruiterIdentity,kind:'internal_commission',
+    representativeId:owner.user.id,representativeTitle:'Director',fields});
+  await recordDeparture(owner,{requestId:req(),identityId:recruiterIdentity,departedOn:'2026-01-01',reason:'Confirmed departure'});
+  expect((await paperworkReview(owner,{})).items[0].id).toBe(id);
+  const extra=req();
+  await db.query("INSERT INTO clients(id,workspace_id,name,status) VALUES($1,$2,'Other','inactive')",[extra,ws]);
+  await saveIdentity(owner,{requestId:req(),kind:'customer',entityId:extra,email:'partner@example.test',name:'Shared mailbox'});
+  expect((await paperworkReview(owner,{})).items.filter(i=>i.record==='identity')).toHaveLength(2);
+ });
+ it('binds the release to the signer account and resolves concurrent issue attempts once',async()=>{
+  const {id}=await createAgreement(owner,{requestId:req(),programId:program,identityId:customerIdentity,kind:'customer_service',
+    representativeId:owner.user.id,representativeTitle:'Director',fields});
+  const {agreement}=await getAgreement(owner,id),input={id,mode:'test',digest:agreement.digest,recipient:agreement.email};
+  const signature={consent:true,digest:agreement.digest,name:owner.user.name,releaseTo:agreement.email};
+  await expect(signAndSend(owner,id,{...signature,releaseTo:'wrong@example.test'})).rejects.toThrow(/recipient/);
+  await signAndSend(owner,id,signature);
+  await db.query("UPDATE workspace_memberships SET role='admin' WHERE user_id=$1",[member.user.id]);
+  await expect(releasedAgreement(member,input,true)).rejects.toThrow(/released/);
+  await expect(releasedAgreement(foreign,input,true)).rejects.toThrow(/released/);
+  expect((await agreementRegister(owner,{party:client,stage:'released'})).total).toBe(1);
+  expect((await agreementRegister(owner,{representative:member.user.id})).total).toBe(0);
+  const results=await Promise.allSettled([releasedAgreement(owner,input,true),releasedAgreement(owner,input,true)]);
+  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+  expect((await db.query("SELECT id FROM crm_agent_outbox WHERE dedupe_key LIKE $1",['agreement-invite:'+id+':%'])).rowCount).toBe(1);
+ });
+ it('requires readable paper records and preserves both the upload and the completion receipt',async()=>{
+  const {id}=await createAgreement(owner,{requestId:req(),programId:program,identityId:partnerIdentity,
+   representativeId:owner.user.id,representativeTitle:'Director',kind:'external_referral',fields});
+  const note='Verified both signatures against the synthetic agreement.';
+  await expect(recordPaperAgreement(owner,id,Buffer.from('%PDF-invalid'),note)).rejects.toThrow(/readable/);
+  const pdf=await PDFDocument.create();pdf.addPage().drawText('Synthetic paper record');
+  const bytes=await pdf.save();
+  await expect(recordPaperAgreement(member,id,bytes,note)).rejects.toThrow(/Finance/);
+  await recordPaperAgreement(owner,id,bytes,note);
+  const data=await getAgreement(owner,id);
+  expect(data.agreement.status).toBe('completed');
+  expect(data.artifacts.map(a=>a.kind).sort()).toEqual(['executed_pdf','paper_agreement']);
+  expect(data.signatures[0].role).toBe('paper_evidence');
+ });
+ it('rechecks the stored content before approving the exact reviewed version',async()=>{
+  const draft=await saveProgram(owner,{requestId:req(),mode:'live',settings,templates:starterTemplates});
+  const {fingerprint}=(await db.query('SELECT fingerprint FROM crm_agent_programs WHERE id=$1',[draft.id])).rows[0];
+  await db.query('UPDATE crm_agent_programs SET templates=$2 WHERE id=$1',[draft.id,{...starterTemplates,customer_service:starterTemplates.customer_service+' Altered.'}]);
+  await expect(approveProgram(owner,{id:draft.id,fingerprint,confirm:true})).rejects.toThrow(/wording changed/);
+ });
  afterAll(async()=>{await db?.end();vi.unstubAllEnvs();});
  it('attempts only the authorized invitation, records provider acceptance and never sends it twice',async()=>{
   const a=await createAgreement(owner,{requestId:req(),programId:program,identityId:partnerIdentity,representativeId:owner.user.id,representativeTitle:'Director',kind:'external_referral',fields});
@@ -89,7 +194,7 @@ describe.skipIf(!url)('Native agreements and agent commissions',()=>{
    expect(await deliverAgreementInvitation(foreignWs,a.id,transport)).toBe(false);
    await deliverAgreementInvitation(ws,a.id,transport);await deliverAgreementInvitation(ws,a.id,transport);
    expect(transport).toHaveBeenCalledTimes(1);
-   const request=transport.mock.calls[0][1]!;expect(JSON.parse(String(request.body)).to).toBe('partner@example.test');expect(JSON.parse(String(request.body)).subject).toBe('Partner agreement ready to review — Tailored Agents');expect(new Headers(request.headers).get('Idempotency-Key')).toMatch(/^agent-mail:/);
+   const request=transport.mock.calls[0][1]!;expect(JSON.parse(String(request.body)).to).toBe('partner@example.test');expect(JSON.parse(String(request.body)).subject).toBe('[Sandbox] Partner agreement ready to review — Tailored Agents');expect(new Headers(request.headers).get('Idempotency-Key')).toMatch(/^agent-mail:/);
    const saved=await getAgreement(owner,a.id);expect(saved.delivery).toMatchObject({status:'sent',provider_id:'synthetic-mail-receipt',provider_status_code:200,attempts:1});expect(saved.delivery.accepted_at).toBeInstanceOf(Date);expect(saved.delivery).not.toHaveProperty('ciphertext');expect(saved.delivery).not.toHaveProperty('dedupe_key');
   }finally{vi.stubEnv('REVENUE_SHARE_EMAIL_ENABLED','false');}
  });

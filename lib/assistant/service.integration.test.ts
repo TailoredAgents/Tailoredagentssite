@@ -1,3 +1,6 @@
+import {saveProgram,approveProgram} from '@/lib/revenue-share/service';
+import {signAndSend} from '@/lib/revenue-share/signing';
+import {starterTemplates} from '@/lib/revenue-share/templates';
 import {beforeAll,beforeEach,afterAll,describe,it,expect,vi} from 'vitest';
 import {randomUUID,createHash,randomBytes} from 'node:crypto';
 import {readdir,readFile} from 'node:fs/promises';
@@ -55,6 +58,70 @@ describe.skipIf(!url)('Operations OAuth and execution integration',()=>{
   await pool.query("UPDATE workspace_memberships SET role='owner',status='active' WHERE user_id=$1",[owner.user.id]);
   await pool.query(`INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES('owner-session',$1,'synthetic-session-token',now()+interval '2 days') ON CONFLICT(id) DO UPDATE SET "expiresAt"=EXCLUDED."expiresAt"`,[owner.user.id]);
  });
+ it('creates all three draft types via OAuth, then delivers only a personal release once with the exact recipient and version',async()=>{
+  const basic=await connection(allScopes,true);
+  const basicList=await (await rpc(basic.tokens.access_token,'tools/list')).json();
+  expect(basicList.result.tools.map((t:{name:string})=>t.name)).not.toContain('prepare_send_agreement');
+  const scopes=['agreements:read','agreements:write','agreements:send'];
+  const direct=await connection(scopes,true),reviewed=await connection(scopes,false);
+  const call=async(name:string,args:unknown={})=>{
+   const response=await (await rpc(direct.tokens.access_token,'tools/call',{name,arguments:args})).json();
+   expect(response.result?.isError,JSON.stringify(response.result?.content?.[0]?.text)).not.toBe(true);
+   return response.result.structuredContent.data;
+  };
+  const transport=vi.fn<typeof fetch>(async()=>Response.json({id:'fixture-provider-accepted'}));
+  vi.stubGlobal('fetch',transport);
+  vi.stubEnv('REVENUE_SHARE_ARTIFACT_KEY',Buffer.alloc(32,7).toString('base64'));
+  vi.stubEnv('REVENUE_SHARE_EMAIL_ENABLED','true');vi.stubEnv('RESEND_API_KEY','fixture');vi.stubEnv('REVENUE_SHARE_FROM_EMAIL','finance@example.test');
+  try{
+   const settings={company:{legalName:'Test Co',address:'1 Fiction St',jurisdiction:'Test state',contactEmail:'contracts@example.test'},
+    partnerRateBps:1100,recruiterRateBps:255,partnerMonths:7,departureMonths:4,payoutDay:8};
+   const program=await saveProgram(owner,{requestId:randomUUID(),mode:'test',settings,templates:starterTemplates});
+   const {fingerprint}=(await pool.query('SELECT fingerprint FROM crm_agent_programs WHERE id=$1',[program.id])).rows[0];
+   await approveProgram(owner,{id:program.id,fingerprint,confirm:true});
+   const client=randomUUID(),partner=randomUUID();
+   await pool.query("INSERT INTO clients(id,workspace_id,name) VALUES($1,$2,'MCP customer')",[client,workspace]);
+   await pool.query("INSERT INTO crm_referral_partners(id,workspace_id,name) VALUES($1,$2,'MCP partner')",[partner,workspace]);
+   for(const [kind,entityId,recipient] of [['customer_service',client,'customer@example.test'],['internal_commission',other.user.id,other.user.email],['external_referral',partner,'partner@example.test']]){
+    const directory=await call('get_agreement_directory',{kind,mode:'test',q:entityId});
+    expect(directory.items[0]).toMatchObject({entityId,identityId:null,blocked:false});
+    const change={kind,entityId,identityId:null,recipient,requestId:randomUUID(),programId:directory.programs[0].id,mode:'test',
+     representativeId:owner.user.id,representativeLegalName:'Test Representative',representativeTitle:'Director',
+     fields:{legalName:'Synthetic Party',address:'1 Synthetic St',signerName:'Named Signer',signerTitle:'Owner',effectiveOn:'2026-12-01',
+      scope:'Provide the agreed services.',cancellation:'Notice in writing.',taxEvidence:'Private tax check',taxTreatment:'not_taxable',
+      interval:'month',recurringCents:kind==='customer_service'?45000:0,setupCents:0}};
+    const op={idempotencyKey:randomUUID(),operation:{action:'draft_agreement',change}};
+    const receipt=await call('execute_action',op);
+    expect(receipt).toMatchObject({status:'succeeded',result:{status:'draft',invitationQueued:false}});
+    expect((await call('execute_action',op)).result.id).toBe(receipt.result.id);
+    const id=receipt.result.id,doc=await call('get_agreement',{id});
+    expect(doc.body).toContain('Named Signer');expect(JSON.stringify(doc)).not.toContain('Private tax check');
+    expect((await call('list_agreements',{kind,q:id,stage:'draft'})).items[0].id).toBe(id);
+    const exact={id,mode:doc.mode,digest:doc.digest,recipient};
+    await expect(executeAction(direct.p,'send_agreement',exact,randomUUID())).rejects.toThrow(/released/);
+    await signAndSend(owner,id,{digest:doc.digest,name:change.representativeLegalName,consent:true,releaseTo:recipient});
+    expect((await call('get_agreement',{id})).releasedToMyAccount).toBe(true);
+    expect((await call('list_agreements',{kind,q:id,stage:'released'})).total).toBe(1);
+    for(const wrong of [{mode:'live'},{recipient:'changed@example.test'},{digest:'a'.repeat(64)}])
+     await expect(executeAction(direct.p,'send_agreement',{...exact,...wrong},randomUUID())).rejects.toThrow(/released/);
+    const proposal=await prepareAction(reviewed.p,'send_agreement',exact,randomUUID());
+    expect(proposal.status).toBe('awaiting_approval');
+    expect(transport).not.toHaveBeenCalled();
+    const send={idempotencyKey:randomUUID(),operation:{action:'send_agreement',change:exact}};
+    const issued=await call('execute_action',send);
+    expect(issued).toMatchObject({status:'succeeded',result:{invitation:'provider_accepted',inboxDeliveryConfirmed:false}});
+    await call('execute_action',send);
+    expect((await reviewAction(owner,proposal.id,'approve')).status).toBe('failed');
+    expect(transport).toHaveBeenCalledTimes(1);expect(JSON.parse(String(transport.mock.calls[0][1]?.body)).to).toBe(recipient);
+    transport.mockClear();
+   }
+   await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id=$1",[owner.user.id]);
+   await expect(readTools.find(t=>t.name==='list_agreements')!.run(direct.p,{})).rejects.toThrow(/Finance/);
+  }finally{
+   vi.unstubAllGlobals();vi.stubEnv('REVENUE_SHARE_EMAIL_ENABLED','false');vi.stubEnv('RESEND_API_KEY','');
+   await pool.query("UPDATE workspace_memberships SET role='owner' WHERE user_id=$1",[owner.user.id]);
+  }
+ },30000);
  it('requires separate meeting consent, filters tools and enforces private meeting ownership',async()=>{
   const id=randomUUID();await pool.query("INSERT INTO meetings(id,workspace_id,owner_user_id,title,source,status,transcript) VALUES($1,$2,$3,'Private discovery','upload','review','Private fixture transcript')",[id,workspace,other.user.id]);
   const ordinary=await connection(['operations:read']);

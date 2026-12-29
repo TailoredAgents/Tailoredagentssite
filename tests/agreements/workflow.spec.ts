@@ -10,10 +10,22 @@ test('generate, sign, verify, download and isolate a partner agreement',async({p
  try{
   await page.goto('/sign-in');await page.getByLabel('Team email').fill('owner@example.test');await page.getByLabel('Password',{exact:true}).fill('Agreement-preview-password-2026');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(/\/dashboard$/);
   await page.goto('/dashboard/finance/agreements');await expect(page.getByRole('heading',{name:'Agreements & revenue sharing'})).toBeVisible();
-  await page.getByText('Generate an agreement',{exact:true}).click();await page.getByLabel('Approved template version').selectOption({label:'test · Version 1'});await page.getByRole('combobox',{name:'Counterparty',exact:true}).selectOption({label:name});await page.getByLabel('Authorized company representative').selectOption({label:'Preview Representative'});
+  await expect(page.getByText(/No approved live program/)).toBeVisible();
+  await page.getByText('Company representatives (1)',{exact:true}).click();
+  await expect(page.getByRole('link',{name:'Preview Representative'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
+  await page.screenshot({path:info.outputPath('register.png'),caret:'initial',scale:'css'});
+  await page.getByText('Generate an agreement',{exact:true}).click();await page.getByLabel('Approved template version').selectOption({label:'test · Version 1'});await page.getByRole('combobox',{name:'Counterparty',exact:true}).selectOption({label:name+' · '+email});await page.getByLabel('Authorized company representative').selectOption({label:'Preview Representative'});
   for(const [label,value] of [['Company representative’s full legal name','Preview Legal Representative'],['Company representative title','Director'],['Counterparty legal name',name],['Counterparty legal address','2 Synthetic Road, Example, USA'],['Authorized signer’s full name','Synthetic Signer'],['Signer’s title or capacity','Owner'],['Effective date','2026-12-01'],['Referral or recruitment responsibilities','Make authorized introductions of businesses seeking agent services.'],['Term, cancellation and surviving rights','Either party can end future referrals; approved customer rights survive.'],['Tax classification / billing-tax review reference','Synthetic contractor review for acceptance testing.']])await page.getByLabel(label,{exact:true}).fill(value);
   await page.getByRole('button',{name:'Generate agreement preview'}).click();await expect(page).toHaveURL(/\/agreements\/[a-f0-9-]+$/);const id=page.url().split('/').at(-1)!;
-  await expect(page.locator('.agent-document')).toContainText('13%');await expect(page.locator('.agent-document')).not.toContainText('3.17%');await page.locator('input[name=consent]').check();await page.getByRole('button',{name:'Sign and send agreement',exact:true}).click();await expect(page.getByText('Send a replacement signing link',{exact:true})).toBeVisible();await expect(page.getByText('Invitation queued',{exact:true})).toBeVisible();await expect(page.getByText('Email delivery is disabled.',{exact:false})).toBeVisible();
+  await expect(page.locator('.agent-document')).toContainText('13%');await expect(page.locator('.agent-document')).not.toContainText('3.17%');await page.locator('input[name=consent]').check();if(phone){
+   await page.getByLabel('Invitation delivery').selectOption('hold');
+   await page.getByRole('button',{name:'Sign and authorize later delivery'}).click();
+   await expect(page.getByRole('button',{name:'Send authorized invitation'})).toBeVisible();
+   expect((await db.query("SELECT id FROM crm_agent_outbox WHERE dedupe_key LIKE $1",[`agreement-invite:${id}:%`])).rowCount).toBe(0);
+   await page.getByRole('button',{name:'Send authorized invitation'}).click();
+  }else await page.getByRole('button',{name:'Sign and send agreement',exact:true}).click();
+  await expect(page.getByText('Send a replacement signing link',{exact:true})).toBeVisible();await expect(page.getByText('Invitation queued',{exact:true})).toBeVisible();await expect(page.getByText('Email delivery is disabled.',{exact:false})).toBeVisible();
   const mail=decode((await db.query('SELECT ciphertext FROM crm_agent_outbox WHERE dedupe_key LIKE $1',[`agreement-invite:${id}:%`])).rows[0].ciphertext),token=mail.text.match(/\/sign\/([a-f0-9]+)/)[1];
   const context=await browser.newContext({viewport:phone?{width:390,height:844}:{width:1440,height:1000}}),partner=await context.newPage();partner.on('pageerror',e=>errors.push(e.message));
   await partner.goto(new URL('/sign/'+token,page.url()).href);await expect(partner.locator('.agent-document')).toHaveCount(0);await partner.getByRole('button',{name:'Send verification code'}).click();await expect(partner.getByLabel('Six-digit code')).toBeVisible();
@@ -27,6 +39,17 @@ test('generate, sign, verify, download and isolate a partner agreement',async({p
   expect((await context.request.get(new URL('/api/revenue-share/admin',page.url()).href)).ok()).toBe(false);
   await partner.getByRole('button',{name:'Continue to your private portal'}).click();await expect(partner).toHaveURL(/\/partner-portal$/);
   const ownPortal=await context.request.get(new URL('/api/agreements',page.url()).href);expect(ownPortal.ok()).toBe(true);const data=await ownPortal.json();expect(data.identity.email).toBe(email);expect(data.agreements.every((a:{kind:string})=>a.kind==='external_referral')).toBe(true);expect(JSON.stringify(data)).not.toContain('3.17');
+  await page.goto('/dashboard/finance/agreements');
+  await page.getByLabel('Search agreements').fill(email);
+  await page.getByLabel('Signing status').selectOption('completed');
+  await page.getByRole('button',{name:'Apply filters'}).click();
+  await expect(page.getByText(/1 matching record/)).toBeVisible();
+  await expect(page.getByRole('link',{name:'Review agreement'})).toHaveCount(1);
+  await page.screenshot({path:info.outputPath('filtered.png'),caret:'initial',scale:'css'});
+  await page.getByRole('link',{name:'Review agreement'}).click();
+  await expect(page.getByRole('link',{name:'Download signed PDF and audit record'})).toBeVisible();
+  await page.goto('/dashboard/finance/'+id);
+  await expect(page).toHaveURL(new RegExp('/finance/agreements/'+id+'$'));
   expect(errors).toEqual([]);await context.close();
  }finally{await db.end();}
 });

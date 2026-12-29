@@ -12,6 +12,12 @@ export async function deliverAgreementMail(transport:typeof fetch=fetch,dedupeKe
  if(process.env.REVENUE_SHARE_EMAIL_ENABLED!=='true')return false;
  const apiKey=process.env.RESEND_API_KEY,from=process.env.REVENUE_SHARE_FROM_EMAIL??process.env.CONTACT_FROM_EMAIL;
  const item=await transaction(async db=>{const r=(await db.query("SELECT * FROM crm_agent_outbox WHERE (status='pending' AND available_at<=now() OR status='sending' AND lease_until<now()) AND ($1::text IS NULL OR dedupe_key=$1) ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1",[dedupeKey??null])).rows[0];if(!r)return null;
+  if(r.dedupe_key.startsWith('agreement-invite:')&&!(await db.query(`SELECT 1 FROM crm_agent_agreements a
+    JOIN crm_agent_identities i ON i.id=a.identity_id AND i.disabled_at IS NULL
+    WHERE a.workspace_id=$1 AND a.identity_id=$2 AND a.id=$4 AND a.status='sent' AND a.expires_at>now()
+    AND 'agreement-invite:'||a.id::text||':'||a.invite_hash=$3`,[r.workspace_id,r.identity_id,r.dedupe_key,r.dedupe_key.split(':')[1]])).rowCount){
+   await db.query("UPDATE crm_agent_outbox SET status='failed',lease_until=NULL,last_error='This signing link is no longer active.' WHERE id=$1",[r.id]);return null;
+  }
   if(r.attempts>0&&Date.now()-r.created_at.getTime()>23*3600000){await db.query("UPDATE crm_agent_outbox SET status='uncertain',last_error='Check provider delivery before resending an old request.' WHERE id=$1",[r.id]);return null;}
   if(r.dedupe_key.startsWith('verification:')&&Date.now()-r.created_at.getTime()>9*60000){await db.query("UPDATE crm_agent_outbox SET status='failed',last_error='Verification code expired before delivery. Request a new code.' WHERE id=$1",[r.id]);return null;}
   await db.query("UPDATE crm_agent_outbox SET status='sending',attempts=attempts+1,lease_until=now()+interval '60 seconds' WHERE id=$1",[r.id]);return r;});if(!item)return false;

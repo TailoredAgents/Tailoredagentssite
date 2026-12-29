@@ -16,6 +16,7 @@ import {
   Inbox,
   Globe2,
   FolderKanban,
+  FileSignature,
   LogOut,
   Menu,
   X,
@@ -34,7 +35,7 @@ import { nativeNotificationAction } from "@/lib/assistant/native-notifications";
 import { BrowserPhoneLauncher } from "@/components/voice/phone-panel";
 import { useBrowserPhone } from "@/components/voice/phone-provider";
 
-const navigationGroups = [
+const groups = [
   {
     id: "daily-work",
     label: "Daily work",
@@ -67,6 +68,7 @@ const navigationGroups = [
     id: "clients-delivery",
     label: "Clients & delivery",
     items: [
+      { label: "Agreements", href: "/dashboard/finance/agreements", icon: FileSignature },
       { label: "Clients", href: "/dashboard/clients", icon: Building2 },
       { label: "Projects", href: "/dashboard/projects", icon: FolderKanban },
       { label: "Services", href: "/dashboard/services", icon: Activity },
@@ -86,7 +88,10 @@ const navigationGroups = [
   },
 ] as const;
 
-export function DashboardNavigation({ context }: { context: DashboardContext }) {
+export function DashboardNavigation({ context, finance=false }: { context: DashboardContext; finance?: boolean }) {
+  const navigationGroups = groups.map(group => ({
+    ...group, items: group.items.filter(item => finance || item.href !== "/dashboard/finance/agreements")
+  }));
   const pathname = usePathname();
   const phone = useBrowserPhone();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -103,12 +108,12 @@ export function DashboardNavigation({ context }: { context: DashboardContext }) 
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(storageKey) || "[]");
       if (Array.isArray(saved)) {
-        const groups = new Set(saved);
-        if (groups.has("sales-prospects")) {
-          groups.add("prospecting");
-          groups.add("sales");
+        const savedGroups = new Set(saved);
+        if (savedGroups.has("sales-prospects")) {
+          savedGroups.add("prospecting");
+          savedGroups.add("sales");
         }
-        collapsed = navigationGroups.filter(group => groups.has(group.id)).map(group => group.id);
+        collapsed = groups.filter(group => savedGroups.has(group.id)).map(group => group.id);
       }
     } catch { /* Navigation still works when browser storage is unavailable. */ }
     setSectionPreferences({key: storageKey, collapsed});

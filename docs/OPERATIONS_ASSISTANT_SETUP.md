@@ -4,6 +4,25 @@ Recommendations 1–5 are implemented and locally verified. See the [release rec
 
 The [employee-assistant plan](OPERATIONS_ASSISTANT_PLAN.md) covers reliable assignments and employee SMS, native iPhone push, documents, shared knowledge, proactive follow-up and complete chat communications. The dated sections below retain the evidence for each increment. External application integrations are deferred.
 
+## Agreement tools
+
+December 29, 2026. Operations MCP uses the normal authorization endpoint, connection pauses, direct setting, reviews and action receipts. Request and select only the necessary OAuth permissions in a new authorization. Old grants are unchanged. Use a session for the intended employee and confirm the workspace, identity, scopes and direct mode with `whoami`.
+
+| Permission | Tool or action | Additional check |
+| --- | --- | --- |
+| `agreements:read` | `review_paperwork`, `get_agreement_directory`, `list_agreements`, `get_agreement` | Current Finance read access. Contains private records and agreement text. |
+| Read plus `agreements:write` | `draft_agreement` | Current Finance manager. Creates only a draft and, if explicitly requested, a linked signing contact. |
+| Read plus `agreements:send` | `send_agreement` | Current Finance manager on the named signer's account. Requires their existing personal signature and explicit release for that recipient and document. |
+
+1. Read the directory with `kind` of `customer_service`, `external_referral` or `internal_commission` and explicit `mode` of `test` or `live`. Check the newest approved program, signing contact and representative. Stop on missing approval or ambiguous identity. Confirm legal details and signer authority independently.
+2. In direct mode use `execute_action` with a unique `idempotencyKey` and `operation` containing `action` and `change`. For reviewed mode call `prepare_draft_agreement` or `prepare_send_agreement` with the key and change, then open the receipt's review URL. Preparation performs no delivery. Other business scopes alone do not enable these tools.
+3. For a draft pass a unique request UUID, the CRM entity and signing identity IDs, recipient, mode, program ID, kind, representative account ID, legal name and title, and the confirmed agreement fields. Set `identityId` to null only for a confirmed new contact. The new contact and draft commit together. Existing contacts cannot be redirected. Resolve shared addresses manually in Finance. Include the tax review reference only. Customer charges are integer USD cents. Non-customer price fields must be zero. No funds move.
+4. Open the returned Finance link as the named representative. Review the exact document and email. Choose **Hold for my account or authorized MCP connection**, personally sign and authorize later delivery. This lets any still-authorized connection of that same account deliver that exact invitation once. The separate recruiter handoff remains in Partners.
+5. Read `get_agreement` and require `releasedToMyAccount`. For `send_agreement`, copy only `id`, `mode`, `digest` and `recipient` from that result. The server locks and rechecks the release, signature, content and active destination. A successful issue queues one invitation and attempts delivery if enabled. Use the signing record for current email status. Provider acceptance is not inbox confirmation.
+6. Check `get_action_receipt` and `get_agreement` for uncertainty. Use the same key and identical arguments for a retry. Never change the request ID or key to work around a hold. Void invalid unused releases in Finance. No tool signs, approves a program, resends, uploads paper evidence, changes banking or authorizes billing.
+
+The legacy `draft_referral_agreement` action records manual ledger terms. Signing uses `draft_agreement`. See the [operator checklist](PAPERWORK_READINESS.md) and [agreement runbook](AGREEMENT_AUTOMATION.md).
+
 ## Current operating policy — November 10, later model release
 
 The current company spending mode is uncapped by Austin's explicit selection in Settings → Models & usage; API usage is still billed. Migration 0062 preserves existing limits by default and does not opt companies in. Explicit legacy assignment and routine limits still apply. See [model and spending policy](ASSISTANT_MODEL_POLICY.md). SEO, meetings and carrier charges remain separate. Website Builder is retired. The Assistant can still prepare manual mockup requests for review.

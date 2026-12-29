@@ -1,6 +1,9 @@
 import {resolveDashboardConfiguration} from '@/lib/dashboard/config';
 
 export const scopeLabels = {
+ 'agreements:read': 'Read private agreement text, signers and delivery status with Finance access',
+ 'agreements:write': 'Create unsigned agreements and link confirmed signing contacts in Finance',
+ 'agreements:send': 'Send only exact invitations you personally signed and released in Finance',
  'operations:read': 'Read business records, calendar, reporting and integration status',
  'operations:write': 'Change business records, tasks, calendar and supported settings',
  'conversations:read': 'Read permitted customer conversations and call history',

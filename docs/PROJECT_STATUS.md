@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+**Agreement desk · December 29, 2026** — [Paperwork checklist](PAPERWORK_READINESS.md) and [MCP permissions](OPERATIONS_ASSISTANT_SETUP.md#agreement-tools) cover the searchable Finance register, contact checks, private drafts and release by the named signer. Existing grants do not expand. Fresh live program approval, reconciliation of private records and real invitation acceptance through a reauthorized connection remain unverified. No change to commercial policy, billing or payout authority.
+
 **Mail draft review · December 29, 2026** — [Saved draft review](../apps/mail/MCP_SETUP.md#saved-draft-review--december-29-2026) ties the envelope, content and attachments to one version and checks that version before delivery or recovery. Cloudflare deployed `66994c2` to staging and production. Two concurrent edit checks passed on staging. The connected production service reported review version 2. Reopen drafts reviewed before the release and check them again. Delivery tests used a mock provider.
 
 **Private employee Gateway · December 27, 2026** — [Gateway routing and recovery](VISION_OPENCLAW.md#private-employee-gateway) covers a single account on an independently deployed OpenClaw service and persistent disk. The owner binding selects ordinary chat and specialist children. Other employees keep the embedded OpenClaw runtime. No change to access grants, paid model policy, client pairing or conversation storage.

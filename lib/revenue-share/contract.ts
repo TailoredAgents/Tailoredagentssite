@@ -31,3 +31,6 @@ export const enrollmentInput=z.object({requestId:z.uuid(),recruitmentId:z.uuid()
 export const departureInput=z.object({requestId:z.uuid(),identityId:z.uuid(),departedOn:z.iso.date(),reason:text(4000)});
 export const controlInput=z.object({requestId:z.uuid(),mode:modeSchema,billingEnabled:z.boolean(),postingEnabled:z.boolean(),payoutsEnabled:z.boolean(),fundingEnabled:z.boolean(),financialAccount:z.string().regex(/^fa_[A-Za-z0-9_]+$/).or(z.literal('')),companyPayoutMethod:z.string().regex(/^[a-z]+_[A-Za-z0-9_]+$/).or(z.literal('')),feeReserveCents:cents,evidence:text(4000)});
 export const SIGNING_CONSENT='I have reviewed this exact agreement, am authorized to sign for the named party, consent to electronic records and signatures, and intend this signature to bind that party. I can download and retain the completed agreement. I may decline electronic signing and request a paper copy.';
+export const releasedInvitation=z.object({
+ id:z.uuid(),mode:modeSchema,digest:typedSignatureSchema.shape.digest,recipient:z.email()
+}).strict();

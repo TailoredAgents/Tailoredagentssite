@@ -10,6 +10,7 @@ const searchAliases: Record<string, string> = {
   "/dashboard/leads": "inquiries referrals connections",
   "/dashboard/sales": "sales pipeline deals opportunities proposals",
   "/dashboard/outreach": "cold calling lists campaigns callbacks",
+  "/dashboard/finance/agreements": "contracts signatures documents clients partners representatives recruiters signing paperwork compliance",
   "/dashboard/partners": "referral partners agreements statements",
   "/dashboard/intelligence": "opportunity scraper lead intelligence public groups",
   "/dashboard/meetings": "omi meetings and notes meeting inbox capture conversation quick capture recordings audio transcripts",

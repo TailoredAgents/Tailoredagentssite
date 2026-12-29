@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import {notFound} from 'next/navigation';
+import {notFound,redirect} from 'next/navigation';
 import {z} from 'zod';
 import {SalesAccessError} from '@/lib/sales/data';
 import {requireDashboardContext} from '@/lib/dashboard/data';
@@ -16,6 +16,7 @@ export const metadata={title:'Commercial document'};
 export default async function CommercialDocumentPage({params}:{params:Promise<{id:string}>}){
  const c=await requireDashboardContext(),{id}=await params;if(!z.uuid().safeParse(id).success)notFound();
  const data=await getCommercialDocument(c,id).catch(e=>{if(e instanceof SalesAccessError)notFound();throw e;}),d=data.document,choices=await commercialWorkspace(c),kind=commercialDocumentSchema.shape.kind.parse(d.kind);
+ if(d.signing_status)redirect(`/dashboard/finance/agreements/${id}`);
  const invoice=kind==='invoice'?invoiceDetails.parse(d.details):null,budget=kind==='project_budget'?budgetDetails.parse(d.details):null,agreement=!invoice&&!budget?agreementDetails.parse(d.details):null;
  return <><header className="dashboard-topbar"><div><span>Finance</span><strong>Document review</strong></div></header><div className={`dashboard-content operating-workspace ${styles.workspace} ${deliveryStyles.workspace}`}><Link className="dashboard-back-link" href="/dashboard/finance">← Agreements & billing</Link><section className="dashboard-record-heading work-heading"><div><span className="relationship-eyebrow">{d.counterparty} · Version {d.version}</span><h1>{d.title}</h1><p>{d.status} · {kind.replaceAll('_',' ')}</p></div></section>
  <section className="dashboard-panel work-section"><h2>Recorded details</h2>{invoice&&<><p>Billing email: {invoice.recipientEmail} · Due {invoice.dueOn}</p>{invoice.lines.map((l,i)=><article key={i} className="relationship-note"><strong>{l.description} · {dollars(l.amountCents)}</strong><p>{l.classification.replaceAll('_',' ')}{l.startsOn&&` · ${l.startsOn} through ${l.endsOn}`}</p></article>)}<p><strong>Total {dollars(invoice.lines.reduce((s,l)=>s+l.amountCents,0))}</strong></p><p>{invoice.notes}</p><p>Internal invoice version. Check the separate Stripe action receipts below for provider issue and send status.</p></>}

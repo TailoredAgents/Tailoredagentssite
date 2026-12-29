@@ -94,7 +94,7 @@ export async function commercialWorkspace(c:DashboardContext,page=1){
  if(!Number.isInteger(page)||page<1||page>10000)throw new SalesAccessError('Choose a valid page.');
  return workTransaction(c,false,async(db,role)=>{
   const access=await commercialAccess(db,c,role);
-  const documents=(await db.query(`SELECT d.*,COALESCE(cl.name,p.name,u.name) counterparty FROM crm_commercial_documents d LEFT JOIN clients cl ON cl.id=d.client_id AND cl.workspace_id=d.workspace_id LEFT JOIN crm_referral_partners p ON p.id=d.partner_id AND p.workspace_id=d.workspace_id LEFT JOIN "user" u ON u.id=d.user_id WHERE d.workspace_id=$1 ORDER BY d.created_at DESC,d.id LIMIT 51 OFFSET $2`,[c.workspace.id,(page-1)*50])).rows;
+  const documents=(await db.query(`SELECT d.*,a.status AS signing_status,COALESCE(cl.name,p.name,u.name) counterparty FROM crm_commercial_documents d LEFT JOIN crm_agent_agreements a ON a.id=d.id AND a.workspace_id=d.workspace_id LEFT JOIN clients cl ON cl.id=d.client_id AND cl.workspace_id=d.workspace_id LEFT JOIN crm_referral_partners p ON p.id=d.partner_id AND p.workspace_id=d.workspace_id LEFT JOIN "user" u ON u.id=d.user_id WHERE d.workspace_id=$1 ORDER BY d.created_at DESC,d.id LIMIT 51 OFFSET $2`,[c.workspace.id,(page-1)*50])).rows;
   const referrals=(await db.query('SELECT r.*,p.name partner FROM crm_referral_submissions r JOIN crm_referral_partners p ON p.id=r.partner_id AND p.workspace_id=r.workspace_id WHERE r.workspace_id=$1 ORDER BY r.created_at DESC,r.id LIMIT 51 OFFSET $2',[c.workspace.id,(page-1)*50])).rows;
   const clients=(await db.query('SELECT id,name FROM clients WHERE workspace_id=$1 ORDER BY name,id LIMIT 500',[c.workspace.id])).rows;
   const partners=(await db.query('SELECT id,name FROM crm_referral_partners WHERE workspace_id=$1 ORDER BY name,id LIMIT 500',[c.workspace.id])).rows;
@@ -114,7 +114,7 @@ export async function commercialWorkspace(c:DashboardContext,page=1){
 export async function getCommercialDocument(c:DashboardContext,id:string){
  return workTransaction(c,false,async(db,role)=>{
   const access=await commercialAccess(db,c,role);
-  const document=(await db.query(`SELECT d.*,COALESCE(cl.name,p.name,u.name) counterparty FROM crm_commercial_documents d LEFT JOIN clients cl ON cl.id=d.client_id AND cl.workspace_id=d.workspace_id LEFT JOIN crm_referral_partners p ON p.id=d.partner_id AND p.workspace_id=d.workspace_id LEFT JOIN "user" u ON u.id=d.user_id WHERE d.workspace_id=$1 AND d.id=$2`,[c.workspace.id,id])).rows[0];
+  const document=(await db.query(`SELECT d.*,a.status AS signing_status,COALESCE(cl.name,p.name,u.name) counterparty FROM crm_commercial_documents d LEFT JOIN crm_agent_agreements a ON a.id=d.id AND a.workspace_id=d.workspace_id LEFT JOIN clients cl ON cl.id=d.client_id AND cl.workspace_id=d.workspace_id LEFT JOIN crm_referral_partners p ON p.id=d.partner_id AND p.workspace_id=d.workspace_id LEFT JOIN "user" u ON u.id=d.user_id WHERE d.workspace_id=$1 AND d.id=$2`,[c.workspace.id,id])).rows[0];
   if(!document)throw new SalesAccessError('That commercial document is unavailable.');
   const events=(await db.query('SELECT e.*,u.name actor FROM crm_commercial_events e LEFT JOIN "user" u ON u.id=e.actor_user_id WHERE e.workspace_id=$1 AND e.document_id=$2 ORDER BY e.created_at,e.id LIMIT 100',[c.workspace.id,id])).rows;
   const versions=(await db.query('SELECT id,version,status FROM crm_commercial_documents WHERE workspace_id=$1 AND family_id=$2 ORDER BY version DESC LIMIT 100',[c.workspace.id,document.family_id])).rows;

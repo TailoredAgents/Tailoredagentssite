@@ -10,6 +10,8 @@ November 15, 2026 implementation checkpoint. The owner requested building the so
 
 **Later November 15 client-success checkpoint:** [Client success](CLIENT_SUCCESS.md) implements versioned business calendars, recurring and event-based obligations in My day, actual human-response evidence, manager availability/assignment controls and opted-in employee alerts in migration 0073. Source/local acceptance is separate from activation; scheduling and reminders remain disabled until reviewed operational enrollment. Financial eligibility and payment rights are unchanged.
 
+**December 29 signing records** — Native documents now open the [agreement desk](PAPERWORK_READINESS.md) from Finance. Use the actual signed text and signing status there. Manual evidence, budgets and billing remain here. New native customer summaries show customer billing terms.
+
 ## Using the workspace
 
 Open **Partners → Agreements, referral decisions & billing drafts**. `/dashboard/finance` requires existing finance read/manage permission or an owner/admin role. Selecting a finance work focus does not grant access.

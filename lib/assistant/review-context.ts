@@ -1,4 +1,5 @@
 import 'server-only';
+import {agreementReview} from './tools/agreement-tools';
 import {easternInputValue} from '@/lib/time';
 import {eligibleSlots} from '@/lib/booking/calendar';
 import {stripeCustomerMappingReview} from '@/lib/billing/customer-mapping';
@@ -30,6 +31,7 @@ import {financeReviewContext} from '@/lib/partners/service';
 // Save human-readable target identity alongside the exact proposed input. Never
 // accept these labels from the assistant. Re-resolve before executing the change.
 export async function reviewContext(p:Principal,tool:string,input:Record<string,unknown>,team=false){
+ if(tool==='draft_agreement'||tool==='send_agreement')return {agreement:await agreementReview(p,tool,input)};
  if(tool==='map_stripe_customer')return {customerMapping:await stripeCustomerMappingReview(p.context,input)};
  if(tool==='create_stripe_recurring_schedule')return {recurringSchedule:await stripeRecurringReview(p.context,input)};
  if(tool==='perform_stripe_invoice_action')return {invoiceAction:await stripeInvoiceActionReview(p.context,input)};

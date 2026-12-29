@@ -35,9 +35,10 @@ Company representative: {{representative_name}}, {{representative_title}}.
 Customer signer: {{signer_name}}, {{signer_title}}.`,
 };
 export function renderAgreement(kind:AgreementKind,template:string,settings:ProgramSettings,fields:AgreementFields,rep:{name:string;title:string}){
- const values:Record<string,string>={company_name:settings.company.legalName,company_address:settings.company.address,company_email:settings.company.contactEmail,jurisdiction:settings.company.jurisdiction,counterparty_name:fields.legalName,counterparty_address:fields.address,signer_name:fields.signerName,signer_title:fields.signerTitle,effective_date:fields.effectiveOn,scope:fields.scope,cancellation:fields.cancellation,representative_name:rep.name,representative_title:rep.title,payout_day:String(settings.payoutDay)};
+ const values:Record<string,string>={company_name:settings.company.legalName,company_address:settings.company.address,company_email:settings.company.contactEmail,jurisdiction:settings.company.jurisdiction,counterparty_name:fields.legalName,counterparty_address:fields.address,signer_name:fields.signerName,signer_title:fields.signerTitle,effective_date:fields.effectiveOn,scope:fields.scope,cancellation:fields.cancellation,representative_name:rep.name,representative_title:rep.title};
+ if(kind!=='customer_service')values.payout_day=String(settings.payoutDay);
  if(kind==='external_referral'){values.partner_rate=`${settings.partnerRateBps/100}%`;values.partner_months=String(settings.partnerMonths);}
  if(kind==='internal_commission'){values.recruiter_rate=`${settings.recruiterRateBps/100}%`;values.departure_months=String(settings.departureMonths);}
  if(kind==='customer_service'){values.recurring_price=`USD ${(fields.recurringCents/100).toFixed(2)}`;values.setup_price=`USD ${(fields.setupCents/100).toFixed(2)}`;values.billing_interval=fields.interval;values.tax_treatment=fields.taxTreatment==='automatic_tax'?'applicable tax calculated separately at checkout':'reviewed as not taxable';}
- return template.replace(/\{\{([^{}]+)\}\}/g,(_,key:string)=>{if(!(key in values))throw new Error('The template contains an unsupported or private field.');return values[key];});
+ return template.replace(/\{\{([^{}]+)\}\}/g,(_,key:string)=>{if(!Object.hasOwn(values,key))throw new Error('The template contains an unsupported or private field.');return values[key];});
 }

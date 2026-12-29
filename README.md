@@ -12,6 +12,8 @@ Documentation reconciled with source through `dd09c09` on November 10, 2026. [Cu
 
 ## Agency operating-system expansion
 
+For contracts, signing contacts and follow-up, use the [paperwork checklist](docs/PAPERWORK_READINESS.md) and [Operations MCP agreement permissions](docs/OPERATIONS_ASSISTANT_SETUP.md#agreement-tools).
+
 The [native agreements and revenue-sharing workspace](docs/AGREEMENT_AUTOMATION.md) implements private agreement generation, embedded signing, referral attribution, Stripe customer/recipient setup, commission accounting and gated payouts. The [earlier referral/client-success handoff](docs/REFERRAL_CLIENT_SUCCESS_PLAN.md) remains planning history. Actual commercial terms stay in private program records. Source, local checks, Stripe sandbox evidence and remaining live activation gates are recorded separately in the runbook.
 
 The internal operating system supports relationship-led prospects, discovery, introductions, opportunities, client account management, delivery and ongoing service. Prospects retains the existing `/dashboard/leads` route and data. Team calendar supports staff scheduling; Meeting Inbox adds independent meeting review. Calling Lists is no longer a navigation destination; legacy records/imports are not implicitly deleted. Website Builder is retired. Requested website work can still be tracked manually in Sales. [Managing saved previews](docs/WEBSITE_FACTORY_SETUP.md).
