@@ -10,7 +10,7 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
-**Mail draft review · December 29, 2026** — [Saved draft review](../apps/mail/MCP_SETUP.md#saved-draft-review--december-29-2026) ties the envelope, content and attachments to one version and checks that version before delivery or recovery. Local regression, browser and build checks passed. Cloudflare staging and production rollout remain pending. Leave assistant-prepared drafts unsent until the connected Mail service reports review version 2, then review them afresh.
+**Mail draft review · December 29, 2026** — [Saved draft review](../apps/mail/MCP_SETUP.md#saved-draft-review--december-29-2026) ties the envelope, content and attachments to one version and checks that version before delivery or recovery. Cloudflare deployed `66994c2` to staging and production. Two concurrent edit checks passed on staging. The connected production service reported review version 2. Reopen drafts reviewed before the release and check them again. Delivery tests used a mock provider.
 
 **Private employee Gateway · December 27, 2026** — [Gateway routing and recovery](VISION_OPENCLAW.md#private-employee-gateway) covers a single account on an independently deployed OpenClaw service and persistent disk. The owner binding selects ordinary chat and specialist children. Other employees keep the embedded OpenClaw runtime. No change to access grants, paid model policy, client pairing or conversation storage.
 

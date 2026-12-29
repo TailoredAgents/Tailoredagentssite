@@ -1,3 +1,9 @@
+# Mail draft review release — December 29, 2026
+
+The [Mail Worker release](apps/mail/MCP_SETUP.md#cloudflare-release-and-checks) deployed `66994c2` to staging and production. The connected mailbox reported review version 2 with its existing grants and daily limit. Reopen any draft reviewed before the release and confirm recipients, message and attachments again before sending. Concurrent edits were verified on staging. No real email was sent.
+
+---
+
 # Mail smart inbox release — November 24, 2026
 
 Jeffrey selected the standalone Mail app, sender learning and authentication, with no new AI costs. Implementation `3ced054` is pushed to `main` and deployed: production Worker `612cb273-c4d8-48c9-8c66-4c752cbd921f`, staging Worker `2bc8b519-7dcc-46f2-832f-d8021b142768`. Private backups preceded migrations; both environments are through 0040. The previously pending production migration 0039 and separate Mail source deployment are complete. No production grants were reset.

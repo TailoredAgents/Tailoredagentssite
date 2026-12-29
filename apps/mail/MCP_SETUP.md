@@ -13,9 +13,9 @@ Austin's MCP sending or inbox placement. See the [Sales acceptance record](../..
 
 ## Saved draft review — December 29, 2026
 
-Check `whoami.sending.draft_review_version` before relying on the new behavior.
-Version `2` identifies this release. Until the updated Worker is verified, leave
-assistant-prepared drafts unsent. After rollout, read the draft again. Confirm
+The production Mail connection now reports `whoami.sending.draft_review_version`
+equal to `2`. If a connection lacks that value, leave assistant-prepared drafts
+unsent and check its Worker version. Reopen any draft reviewed before rollout. Confirm
 the sending address, To, Cc, Bcc, subject, body, reply or forward context and
 files. Pass the opaque `draft_revision` from that read to `get_draft_attachment`
 and `send_draft`. Discard a review if the revision changes between pages.
@@ -38,8 +38,33 @@ node_modules/.bin/tsx --test --test-name-pattern='draft publication|send_draft' 
 
 All 453 Mail tests passed. All 17 local Worker browser tests passed in two groups
 with separate disposable databases to respect the login rate limit. The build
-and staging and production dry runs passed. The Cloudflare rollout and independent
-live verification remain pending. A Git push alone does not update the Mail Worker.
+and staging and production dry runs passed.
+
+### Cloudflare release and checks
+
+Cloudflare routed all traffic to code `66994c2` in each environment on December 29.
+This includes the saved forward subject correction from `d9c4954`.
+
+| Environment | Eastern time | Worker version |
+| --- | --- | --- |
+| Staging | 9:54 AM | `4fc3450d-3bee-4af4-a86c-83e4913de606` |
+| Production | 9:55 AM | `e496ac17-7a93-4c02-a138-531bb9031fe7` |
+
+- Both databases were current and had zero outstanding send attempts before rollout.
+  The database, private bucket, queue, secret bindings, send settings and five-minute
+  schedule were preserved. Staging API sending stayed off.
+- On staging, a test account saved and reopened one fictional draft. In each of
+  two concurrent edit pairs, one save succeeded and the other returned a conflict
+  with HTTP 400. The saved To, Cc, Bcc, subject, plain text, HTML and attachment
+  matched the same successful edit. The temporary draft was removed, its absence
+  verified and the session closed.
+- On both hosts, login and OAuth discovery returned 200. Anonymous mailbox access
+  and both anonymous MCP methods returned 401. The production connection reported
+  review version 2 and saved forward subject preservation, with the existing scopes,
+  sending enabled and the same 100-per-user daily limit in America/New_York.
+- No email was sent. Dispatch and interruption tests used a mocked provider.
+  Production verification covered deployment and read-only capability checks.
+  For independent verification, use the regression command above with fictional data.
 
 ## Eastern calendar — November 1, 2026
 
