@@ -1,0 +1,407 @@
+import 'server-only';
+import { getDatabasePool } from '@/lib/dashboard/db';
+import { transaction, lockSettings } from './service';
+import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
+import { apify, startCollection } from './provider';
+import { ApifyError } from './apify-error';
+import { normalizePost, facebookUrl } from './contract';
+import { importPost } from './ingest';
+import { lease, windowFor, type Job, type Source } from './dispatch';
+
+const providerId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9]{5,40}$/.test(v);
+const urls = (job: Job) => job.source_snapshot.map((g) => g.url);
+
+async function reconcile() {
+  const pool = getDatabasePool();
+  await pool.query(`UPDATE intelligence_runs SET status='unknown',error_code='collection_start_unknown',start_receipt='lease_expired',updated_at=now()
+ WHERE status='starting' AND lease_until<now()`);
+  if (!process.env.APIFY_API_TOKEN?.trim()) return;
+  const held = (
+    await pool.query<Job>(`UPDATE intelligence_runs SET history_checked_at=now() WHERE id=(
+ SELECT id FROM intelligence_runs WHERE status='unknown' AND provider_id IS NULL AND created_at<now()-interval '1 hour'
+ AND (history_checked_at IS NULL OR history_checked_at<now()-interval '30 minutes') ORDER BY history_checked_at NULLS FIRST,created_at
+ LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING *`)
+  ).rows[0];
+  if (!held) return;
+  const result = await inspectUnknownStart(
+    held.created_at,
+    urls(held),
+    (path) => apify(path),
+    new Date(),
+    windowFor(held),
+  ).catch(() => null);
+  if (!result) return;
+  await transaction(async (db) => {
+    await lockSettings(db, held.workspace_id);
+    if (
+      !(
+        await db.query(
+          "SELECT id FROM intelligence_runs WHERE id=$1 AND status='unknown' AND provider_id IS NULL FOR UPDATE",
+          [held.id],
+        )
+      ).rowCount
+    )
+      return;
+    if (result.kind === 'found') {
+      if ((await db.query('SELECT 1 FROM intelligence_runs WHERE provider_id=$1', [result.providerId])).rowCount)
+        return;
+      await db.query(
+        `UPDATE intelligence_runs SET provider_id=$2,dataset_id=$3,status='running',start_receipt='matched_history',
+   error_code=NULL,lease_until=NULL,updated_at=now() WHERE id=$1`,
+        [held.id, result.providerId, result.datasetId],
+      );
+    } else {
+      await db.query('UPDATE intelligence_spend SET reserved_micros=0,actual_micros=0 WHERE id=$1', [
+        held.spend_id,
+      ]);
+      await db.query(
+        `UPDATE intelligence_runs SET status='failed',error_code='collection_start_not_created',start_receipt='absent_in_history',
+    lease_until=NULL,updated_at=now() WHERE id=$1`,
+        [held.id],
+      );
+    }
+  });
+}
+
+async function failure(job: Job, error: unknown) {
+  const start = job.status === 'starting';
+  const rejection = start && error instanceof ApifyError && error.definitive;
+  // Reads after creation can never establish that a request was free. Preserve
+  // the paid identity and retry transient GETs with backoff, never repeat a POST.
+  const retry = !start && (job.status === 'running' || (error instanceof ApifyError && job.read_failures < 3));
+  const code =
+    error instanceof ApifyError ? error.code : start ? 'collection_start_unknown' : 'collection_read_failed';
+  await transaction(async (db) => {
+    await lockSettings(db, job.workspace_id);
+    const row = await db.query(
+      `UPDATE intelligence_runs SET status=$3,error_code=CASE WHEN error_code IN ('collection_coverage_uncertain','unattributed_rows') THEN error_code ELSE $4 END,
+   start_receipt=coalesce(start_receipt,$5),read_failures=read_failures+1,
+   lease_until=CASE WHEN $6 THEN now()+make_interval(mins=>least(60,5*(read_failures+1))) END,updated_at=now()
+   WHERE id=$1 AND lease_token=$2 AND status=$7 RETURNING id`,
+      [
+        job.id,
+        job.token,
+        start && !rejection ? 'unknown' : retry ? job.status : 'failed',
+        code,
+        start ? (error instanceof ApifyError && error.status ? 'http_' + error.status : 'no_identity') : null,
+        retry,
+        job.status,
+      ],
+    );
+    if (!row.rowCount) return;
+    if (rejection) {
+      await db.query('UPDATE intelligence_spend SET reserved_micros=0,actual_micros=0 WHERE id=$1', [
+        job.spend_id,
+      ]);
+      await db.query('UPDATE intelligence_settings SET provider_block=$2 WHERE workspace_id=$1', [
+        job.workspace_id,
+        code,
+      ]);
+    }
+  });
+}
+
+async function poll(job: Job) {
+  const r = (await apify('actor-runs/' + job.provider_id)).data;
+  if (r?.actId !== MEMO_ACTOR_ID || r.id !== job.provider_id || r?.defaultDatasetId !== job.dataset_id)
+    throw Error('invalid_provider_identity');
+  const active = ['READY', 'RUNNING', 'ABORTING', 'TIMING-OUT'].includes(r.status);
+  if (!active && !['SUCCEEDED', 'FAILED', 'TIMED-OUT', 'ABORTED'].includes(r.status))
+    throw Error('unknown_provider_status');
+  const finished = Date.parse(r.finishedAt);
+  const started = Date.parse(r.startedAt);
+  const recent = !Number.isFinite(finished) || Date.now() - finished < 10000;
+  if (active || recent) {
+    await getDatabasePool().query(
+      `UPDATE intelligence_runs SET provider_status=$3,lease_until=NULL,updated_at=now(),error_code=$4
+    WHERE id=$1 AND lease_token=$2`,
+      [job.id, job.token, r.status, active ? null : 'awaiting_final_receipt'],
+    );
+    return false;
+  }
+  const cost =
+    typeof r.usageTotalUsd === 'number' && Number.isFinite(r.usageTotalUsd) && r.usageTotalUsd >= 0
+      ? Math.ceil(r.usageTotalUsd * 1e6)
+      : null;
+  const events =
+    r.chargedEventCounts && typeof r.chargedEventCounts === 'object'
+      ? Object.fromEntries(
+          Object.entries(r.chargedEventCounts)
+            .filter(
+              ([k, v]) => /^[\w.-]{1,100}$/.test(k) && typeof v === 'number' && Number.isSafeInteger(v) && v >= 0,
+            )
+            .slice(0, 100),
+        )
+      : null;
+  const ok = r.status === 'SUCCEEDED';
+  // A missing price is a reason to read the same run later. Nothing is
+  // settled and the active identity continues to prevent another paid start.
+  if (cost === null || (ok && cost === 0)) {
+    await getDatabasePool().query(
+      `UPDATE intelligence_runs SET provider_status=$3,error_code='provider_cost_unknown',
+      lease_until=now()+interval '5 minutes',updated_at=now() WHERE id=$1 AND lease_token=$2 AND status='running'`,
+      [job.id, job.token, r.status],
+    );
+    return false;
+  }
+  const over = cost > job.hold_micros;
+  const slipped =
+    job.requested_since &&
+    (!Number.isFinite(started) || started - job.lookback_hours * 3600000 > job.requested_since.getTime());
+  const partial =
+    typeof r.statusMessage === 'string' &&
+    /partial|truncat|timed? out|time limit|charge limit|budget (?:reached|exceeded)|stopped early/i.test(
+      r.statusMessage,
+    );
+  const warning = !ok
+    ? 'provider_run_failed'
+    : over
+      ? 'provider_over_cap'
+      : partial || slipped || cost >= job.hold_micros * 0.98
+        ? 'collection_coverage_uncertain'
+        : null;
+  return transaction(async (db) => {
+    await lockSettings(db, job.workspace_id);
+    const updated = await db.query(
+      `UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now(),
+   provider_status=$5,build_ref=$6,billed_events=$7::jsonb,read_failures=0
+   WHERE id=$1 AND lease_token=$2 AND status='running'`,
+      [
+        job.id,
+        job.token,
+        ok && !over ? 'importing' : 'failed',
+        warning,
+        r.status,
+        providerId(r.buildId) ? r.buildId : null,
+        JSON.stringify(events),
+      ],
+    );
+    if (!updated.rowCount) return false;
+    await db.query('UPDATE intelligence_spend SET reserved_micros=$2,actual_micros=$2 WHERE id=$1', [
+      job.spend_id,
+      cost,
+    ]);
+    if (over) {
+      await db.query(
+        "UPDATE intelligence_settings SET provider_block='provider_over_cap',enabled=false WHERE workspace_id=$1",
+        [job.workspace_id],
+      );
+    }
+    return ok && !over;
+  });
+}
+
+async function page(job: Job) {
+  const offset = Number(job.item_offset),
+    limit = Math.min(100, 500 - offset);
+  const result = await apify(
+    `datasets/${job.dataset_id}/items?format=json&clean=false&offset=${offset}&limit=${limit}`,
+    undefined,
+    true,
+  );
+  const { rows, total } = result;
+  // Unfiltered rows and the provider pagination receipt must agree across
+  // every page. A short, repeated or changing page cannot close a window.
+  if (
+    !Array.isArray(rows) ||
+    !Number.isSafeInteger(total) ||
+    total < offset ||
+    offset !== result.offset ||
+    result.count !== rows.length ||
+    rows.length !== Math.min(limit, total - offset) ||
+    (job.dataset_total !== null && job.dataset_total !== total)
+  )
+    throw Error('invalid_dataset');
+  const done = offset + rows.length >= Math.min(total, 500);
+  return transaction(async (db) => {
+    const settings = await lockSettings(db, job.workspace_id);
+    if (!settings.enabled) return false;
+    const current = (
+      await db.query(
+        "SELECT id FROM intelligence_runs WHERE id=$1 AND lease_token=$2 AND item_offset=$3 AND status='importing' FOR UPDATE",
+        [job.id, job.token, offset],
+      )
+    ).rows[0];
+    if (!current) return false;
+    const authorized = new Set(
+      (
+        await db.query(
+          `SELECT id,url FROM intelligence_sources WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL
+    AND approved_until>now() AND last_dispatch_at=(SELECT created_at FROM intelligence_runs WHERE id=$2) FOR SHARE`,
+          [job.workspace_id, job.id],
+        )
+      ).rows
+        .filter((g) => job.source_snapshot.some((s) => s.id === g.id && s.url === g.url))
+        .map((g) => g.id),
+    );
+    const sources = job.source_snapshot;
+    const counters = sources.map((source) => ({
+      source,
+      returned: 0,
+      added: 0,
+      duplicates: 0,
+      invalid: 0,
+      skipped: 0,
+      uncertain: false,
+    }));
+    let imported = 0,
+      newPosts = 0,
+      orphan = false;
+    for (const raw of rows) {
+      let source: Source | undefined;
+      try {
+        const input = facebookUrl(raw.inputUrl || raw.facebookUrl, true);
+        source = sources.find((s) => s.url === input);
+      } catch {}
+      const c = counters.find((x) => x.source === source);
+      if (!source || !c) {
+        orphan = true;
+        continue;
+      }
+      c.returned++;
+      if (!authorized.has(source.id)) {
+        c.skipped++;
+        continue;
+      }
+      if (
+        raw.groupPrivacy !== 'Public group' ||
+        raw.error ||
+        raw.errorMessage ||
+        raw.ok === false ||
+        raw._sample === true ||
+        raw._uncharged === true
+      ) {
+        if (raw.groupPrivacy && raw.groupPrivacy !== 'Public group') {
+          authorized.delete(source.id);
+          await db.query(
+            'UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL WHERE workspace_id=$1 AND id=$2',
+            [job.workspace_id, source.id],
+          );
+        }
+        c.invalid++;
+        continue;
+      }
+      try {
+        const p = normalizePost(raw, source.url);
+        if (
+          !p.timeVerified ||
+          !p.postedAt ||
+          Date.parse(p.postedAt) > Date.now() ||
+          Date.parse(p.postedAt) < job.created_at.getTime() - job.lookback_hours * 3600000
+        )
+          c.uncertain = true;
+      } catch {
+        c.invalid++;
+        continue;
+      }
+      if (await importPost(job.workspace_id, source, raw, db)) {
+        c.added++;
+        newPosts++;
+      } else c.duplicates++;
+      imported++;
+    }
+    for (const c of counters) {
+      await db.query(
+        `UPDATE intelligence_run_sources SET returned=returned+$3,new_posts=new_posts+$4,duplicate_posts=duplicate_posts+$5,
+   rejected=rejected+$6,skipped=skipped+$7,coverage=CASE WHEN $8 THEN 'uncertain' ELSE coverage END
+   WHERE run_id=$1 AND source_id=$2`,
+        [job.id, c.source.id, c.returned, c.added, c.duplicates, c.invalid, c.skipped, c.uncertain],
+      );
+    }
+    // Unattributable failures compromise the whole batch, even on earlier pages.
+    const partial =
+      orphan ||
+      offset + rows.length >= 500 ||
+      job.error_code === 'collection_coverage_uncertain' ||
+      job.error_code === 'unattributed_rows';
+    let warning = orphan ? 'unattributed_rows' : partial ? 'collection_coverage_uncertain' : null;
+    if (done) {
+      const receipts = await db.query(
+        `UPDATE intelligence_run_sources SET coverage=CASE
+     WHEN skipped>0 OR NOT(source_id=ANY($2::uuid[])) THEN 'paused'
+     WHEN rejected>0 THEN 'invalid' WHEN returned>=$3 THEN 'limited'
+     WHEN $4 OR coverage='uncertain' THEN 'uncertain' WHEN returned=0 THEN 'empty' ELSE 'covered' END
+     WHERE run_id=$1 RETURNING source_id,coverage`,
+        [job.id, [...authorized], job.depth, partial],
+      );
+      const covered = receipts.rows.filter((r) => r.coverage === 'covered').map((r) => r.source_id);
+      if (receipts.rows.some((r) => r.coverage === 'invalid')) warning = 'some_rows_rejected';
+      else if (!warning && covered.length !== sources.length) warning = 'collection_coverage_uncertain';
+      await db.query(
+        `UPDATE intelligence_run_sources SET covered_at=now() WHERE run_id=$1 AND coverage='covered'`,
+        [job.id],
+      );
+      // A successful but clipped result calls for one deeper window soon.
+      // Never accelerate a provider failure, charge warning or max-depth run.
+      if (job.requested_since && !partial && job.depth < 100) {
+        await db.query(
+          `UPDATE intelligence_sources g SET next_due_at=least(next_due_at,now()+interval '5 minutes')
+          FROM intelligence_run_sources x WHERE x.run_id=$1 AND x.source_id=g.id AND x.coverage='limited' AND g.workspace_id=$2`,
+          [job.id, job.workspace_id],
+        );
+      }
+      // Watermark is the start, never completion. Persist it with the final page.
+      await db.query(
+        `UPDATE intelligence_sources g SET checkpoint_at=r.created_at FROM intelligence_runs r
+    WHERE r.id=$1 AND g.id=ANY($2::uuid[]) AND g.workspace_id=r.workspace_id AND g.last_dispatch_at=r.created_at
+    AND (g.checkpoint_at IS NULL OR g.checkpoint_at<r.created_at)`,
+        [job.id, covered],
+      );
+    }
+    await db.query(
+      `UPDATE intelligence_runs SET dataset_total=$9,item_offset=item_offset+$3,imported=imported+$4,status=$5,error_code=coalesce($6,error_code),
+   new_posts=coalesce(new_posts,0)+$7,duplicate_posts=coalesce(duplicate_posts,0)+$8,lease_until=NULL,updated_at=now()
+   WHERE id=$1 AND lease_token=$2`,
+      [
+        job.id,
+        job.token,
+        rows.length,
+        imported,
+        done ? 'completed' : 'importing',
+        warning,
+        newPosts,
+        imported - newPosts,
+        total,
+      ],
+    );
+    return !done;
+  });
+}
+
+export async function collect() {
+  await reconcile();
+  let resume: string | undefined;
+  const until = Date.now() + 30000;
+  for (let step = 0; step < 7; step++) {
+    const job = await transaction((db) => lease(db, resume));
+    if (!job) return !!resume;
+    try {
+      if (job.status === 'starting') {
+        const r = await startCollection(urls(job), windowFor(job) ?? job.lookback_hours);
+        if ((r?.actId && r.actId !== MEMO_ACTOR_ID) || !providerId(r?.id) || !providerId(r?.defaultDatasetId))
+          throw Error('invalid_provider_identity');
+        await getDatabasePool().query(
+          `UPDATE intelligence_runs SET provider_id=$2,dataset_id=$3,status='running',
+     start_receipt='accepted',lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$4 AND status IN ('starting','unknown')`,
+          [job.id, r.id, r.defaultDatasetId, job.token],
+        );
+        if (!['SUCCEEDED', 'FAILED', 'TIMED-OUT', 'ABORTED'].includes(r.status)) return true;
+        // A fast finish may still carry preliminary billing. Give it a chance
+        // to settle within this cron call, then read the authenticated run.
+        const delay = Date.parse(r.finishedAt) + 10100 - Date.now();
+        if (job.requested_since && delay > 0 && delay <= 10100 && Date.now() + delay < until) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+      } else {
+        if (!providerId(job.provider_id) || !providerId(job.dataset_id)) throw Error('invalid_provider_identity');
+        if (!(job.status === 'running' ? await poll(job) : await page(job))) return true;
+      }
+      if (!job.requested_since || Date.now() > until) return true;
+      resume = job.id;
+    } catch (error) {
+      await failure(job, error);
+      return true;
+    }
+  }
+  return true;
+}

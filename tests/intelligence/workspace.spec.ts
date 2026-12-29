@@ -5,8 +5,9 @@ import {randomUUID} from 'node:crypto';
 const pool=new pg.Pool({connectionString:'postgresql://ta_test@127.0.0.1:55473/ta_reporting_browser_test',max:1}),ws='00000000-0000-4000-8000-000000000001';
 test.afterAll(async()=>pool.end());
 test('group setup, review, mobile layout and explicit prospect creation',async({page},info)=>{
+ await page.route(/^https?:\/\//,route=>new URL(route.request().url()).origin==='http://127.0.0.1:3170'?route.continue():route.abort());
  await pool.query('TRUNCATE intelligence_opportunities,intelligence_sources,intelligence_settings CASCADE');
- await page.goto('/sign-in');await page.getByLabel('Team email').fill('owner@example.test');await page.getByLabel('Password',{exact:true}).fill('Reporting-test-password-2026');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(/\/dashboard$/);
+ await page.goto('/sign-in');await page.getByLabel('Team email').fill('owner@example.test');await page.getByLabel('Password',{exact:true}).fill('Reporting-test-password-2026');await page.getByRole('button',{name:'Sign in',exact:true}).click();await expect(page).toHaveURL(/\/dashboard$/,{timeout:30000});
  await page.goto('/dashboard/intelligence');
  await expect(page.getByRole('heading',{name:'Social Opportunities',exact:true})).toBeVisible();
  await expect(page).toHaveTitle(/Social Opportunities/);
@@ -20,10 +21,18 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  }
  await result.click();
  await expect(page.getByRole('heading',{name:'Add your first public group when you’re ready'})).toBeVisible();await page.getByRole('button',{name:'Manage groups',exact:true}).click();await page.getByLabel('Group name',{exact:true}).fill('Synthetic business group');await page.getByLabel('Public group URL').fill('https://www.facebook.com/groups/12345/');await page.getByRole('button',{name:'Add group',exact:true}).click();await expect(page.getByText('Synthetic business group',{exact:true})).toBeVisible();
+ await expect(page.getByText('No active approval',{exact:true})).toBeVisible();
+ await page.getByText('Review permission and scheduling',{exact:true}).click();
+ await expect(page.getByLabel(/I authorize paid collection/)).not.toBeChecked();
+ await expect(page.getByLabel(/I verified this group is public/)).not.toBeChecked();
  await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect and qualify posts automatically')).not.toBeChecked();await expect(page.getByLabel('Monthly allowance ($)')).toHaveValue('50');await page.getByLabel('Collect every').selectOption('30');await page.getByRole('button',{name:'Save settings',exact:true}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
  await page.reload();await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect every')).toHaveValue('30');
  const src=(await pool.query('SELECT id FROM intelligence_sources WHERE workspace_id=$1',[ws])).rows[0].id,id=randomUUID();
- await pool.query(`INSERT INTO intelligence_opportunities(id,workspace_id,source_id,source_key,post_url,original_text,author_name,qualification_status,qualification,score,draft) VALUES($1,$2,$3,'synthetic','https://www.facebook.com/groups/12345/posts/777/','Our team retypes invoices every morning. Is there a way to automate this?','Synthetic prospect','completed',$4::jsonb,92,'What system receives your invoices today?')`,[id,ws,src,JSON.stringify({title:'Invoice automation for a busy operations team',score:92,category:'ai_automation',reason:'A business owner explicitly asks for help removing repetitive invoice entry.',evidence:'Our team retypes invoices every morning.',budget:'Unknown',suggestedComment:'What system receives your invoices today?',uncertainties:['Software and document volume are not confirmed.'],assessment:{signal:'operational_pain',solutionFit:92,buyingIntent:10,confidence:'high',problem:'Staff retype invoices every morning.',possibleHelp:'Document extraction with human review may reduce repeated entry.',discoveryQuestion:'Which system receives the invoices?',sourceCommentId:null}})]);
+ await pool.query(`INSERT INTO intelligence_opportunities(id,workspace_id,source_id,source_key,post_url,original_text,author_name,qualification_status,qualification,score,draft) VALUES($1,$2,$3,'synthetic','https://www.facebook.com/groups/12345/posts/777/','How do you handle billing at your business?','Synthetic topic starter','completed',$4::jsonb,92,'What system receives your invoices today?')`,[id,ws,src,JSON.stringify({title:'Invoice automation for a busy operations team',score:92,category:'ai_automation',reason:'A business owner explicitly asks for help removing repetitive invoice entry.',evidence:'Our team retypes invoices every morning.',budget:'Unknown',suggestedComment:'What system receives your invoices today?',uncertainties:['Software and document volume are not confirmed.'],assessment:{signal:'operational_pain',solutionFit:92,buyingIntent:10,confidence:'high',problem:'Staff retype invoices every morning.',possibleHelp:'Document extraction with human review may reduce repeated entry.',discoveryQuestion:'Which system receives the invoices?',postPurpose:'owner_need',sourceCommentId:'885'}})]);
+ const commentUrl='https://www.facebook.com/groups/12345/posts/777/?comment_id=885';
+ await pool.query(`UPDATE intelligence_opportunities SET posted_at=now()-interval '22 hours',time_verified=true,
+   event_at=now()-interval '3 minutes',event_discovered_at=now()-interval '1 minute',reviewed_at=now(),comments=$2::jsonb
+   WHERE id=$1`,[id,JSON.stringify([{id:'885',url:commentUrl,author:'Synthetic commenter',text:'Our team retypes invoices every morning. Is there a way to automate this?'}])]);
  await page.getByRole('button',{name:'Performance & health',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Is everything moving?'})).toBeVisible();
  await expect(page.getByText('Server worker switch is off',{exact:true}).first()).toBeVisible();
@@ -35,9 +44,29 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await page.screenshot({path:test.info().outputPath('intelligence-health-'+info.project.name+'.png'),fullPage:true});
  await page.getByRole('button',{name:'Review AI rejected',exact:true}).click();
  await expect(page.getByLabel('Show',{exact:true})).toHaveValue('irrelevant');
- await page.goto('/dashboard/intelligence?opportunity='+id);await expect(page.getByRole('heading',{name:'Invoice automation for a busy operations team'})).toBeVisible();await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('Buying intent');await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('10/100');await expect(page.getByText('Suggestion to verify',{exact:true})).toBeVisible();await page.getByLabel('Suggested comment',{exact:true}).fill('Which systems need to exchange these invoices?');await page.getByLabel('Progress',{exact:true}).selectOption('contacted');await page.getByLabel('Team notes').fill('Synthetic test only; no actual outreach.');await page.getByRole('button',{name:'Save review'}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
+ await page.goto('/dashboard/intelligence?opportunity='+id);await expect(page.getByRole('heading',{name:'Invoice automation for a busy operations team'})).toBeVisible();await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('Buying intent');await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('10/100');await expect(page.getByText('Suggestion to verify',{exact:true})).toBeVisible();
+ await expect(page.getByRole('link',{name:/Open relevant comment/})).toHaveAttribute('href',commentUrl);
+ await expect(page.getByText(/Comment · [34] min old · Discovery/)).toBeVisible();
+ await page.getByRole('button',{name:'Acknowledge',exact:true}).click();
+ const handoff=page.getByRole('region',{name:'Sales handoff'});
+ await expect(handoff.getByText('Acknowledged',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Jump to suggested reply'}).click();
+ await expect(page.getByLabel('Suggested comment',{exact:true})).toBeFocused();
+ await page.getByLabel('Suggested comment',{exact:true}).fill('Which systems need to exchange these invoices?');await page.getByLabel('Progress',{exact:true}).selectOption('contacted');await page.getByLabel('Team notes').fill('Synthetic test only; no actual outreach.');await page.getByRole('button',{name:'Save review'}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
+ await expect(handoff.getByText('Contacted',{exact:true})).toBeVisible();
+ await handoff.getByRole('button',{name:'Log reply received'}).click();
+ await expect(handoff.getByText('Reply received',{exact:true})).toBeVisible();
+ await handoff.getByText('Calls and meetings',{exact:true}).click();
+ await handoff.getByLabel(/Scheduled call time/).fill('2027-02-17T14:00');
+ await handoff.getByRole('button',{name:'Record booked call'}).click();
+ await expect(handoff.getByText(/Call booked for/)).toBeVisible();
+ await handoff.getByText('Link a matching LinkedIn discussion',{exact:true}).click();
+ await handoff.getByLabel('LinkedIn post URL').fill('https://www.linkedin.com/posts/test-activity-23456789-ab/');
+ await handoff.getByLabel(/I verified that this is the same conversation/).check();
+ await handoff.getByRole('button',{name:'Link thread'}).click();
+ await expect(handoff.getByRole('link',{name:/LinkedIn thread/})).toHaveAttribute('href','https://www.linkedin.com/feed/update/urn:li:activity:23456789/');
  await page.screenshot({path:test.info().outputPath('intelligence-'+info.project.name+'.png'),fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  const axe=await new AxeBuilder({page}).include('.intelligence').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(axe.violations).toEqual([]);
- await page.getByRole('button',{name:'Create or link prospect',exact:true}).click();await page.getByRole('button',{name:'Create prospect',exact:true}).click();await expect(page.getByRole('link',{name:'Open connected prospect'})).toBeVisible();expect((await pool.query('SELECT source FROM leads WHERE submission_id=$1',['intelligence:'+id])).rows[0].source).toBe('manual');
+ await page.getByRole('button',{name:'Create or link prospect',exact:true}).click();await expect(page.getByLabel('Contact name',{exact:true})).toHaveValue('Synthetic commenter');await page.getByRole('button',{name:'Create prospect',exact:true}).click();await expect(page.getByRole('link',{name:'Open connected prospect'})).toBeVisible();expect((await pool.query('SELECT source FROM leads WHERE submission_id=$1',['intelligence:'+id])).rows[0].source).toBe('manual');
 });

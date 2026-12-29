@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {getOptionalDashboardContext} from '@/lib/dashboard/data';
 import {AssistantError,json} from '@/lib/assistant/config';
 import {body,checkOrigin,endpoint,limitRequest} from '@/lib/assistant/http';
-import {workspace,saveSettings,source,updateOpportunity,prospect,searchProspects} from '@/lib/intelligence/service';
+import {workspace,saveSettings,source,updateOpportunity,prospect,searchProspects,salesEvent,authorizeSource,resumeProvider} from '@/lib/intelligence/service';
 import {statuses} from '@/lib/intelligence/contract';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -13,6 +13,9 @@ export async function GET(request:Request){return endpoint(async()=>{const c=awa
 export async function POST(request:Request){return endpoint(async()=>{checkOrigin(request,true);const c=await context();await limitRequest(request,'intelligence-write',30);const v=await body(request,20000);
  if(v.operation==='settings')await saveSettings(c,v);
  else if(v.operation==='source')await source(c,v);
+ else if(v.operation==='authorizeSource')await authorizeSource(c,v);
+ else if(v.operation==='resumeProvider')await resumeProvider(c,v);
+ else if(v.operation==='salesEvent')return json(await salesEvent(c,v));
  else if(v.operation==='review')await updateOpportunity(c,v);
  else if(v.operation==='prospect')return json({leadId:await prospect(c,v)});
  else throw new AssistantError('invalid_request','Unknown action.');return json({ok:true});});}

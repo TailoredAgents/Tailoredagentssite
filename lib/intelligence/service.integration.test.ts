@@ -1,3 +1,4 @@
+import {ApifyError} from './apify-error';
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {beforeAll,beforeEach,afterAll,describe,it,expect,vi} from 'vitest';
@@ -17,8 +18,8 @@ import {GET,POST} from '@/app/api/intelligence/route';
 const url=process.env.TEST_INTELLIGENCE_DATABASE_URL,ws='00000000-0000-4000-8000-000000000001',ws2='a07b7fd3-886e-432a-8abb-16d06180a889';
 function context(id:string,workspaceId=ws,role:DashboardContext['role']='owner'):DashboardContext{return {user:{id,name:id,email:id+'@example.test'},workspace:{id:workspaceId,slug:'test',name:'Synthetic'},role};}
 const owner=context('intel-owner'),member=context('intel-member',ws,'member'),viewer=context('intel-viewer',ws,'viewer'),other=context('intel-other',ws2);
-const group='https://www.facebook.com/groups/12345/',raw={inputUrl:group,url:group+'posts/777/',text:'Need invoice automation.',user:{id:'42',name:'Synthetic owner'},time:null,topComments:[]};
-const q={title:'Invoice automation',score:92,category:'ai_automation',reason:'Asked for help.',evidence:raw.text,budget:'Unknown',suggestedComment:'Which invoice system do you use?',uncertainties:['Scope unknown'],assessment:{signal:'operational_pain',solutionFit:92,buyingIntent:0,confidence:'high',problem:'Invoice entry takes staff time.',possibleHelp:'Explore document extraction with human review.',discoveryQuestion:'Which invoice system is used?',sourceCommentId:null}};
+const group='https://www.facebook.com/groups/12345/',raw={inputUrl:group,groupPrivacy:'Public group',url:group+'posts/777/',text:'Need invoice automation.',user:{id:'42',name:'Synthetic owner'},time:null,topComments:[]};
+const q={title:'Invoice automation',score:92,category:'ai_automation',reason:'Asked for help.',evidence:raw.text,budget:'Unknown',suggestedComment:'Which invoice system do you use?',uncertainties:['Scope unknown'],assessment:{postPurpose:'owner_need',purposeEvidence:raw.text,signal:'operational_pain',solutionFit:92,buyingIntent:0,confidence:'high',problem:'Invoice entry takes staff time.',possibleHelp:'Explore document extraction with human review.',discoveryQuestion:'Which invoice system is used?',sourceCommentId:null}};
 describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  let db:ReturnType<typeof getDatabasePool>,src:{id:string;url:string};
  beforeAll(async()=>{const u=new URL(url!);if(!['localhost','127.0.0.1'].includes(u.hostname)||u.pathname!=='/ta_intelligence_test'||u.search||u.hash)throw Error('Only local ta_intelligence_test is allowed.');vi.stubEnv('DATABASE_URL',url!);vi.stubEnv('BETTER_AUTH_URL','http://localhost:3100');vi.stubEnv('BETTER_AUTH_SECRET','synthetic-secret-'.repeat(4));vi.stubEnv('NODE_ENV','test');db=getDatabasePool();await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY)');for(const f of (await readdir('db/migrations')).filter(f=>f.endsWith('.sql')).sort()){if((await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount)continue;await db.query(await readFile('db/migrations/'+f,'utf8'));await db.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);}},30000);
@@ -26,9 +27,10 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  await db.query('TRUNCATE intelligence_spend,intelligence_settings,intelligence_sources,"user",leads,audit_logs,sms_numbers,request_rate_limits CASCADE');await db.query("INSERT INTO workspaces(id,slug,name,kind,status) VALUES($1,'intel-other','Other','internal','active') ON CONFLICT DO NOTHING",[ws2]);
  for(const c of [owner,member,viewer,other]){await db.query('INSERT INTO "user"(id,name,email) VALUES($1,$2,$3)',[c.user.id,c.user.name,c.user.email]);await db.query("INSERT INTO workspace_memberships(id,workspace_id,user_id,role,status) VALUES($1,$2,$3,$4,'active')",[randomUUID(),c.workspace.id,c.user.id,c.role]);}
  vi.stubEnv('LEAD_INTELLIGENCE_ENABLED','true');vi.stubEnv('APIFY_API_TOKEN','synthetic-only');vi.stubEnv('OPENAI_API_KEY','synthetic-only');fixture.cost.mockReset();fixture.context=owner;fixture.start.mockReset().mockResolvedValue({id:'run12345',defaultDatasetId:'dataset12345'});fixture.apify.mockReset();fixture.qualify.mockReset().mockResolvedValue({qualification:q,costMicros:2000});fixture.sms.mockReset().mockResolvedValue({sid:'SM'+'b'.repeat(32),status:'queued',accountSid:fixture.config.accountSid,from:fixture.config.phoneNumber,to:'+15005550009'});
- await source(owner,{url:group,name:'Synthetic group',enabled:true});src=(await workspace(owner)).sources[0];await saveSettings(owner,{...defaults,enabled:true,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
+ await source(owner,{url:group,name:'Synthetic group',enabled:true});src=(await workspace(owner)).sources[0];await approveTestGroups();await saveSettings(owner,{...defaults,enabled:true,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
  });
  afterAll(async()=>{await db?.end();delete (globalThis as {tailoredAgentsDatabasePool?:unknown}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();});
+ async function approveTestGroups(){await db.query("UPDATE intelligence_sources SET approval_ref='fictional public approval',approved_until=now()+interval '1 day' WHERE workspace_id=$1",[ws]);}
  async function opportunity(){await importPost(ws,src,raw);return (await workspace(owner)).items[0];}
  it('denies unauthenticated requests, wrong origins and viewer/admin bypass',async()=>{fixture.context=null;expect((await GET(new Request('http://localhost:3100/api/intelligence'))).status).toBe(401);fixture.context=owner;expect((await POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',headers:{origin:'https://evil.test'},body:'{}'}))).status).toBe(403);await expect(source(member,{url:group,name:'no',enabled:true})).rejects.toThrow();const o=await opportunity();await expect(updateOpportunity(viewer,{...o,status:'contacted'})).rejects.toThrow();});
  it('does not leak another workspace or stale membership',async()=>{const o=await opportunity();expect((await workspace(other,1,'all',o.id)).detail).toBeNull();expect((await workspace(other)).items).toHaveLength(0);await expect(prospect(other,{id:o.id,name:'No'})).rejects.toThrow();await db.query("UPDATE workspace_memberships SET status='suspended' WHERE user_id=$1",[owner.user.id]);await expect(workspace(owner)).rejects.toThrow();});
@@ -48,15 +50,16 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query('UPDATE intelligence_settings SET monthly_limit_micros=1510000');
   expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeNull();
  });
- it('uses one provider POST under concurrent workers, then imports and qualifies',async()=>{await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);expect(fixture.start).toHaveBeenCalledTimes(1);fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',usageTotalUsd:.02}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();await runIntelligenceWorker();const o=(await workspace(owner)).items[0];expect(o.qualification?.title).toBe(q.title);expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).used).toBe(.022);});
+ it('uses one provider POST under concurrent workers, then imports and qualifies',async()=>{await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);expect(fixture.start).toHaveBeenCalledTimes(1);fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.02}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset([raw]));await runIntelligenceWorker();await runIntelligenceWorker();const o=(await workspace(owner)).items[0];expect(o.qualification?.title).toBe(q.title);expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).used).toBe(.022);});
  it('accepts the daytime schedule and makes an interval change due without altering alert limits',async()=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
   await saveSettings(owner,{...defaults,enabled:true,interval_minutes:30});
   const settings=(await db.query('SELECT *,next_run_at<=now() due FROM intelligence_settings WHERE workspace_id=$1',[ws])).rows[0];
   expect(settings).toMatchObject({interval_minutes:30,due:true,minimum_score:80,monthly_limit_micros:'50000000',alerts_enabled:false});
  });
+ const dataset=(rows:unknown[],total=rows.length,offset=0)=>({rows,total,count:rows.length,offset});
  async function completeRun(rows:unknown[],cost=.02){
-  await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',usageTotalUsd:cost}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(rows);await runIntelligenceWorker();
+  await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:cost}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset(rows));await runIntelligenceWorker();
  }
  async function startNextRun(){
   fixture.start.mockResolvedValue({id:'run67890',defaultDatasetId:'dataset67890'});await db.query('UPDATE intelligence_settings SET next_run_at=now()');
@@ -65,15 +68,15 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect(fixture.start).toHaveBeenCalledTimes(2);
  }
  it('narrows the next scan after a complete import, counts duplicates and never requalifies them',async()=>{
-  await completeRun([raw]);await runIntelligenceWorker();expect(fixture.qualify).toHaveBeenCalledTimes(1);
+  await completeRun([story()]);await runIntelligenceWorker();expect(fixture.qualify).toHaveBeenCalledTimes(1);
   expect((await workspace(owner)).runs[0]).toMatchObject({new_posts:1,duplicate_posts:0,lookback_hours:48});
   await startNextRun();
   expect(fixture.start.mock.calls[1][1]).toBe(2);
-  fixture.apify.mockResolvedValueOnce({data:{id:'run67890',defaultDatasetId:'dataset67890',status:'SUCCEEDED',usageTotalUsd:.01}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();await runIntelligenceWorker();
+  fixture.apify.mockResolvedValueOnce({data:{id:'run67890',defaultDatasetId:'dataset67890',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.01}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset([raw]));await runIntelligenceWorker();await runIntelligenceWorker();
   expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).runs[0]).toMatchObject({new_posts:0,duplicate_posts:1});
  });
  it('records group-level scan evidence without inventing results for empty groups',async()=>{
-  await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'Empty group',enabled:true});
+  await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'Empty group',enabled:true});await approveTestGroups();
   await completeRun([raw,raw,{...raw,url:group+'posts/888/',text:''}]);
   const h=(await workspace(owner)).health;
   expect(h.groups.find(g=>g.id===src.id)).toMatchObject({measured_scans:1,returned:3,new_posts:1,duplicates:1,rejected_rows:1});
@@ -86,11 +89,11 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  });
  it('rolls back posts and counters together when page accounting fails',async()=>{
   await runIntelligenceWorker();
-  fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',usageTotalUsd:.02}});await runIntelligenceWorker();
+  fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.02}});await runIntelligenceWorker();
   await db.query("CREATE FUNCTION synthetic_intel_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic counter failure'; END $$");
   await db.query('CREATE TRIGGER synthetic_intel_failure BEFORE UPDATE ON intelligence_run_sources FOR EACH ROW EXECUTE FUNCTION synthetic_intel_failure()');
   try{
-   fixture.apify.mockResolvedValueOnce([raw]);await runIntelligenceWorker();
+   fixture.apify.mockResolvedValueOnce(dataset([raw]));await runIntelligenceWorker();
    expect((await workspace(owner)).items).toHaveLength(0);
    expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'failed',imported:0,newPosts:0});
    expect((await workspace(owner)).health.groups[0]).toMatchObject({returned:0,new_posts:0});
@@ -108,7 +111,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  });
  it('shows review filters and a truthful alert reason without changing post state',async()=>{
   const o=await opportunity();
-  await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',qualification=$2::jsonb,score=92 WHERE id=$1",[o.id,JSON.stringify(q)]);
+  await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',qualification=$2::jsonb,score=92,event_at=now(),draft='Which invoice system?' WHERE id=$1",[o.id,JSON.stringify(q)]);
   expect((await workspace(owner)).items[0].alert_reason).toBe('SMS alerts are switched off');
   await db.query("UPDATE intelligence_opportunities SET qualification=$2::jsonb,score=0 WHERE id=$1",[o.id,JSON.stringify({...q,category:'irrelevant'})]);
   expect((await workspace(owner,1,'irrelevant')).count).toBe(1);
@@ -119,13 +122,13 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect(fixture.sms).not.toHaveBeenCalled();
  });
  it('preserves a two-day initial window for a newly added group',async()=>{
-  await completeRun([raw]);await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'New group',enabled:true});
+  await completeRun([raw]);await source(owner,{url:'https://www.facebook.com/groups/98765/',name:'New group',enabled:true});await approveTestGroups();
   await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(48);
  });
- it.each(['charge','post limit','invalid row'])('advances bounded monitoring after %s warning while preserving its visibility',async reason=>{
+ it.each(['charge','post limit','invalid row'])('preserves the checkpoint after %s coverage warning',async reason=>{
   const rows=reason==='post limit'?Array.from({length:20},(_,i)=>({...raw,url:group+'posts/'+(800+i)+'/'})):reason==='invalid row'?[{...raw,inputUrl:'https://evil.test/'}]:[raw];
   await completeRun(rows,reason==='charge'?.5:.02);expect((await workspace(owner)).runs[0].error_code).toBeTruthy();
-  await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(2);
+  await startNextRun();expect(fixture.start.mock.calls[1][1]).toBe(48);
  });
  it('qualifies fresh posts before older backlog and preserves duplicate assessments',async()=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
@@ -155,25 +158,63 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  it.each(['Looking to hire an office assistant. We are getting really busy.','Documents have been stacking up in our office. What do you recommend?'])('allows a medium-confidence discovery alert at 65 without purchase intent: %s',async text=>{
   // Synthetic model assessment: verifies eligibility/delivery safeguards, not model judgment.
   await importPost(ws,src,{...raw,text});const o=(await workspace(owner)).items[0];
-  const discovery={...q,score:70,evidence:text,assessment:{...q.assessment,solutionFit:70,buyingIntent:0,confidence:'medium'}};
+  const discovery={...q,score:70,evidence:text,assessment:{...q.assessment,purposeEvidence:text,solutionFit:70,buyingIntent:0,confidence:'medium'}};
   await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=70,qualification=$2::jsonb,draft=$3 WHERE id=$1",[o.id,JSON.stringify(discovery),'What work is taking the most time right now?']);
   await saveSettings(owner,{...defaults,enabled:true,alerts_enabled:true,minimum_score:65,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
   await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
   const night=(await db.query("SELECT ((now() AT TIME ZONE 'America/New_York')::date+time '01:00') AT TIME ZONE 'America/New_York' AS time")).rows[0].time;
+  await db.query("UPDATE intelligence_opportunities SET event_at=$1",[night]);
   await runAlert(night);await db.query("UPDATE intelligence_spend SET reserved_micros=24900,actual_micros=24900 WHERE kind='sms'");expect(fixture.sms).toHaveBeenCalledTimes(1);expect(fixture.sms.mock.calls[0][0].text).toContain(raw.url);await runAlert(night);expect(fixture.sms).toHaveBeenCalledTimes(1);
   // Quiet hours are removed; the workspace's daily ceiling and shared budget remain.
   for(let i=0;i<5;i++){
    await importPost(ws,src,{...raw,url:group+'posts/'+(2000+i)+'/'});
    await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=70,qualification=$2::jsonb,draft='What work takes the most time?' WHERE post_url=$1",[group+'posts/'+(2000+i)+'/',JSON.stringify(discovery)]);
   }
+  await db.query("UPDATE intelligence_opportunities SET event_at=$1",[night]);
   for(let i=0;i<6;i++){await runAlert(night);await db.query("UPDATE intelligence_spend SET reserved_micros=24900,actual_micros=24900 WHERE kind='sms'");}
   expect(fixture.sms).toHaveBeenCalledTimes(5);
  });
  it('alerts on high fit despite zero buying intent, validates callbacks and never replays unknown sends',async()=>{const o=await opportunity();await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=92,qualification=$2::jsonb,draft=$3 WHERE id=$1",[o.id,JSON.stringify(q),q.suggestedComment]);await saveSettings(owner,{...defaults,enabled:true,alerts_enabled:true,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
  await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
- const noon=new Date();noon.setUTCHours(17);await Promise.all([runAlert(noon),runAlert(noon)]);expect(fixture.sms).toHaveBeenCalledTimes(1);const alert=(await db.query('SELECT * FROM intelligence_alerts')).rows[0];await expect(receiveIntelligenceAlertStatus(alert.id,{MessageSid:'SM'+'b'.repeat(32),MessageStatus:'delivered',AccountSid:'wrong',From:fixture.config.phoneNumber,To:'+15005550009'})).rejects.toThrow();
+ const noon=new Date();noon.setUTCHours(17);await db.query("UPDATE intelligence_opportunities SET event_at=$1",[noon]);await Promise.all([runAlert(noon),runAlert(noon)]);expect(fixture.sms).toHaveBeenCalledTimes(1);const alert=(await db.query('SELECT * FROM intelligence_alerts')).rows[0];await expect(receiveIntelligenceAlertStatus(alert.id,{MessageSid:'SM'+'b'.repeat(32),MessageStatus:'delivered',AccountSid:'wrong',From:fixture.config.phoneNumber,To:'+15005550009'})).rejects.toThrow();
  await receiveIntelligenceAlertStatus(alert.id,{MessageSid:'SM'+'b'.repeat(32),MessageStatus:'delivered',AccountSid:fixture.config.accountSid,From:fixture.config.phoneNumber,To:'+15005550009'});await receiveIntelligenceAlertStatus(alert.id,{MessageSid:'SM'+'b'.repeat(32),MessageStatus:'sent',AccountSid:fixture.config.accountSid,From:fixture.config.phoneNumber,To:'+15005550009'});expect((await db.query('SELECT status FROM intelligence_alerts')).rows[0].status).toBe('delivered');
  await db.query("UPDATE intelligence_alerts SET status='unknown'");await runAlert(noon);expect(fixture.sms).toHaveBeenCalledTimes(1);
+ });
+ it('deduplicates post aliases, ignores reactions and reviews a meaningful late comment only once',async()=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  const p={...raw,time:new Date(Date.now()-20*3600000).toISOString(),timeSource:'story'};
+  await importPost(ws,src,p);
+  await runIntelligenceWorker();
+  expect(fixture.qualify).toHaveBeenCalledTimes(1);
+  const alias={...p,inputUrl:src.url,facebookId:'98765',url:'https://www.facebook.com/groups/98765/permalink/777/'};
+  expect(await importPost(ws,src,alias)).toBe(false);
+  const comment={commentId:'99',text:'Our team keeps missing calls.',commentUrl:p.url+'?comment_id=99',timeSource:'comment',time:new Date(Date.now()-90000).toISOString()};
+  const thanks={...comment,commentId:'88',text:'Thank you!',commentUrl:p.url+'?comment_id=88'};
+  await importPost(ws,src,{...p,topComments:[thanks]});
+  await runIntelligenceWorker();expect(fixture.qualify).toHaveBeenCalledTimes(1);
+  const late={...p,topComments:[thanks,comment]};
+  fixture.qualify.mockResolvedValueOnce({qualification:{...q,evidence:comment.text,assessment:{...q.assessment,sourceCommentId:comment.commentId,purposeEvidence:comment.text}},costMicros:1000});
+  await importPost(ws,src,late);await runIntelligenceWorker();
+  await importPost(ws,src,p);await importPost(ws,src,late);await runIntelligenceWorker();
+  expect(fixture.qualify).toHaveBeenCalledTimes(2);
+  const rows=(await db.query('SELECT * FROM intelligence_opportunities')).rows;
+  expect(rows).toHaveLength(1);
+  expect(rows[0].event_at.toISOString()).toBe(comment.time);
+  expect(rows[0].event_discovered_at>=rows[0].event_at).toBe(true);
+  expect(rows[0].reviewed_at>=rows[0].event_discovered_at).toBe(true);
+ });
+ it('blocks stale, undated and already acknowledged threads, even on a fresh CRM import',async()=>{
+  const o=await opportunity();
+  await saveSettings(owner,{...defaults,enabled:true,alerts_enabled:true,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
+  await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
+  await db.query("UPDATE intelligence_opportunities SET qualification_status='completed',score=92,qualification=$2::jsonb,draft=$3 WHERE id=$1",[o.id,JSON.stringify(q),q.suggestedComment]);
+  expect(await runAlert()).toBe(false);
+  await db.query("UPDATE intelligence_opportunities SET event_at=now()-interval '19 hours'");
+  expect(await runAlert()).toBe(false);
+  await db.query("UPDATE intelligence_opportunities SET event_at=now()-interval '2 minutes'");
+  await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind,actor_user_id) VALUES ($1,$2,'acknowledged',$3)",[ws,o.id,owner.user.id]);
+  expect(await runAlert()).toBe(false);
+  expect(fixture.sms).not.toHaveBeenCalled();
  });
  async function costAlert(legacy=false){
   const o=await opportunity(),id=randomUUID();
@@ -229,4 +270,161 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await reconcileSmsCosts();expect((await workspace(owner))).toMatchObject({used:.6,confirmed:.6,pending:0});expect((await workspace(owner)).settings.enabled).toBe(false);
  });
 
+
+ async function adaptive(){
+  await db.query('UPDATE intelligence_settings SET adaptive=true');
+  await db.query('UPDATE intelligence_sources SET next_due_at=now()');
+ }
+ const story=()=>({...raw,timeSource:'story',time:new Date(Date.now()-60000).toISOString()});
+ async function scan(rows:unknown[],i=1,overrides:Record<string,unknown>={}){
+  const receipt={id:'run1000'+i,defaultDatasetId:'dataset1000'+i,status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',
+   startedAt:new Date(Date.now()-24000).toISOString(),finishedAt:new Date(Date.now()-11000).toISOString(),usageTotalUsd:.02,
+   chargedEventCounts:{'actor-start':1,post:rows.length},buildId:'build1234',...overrides};
+  fixture.start.mockResolvedValueOnce(receipt);
+  fixture.apify.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce(dataset(rows));
+  await runIntelligenceWorker();
+ }
+ it('imports and qualifies in one pass, stores the final charge, events and timing, without reclassifying overlaps',async()=>{
+  await adaptive();
+  const post=story();
+  await scan([post]);
+  const first=await workspace(owner);
+  expect(first.health.groups[0]).toMatchObject({covered:1,coverage:'covered',depth:8,authorized:true});
+  expect(first.health.runs[0]).toMatchObject({receipt:'accepted',cost:.02,build:'build1234',events:{post:1}});
+  expect(first.health.groups[0].checkpoint).toBe(first.health.runs[0].createdAt);
+  expect(first.health.outcomes.stages[0].count).toBe(1);
+  expect(first.health.outcomes.stages[0].median).toBeGreaterThan(.9);
+  expect(first.health.outcomes.stages[1].count).toBe(1);
+  expect(first.health.outcomes.stages[3].median).toBeNull();
+  await adaptive();await scan([post],2);
+  expect(fixture.qualify).toHaveBeenCalledTimes(1);
+  expect((await workspace(owner)).health.groups[0].duplicates).toBe(1);
+ });
+ it('clipped groups retain their checkpoint and grow independently of other groups',async()=>{
+  const second='https://www.facebook.com/groups/98765/';
+  await source(owner,{url:second,name:'Other',enabled:true});await approveTestGroups();await adaptive();
+  await scan([...Array.from({length:8},(_,i)=>({...story(),url:group+'posts/'+(10000+i)+'/'})),{...story(),inputUrl:second,url:second+'posts/1234567/'}]);
+  const h=(await workspace(owner)).health;
+  expect(h.groups.find(g=>g.id===src.id)).toMatchObject({coverage:'limited',checkpoint:null});
+  expect(h.groups.find(g=>g.id!==src.id)?.checkpoint).toBeTruthy();
+  expect(Date.parse(h.groups.find(g=>g.id===src.id)!.due!)-Date.now()).toBeLessThanOrEqual(301000);
+  await db.query("UPDATE intelligence_sources SET next_due_at=now() WHERE id=$1",[src.id]);
+  await runIntelligenceWorker();
+  expect(fixture.start.mock.calls[1][0]).toEqual([group]);
+  expect(fixture.start.mock.calls[1][1].depth).toBe(16);
+  expect(fixture.start.mock.calls[1][1].since).toBe(fixture.start.mock.calls[0][1].since);
+ });
+ it('keeps the prior checkpoint on empty, missing, old or ambiguous evidence and does not pay for an impossible gap',async()=>{
+  await adaptive();
+  await db.query("UPDATE intelligence_sources SET checkpoint_at=now()-interval '3 hours'");
+  const prior=(await workspace(owner)).health.groups[0].checkpoint;
+  await scan([]);
+  expect(fixture.start.mock.calls[0][1].hours).toBe(4);
+  expect((await workspace(owner)).health.groups[0]).toMatchObject({coverage:'empty',checkpoint:prior});
+  await adaptive();await scan([raw],2);
+  expect((await workspace(owner)).health.groups[0]).toMatchObject({coverage:'uncertain',checkpoint:prior});
+  await adaptive();await scan([{...story(),time:new Date(Date.now()-86400000).toISOString()}],3);
+  expect((await workspace(owner)).health.groups[0].checkpoint).toBe(prior);
+  await db.query("UPDATE intelligence_sources SET checkpoint_at=now()-interval '50 hours',next_due_at=now()");
+  await runIntelligenceWorker();
+  expect(fixture.start).toHaveBeenCalledTimes(3);
+  expect((await workspace(owner)).health.groups[0].gap).toBe(true);
+ });
+ it('excludes expired grants and revokes private sources without AI review',async()=>{
+  await adaptive();await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+  await runIntelligenceWorker();expect(fixture.start).not.toHaveBeenCalled();
+  await approveTestGroups();await scan([{...story(),groupPrivacy:'Private group'}]);
+  expect(fixture.qualify).not.toHaveBeenCalled();
+  expect((await workspace(owner)).health.groups[0]).toMatchObject({authorized:false,checkpoint:null});
+  expect((await db.query('SELECT 1 FROM intelligence_opportunities')).rowCount).toBe(0);
+ });
+ it('records explicit 402 as zero, latches billing block and does not try again on the next tick',async()=>{
+  await adaptive();fixture.start.mockRejectedValueOnce(new ApifyError(402));
+  await runIntelligenceWorker();await adaptive();await runIntelligenceWorker();
+  const h=(await workspace(owner)).health;
+  expect(h.runs[0]).toMatchObject({status:'failed',receipt:'http_402',cost:0,error:'apify_allowance'});
+  expect(h.collectionBlock).toContain('apify allowance');
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+ });
+ it('never releases a paid identity on GET failure or preliminary total',async()=>{
+  await adaptive();await runIntelligenceWorker();fixture.apify.mockRejectedValueOnce(new ApifyError(402));
+  await runIntelligenceWorker();
+  expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'running',cost:null,error:'apify_allowance'});
+  await db.query('UPDATE intelligence_runs SET lease_until=NULL');
+  fixture.apify.mockResolvedValueOnce({data:{actId:'k2EGGSGLdqsrWoS6q',id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',finishedAt:new Date().toISOString(),usageTotalUsd:0}});
+  await runIntelligenceWorker();
+  expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'running',cost:null});
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+ });
+ it('keeps an unresolved terminal cost held, with no checkpoint or new start',async()=>{
+  await adaptive();await scan([story()],1,{usageTotalUsd:null});await adaptive();await runIntelligenceWorker();
+  const h=(await workspace(owner)).health;
+  expect(h.runs[0].cost).toBeNull();expect(h.runs[0].held).toBeGreaterThan(0);
+  expect(h.groups[0].checkpoint).toBeNull();expect(fixture.start).toHaveBeenCalledTimes(1);
+  expect(h.runs[0].error).toBe('provider_cost_unknown');
+  await db.query('UPDATE intelligence_runs SET lease_until=NULL');
+  fixture.apify.mockReset().mockResolvedValueOnce({data:{id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q',status:'SUCCEEDED',usageTotalUsd:.012,startedAt:new Date(Date.now()-30000).toISOString(),finishedAt:new Date(Date.now()-14000).toISOString()}}).mockResolvedValueOnce(dataset([story()]));
+  await runIntelligenceWorker();
+  expect((await workspace(owner)).health.runs[0]).toMatchObject({cost:.012,status:'completed'});
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+ });
+ it('limits the initial cohort and enforces pilot review even after switching modes',async()=>{
+  await adaptive();
+  for(let i=1;i<=6;i++){await adaptive();await scan([story()],i);}
+  await db.query('UPDATE intelligence_settings SET adaptive=false,next_run_at=now()');
+  await runIntelligenceWorker();
+  expect(fixture.start).toHaveBeenCalledTimes(6);
+  expect((await workspace(owner)).settings.provider_block).toBe('pilot_review');
+ });
+ it('refuses a fourth pilot source before dispatch',async()=>{
+  for(const id of [87654,87655,87656])await source(owner,{url:'https://www.facebook.com/groups/'+id+'/',name:'Group '+id,enabled:true});
+  await approveTestGroups();await adaptive();await runIntelligenceWorker();
+  expect(fixture.start).not.toHaveBeenCalled();expect((await workspace(owner)).health.lastCollectionBlock).toBe('pilot_group_limit');
+ });
+
+ it('rejects a short page even when the actor marks the run successful',async()=>{
+   await adaptive();await runIntelligenceWorker();
+   const data={actId:'k2EGGSGLdqsrWoS6q',id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',startedAt:new Date(Date.now()-18000).toISOString(),finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.015};
+   fixture.apify.mockResolvedValueOnce({data}).mockResolvedValueOnce(dataset([story()],2));
+   await runIntelligenceWorker();
+   const h=(await workspace(owner)).health;
+   expect(h.runs[0]).toMatchObject({status:'failed',cost:.015,imported:0});expect(h.groups[0].checkpoint).toBeNull();
+   expect(fixture.qualify).not.toHaveBeenCalled();
+ });
+ it('reports separate delay stages, physical delivery and distinct milestones without treating a claim as a reply',async()=>{
+  await adaptive();
+  await db.query("UPDATE intelligence_sources SET tier='fast'");
+  await db.query("UPDATE intelligence_settings SET alerts_enabled=true");
+  await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
+  await scan([story()]);
+  expect(fixture.sms).toHaveBeenCalledTimes(1);
+  expect(fixture.sms.mock.calls[0][0].text).toContain(q.assessment.problem);
+  const id=(await workspace(owner)).items[0].id;
+  await db.query("UPDATE intelligence_alerts SET event_at=now()-interval '25 minutes',event_discovered_at=now()-interval '20 minutes',reviewed_at=now()-interval '17 minutes',accepted_at=now()-interval '13 minutes',delivered_at=now()-interval '7 minutes'");
+  await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind) VALUES($1,$2,'acknowledged')",[ws,id]);
+  let outcome=(await workspace(owner)).health.outcomes;
+  expect(outcome.conversations).toBe(0);expect(outcome.booked).toBe(0);
+  expect(outcome.stages.slice(2).map(s=>s.median)).toEqual([4,12,18,12,18]);
+  expect(outcome.stages[5].within).toBe(1);expect(outcome.stages[6].within).toBe(0);
+  await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind,scheduled_for) VALUES($1,$2,'replied',NULL),($1,$2,'booked',now()+interval '2 days')",[ws,id]);
+  outcome=(await workspace(owner)).health.outcomes;
+  expect(outcome).toMatchObject({conversations:1,booked:1,paid:.022,pending:.5});
+  const lead=await prospect(owner,{id,name:'Synthetic operator'});
+  expect((await workspace(owner)).health.outcomes).toMatchObject({linked:1,won:0});
+  await db.query("UPDATE leads SET status='won',converted_at=now() WHERE id=$1",[lead]);
+  expect((await workspace(owner)).health.outcomes).toMatchObject({linked:1,won:1});
+ });
+ it('retains a real charge from an unsuccessful run and never advances coverage',async()=>{
+  await adaptive();await scan([],1,{status:'FAILED',usageTotalUsd:.009});
+  const h=(await workspace(owner)).health;
+  expect(h.runs[0]).toMatchObject({status:'failed',provider:'FAILED',cost:.009});
+  expect(h.groups[0].checkpoint).toBeNull();expect(fixture.qualify).not.toHaveBeenCalled();
+ });
+ it('records a provider overage in full, pauses and prevents importing or spending again',async()=>{
+  await adaptive();await scan([story()],1,{usageTotalUsd:.09});
+  const view=await workspace(owner);
+  expect(view.settings).toMatchObject({enabled:false,provider_block:'provider_over_cap'});
+  expect(view.health.runs[0]).toMatchObject({status:'failed',cost:.09});
+  expect(view.health.groups[0].checkpoint).toBeNull();expect(fixture.qualify).not.toHaveBeenCalled();
+ });
 });

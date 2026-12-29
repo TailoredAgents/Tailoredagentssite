@@ -1,5 +1,6 @@
 import 'server-only';
-import {ACTOR,qualification,postPurposes,type Post} from './contract';
+import {ACTOR,facebookUrl,qualification,postPurposes,type Post} from './contract';
+import {ApifyError} from './apify-error';
 import {modelCost} from '@/lib/seo/config';
 import {QUALIFICATION_INSTRUCTIONS} from './qualification-policy';
 /** Byte bound also provides a conservative token ceiling, including non-Latin text. */
@@ -14,13 +15,56 @@ export async function boundedJson(response:Response,max=2_000_000){
  try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>max){await reader.cancel();throw Error('provider_response_too_large');}chunks.push(r.value);}}finally{reader.releaseLock();}
  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
-export async function apify(path:string,body?:unknown){
- const token=process.env.APIFY_API_TOKEN?.trim();if(!token)throw Error('apify_not_configured');
- return boundedJson(await fetch('https://api.apify.com/v2/'+path,{method:body?'POST':'GET',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20_000),cache:'no-store'}));
+export async function apify(path:string,body?:unknown,pagination=false){
+ const token=process.env.APIFY_API_TOKEN?.trim();if(!token)throw new ApifyError(401);
+ try {
+   const response=await fetch('https://api.apify.com/v2/'+path,{method:body?'POST':'GET',headers:{authorization:`Bearer ${token}`,'content-type':'application/json'},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20_000),cache:'no-store'});
+   if (!response.ok) {
+     await response.body?.cancel().catch(()=>{});
+     throw new ApifyError(response.status);
+   }
+   const payload=await boundedJson(response);
+   if(!pagination)return payload;
+   const header=(key:string)=>{
+     const value=response.headers.get('x-apify-pagination-'+key);
+     if(!value||!/^\d+$/.test(value)||!Number.isSafeInteger(Number(value)))throw Error('invalid_pagination');
+     return Number(value);
+   };
+   return {rows:payload,total:header('total'),offset:header('offset'),count:header('count')};
+ } catch(error) {
+   if(error instanceof ApifyError)throw error;
+   throw new ApifyError(null);
+ }
 }
-export async function startCollection(urls:string[],lookbackHours=48){
- if(!Number.isInteger(lookbackHours)||lookbackHours<2||lookbackHours>48)throw Error('invalid_collection_window');
- return (await apify(`actors/${ACTOR}/runs?maxTotalChargeUsd=0.5&timeout=300&restartOnError=false`,{startUrls:urls.map(url=>({url})),viewOption:'CHRONOLOGICAL',onlyPostsNewerThan:`${lookbackHours} hours`,maxItems:20,includeComments:true,fetchAllComments:false,includeCommentReplies:false,monitoringMode:false})).data;
+
+export type AdaptiveCollection = {since:string;hours:number;depth:number;holdMicros:number};
+
+/** memo23 accepts integer hours. The exact checkpoint stays local for overlap detection. */
+export function memoRequest(urls:string[], window:number|AdaptiveCollection=48){
+ const adaptive=typeof window!=='number';
+ const hours=adaptive?window.hours:window;
+ const depth=adaptive?window.depth:20;
+ const hold=adaptive?window.holdMicros:500000;
+ if(!Number.isInteger(hours)||hours<(adaptive?1:2)||hours>48||
+    (adaptive&&!Number.isFinite(Date.parse(window.since))))throw Error('invalid_collection_window');
+ if(!Number.isSafeInteger(depth)||depth<1||depth*urls.length>500||
+    !Number.isSafeInteger(hold)||hold<9500||hold>500000)throw Error('invalid_collection_limit');
+ const groups=urls.map(url=>facebookUrl(url,true));
+ if(!groups.length||groups.length>25||new Set(groups).size!==groups.length)throw Error('invalid_collection_sources');
+ return {
+   path:`actors/${ACTOR}/runs?maxTotalChargeUsd=${hold/1e6}&timeout=300&restartOnError=false${adaptive?'&waitForFinish=8':''}`,
+   input:{
+     startUrls:groups.map(url=>({url})),viewOption:'CHRONOLOGICAL',
+     ...(adaptive?{onlyPostsNewerThanHours:hours}:{onlyPostsNewerThan:`${hours} hours`}),
+     maxItems:depth,includeComments:true,fetchAllComments:false,includeCommentReplies:false,monitoringMode:false
+   }
+ };
+}
+export async function startCollection(urls:string[],window:number|AdaptiveCollection=48){
+ const {path,input}=memoRequest(urls,window);
+ const receipt=await apify(path,input);
+ if(!receipt?.data?.id)throw new ApifyError(null);
+ return receipt.data;
 }
 export async function qualifyPost(post:Post,focus:string){
  const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw Error('ai_not_configured');

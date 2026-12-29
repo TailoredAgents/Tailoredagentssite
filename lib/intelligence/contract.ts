@@ -8,7 +8,18 @@ export function facebookUrl(value:string,groupOnly=false){
  return `https://www.facebook.com/groups/${m[1]}${m[2]?'/posts/'+m[2]+'/':'/'}${!groupOnly&&/^\d+$/.test(u.searchParams.get('comment_id')||'')?'?comment_id='+u.searchParams.get('comment_id'):''}`;
 }
 const short=(v:unknown,n:number)=>typeof v==='string'?v.slice(0,n):'';
-export type Post={key:string;url:string;text:string;authorName:string;authorId:string;postedAt:string|null;timeVerified:boolean;comments:{id:string;text:string;author:string;url:string}[]};
+export type ThreadComment={id:string;text:string;author:string;url:string;authorId?:string;postedAt?:string|null;timeVerified?:boolean;firstSeenAt?:string|null};
+export type Post={key:string;url:string;text:string;authorName:string;authorId:string;postedAt:string|null;timeVerified:boolean;comments:ThreadComment[];candidateCommentIds?:string[]};
+function publicationTime(value?:string|null) {
+ // Require an explicit time zone. A date-only guess can incorrectly page someone.
+ if (!value || !/(?:Z| UTC|[+-]\d\d:?\d\d)$/i.test(value) || !Number.isFinite(Date.parse(value))) return null;
+ return new Date(value).toISOString();
+}
+export function canonicalPostId(url:string) {
+ const id = /\/posts\/([a-zA-Z0-9]+)\//.exec(facebookUrl(url))?.[1];
+ if (!id) throw Error('A direct post URL is required.');
+ return id;
+}
 export function normalizePost(raw:unknown,sourceUrl:string):Post{
  const r=z.object({url:z.string(),text:z.string().min(1),inputUrl:z.string().optional(),facebookId:z.string().optional(),legacyId:z.string().optional(),time:z.string().nullable().optional(),timeSource:z.string().optional(),user:z.object({id:z.string().optional(),name:z.string().optional()}).optional(),topComments:z.array(z.unknown()).optional()}).passthrough().parse(raw);
  const url=facebookUrl(r.url),source=facebookUrl(sourceUrl,true);
@@ -17,8 +28,21 @@ export function normalizePost(raw:unknown,sourceUrl:string):Post{
  const resolved=!!r.inputUrl&&facebookUrl(r.inputUrl,true)===source&&!!r.facebookId&&/^\d+$/.test(r.facebookId)&&url.startsWith(`https://www.facebook.com/groups/${r.facebookId}/`);
  if(!url.startsWith(source)&&!resolved)throw Error('Post does not belong to this source.');
  const key=url.split('?')[0];if(!/\/posts\//.test(key))throw Error('A direct post URL is required.');
- const comments=(r.topComments||[]).slice(0,20).flatMap(raw=>{try{const c=z.object({commentId:z.string(),text:z.string(),profileName:z.string().optional(),commentUrl:z.string()}).parse(raw);const cu=facebookUrl(c.commentUrl);if(cu.split('?')[0]!==key)return [];return [{id:c.commentId.slice(0,200),text:c.text.slice(0,1500),author:short(c.profileName,120),url:cu}];}catch{return [];}});
- return {key,url:key,text:r.text.slice(0,8000),authorName:short(r.user?.name,120),authorId:short(r.user?.id,200),postedAt:r.time&&Number.isFinite(Date.parse(r.time))?new Date(r.time).toISOString():null,timeVerified:r.timeSource==='story'&&!!r.time&&Number.isFinite(Date.parse(r.time)),comments};
+ const byId=new Map<string,ThreadComment>();
+ for(const rawComment of (r.topComments||[]).slice(0,20)){
+  try{
+   const c=z.object({commentId:z.string().trim().min(1).max(200),text:z.string().trim().min(1),profileName:z.string().nullish(),
+    profileId:z.string().nullish(),commentUrl:z.string(),time:z.string().nullish(),timeSource:z.string().nullish()}).parse(rawComment);
+   const cu=facebookUrl(c.commentUrl);
+   const linkedId=new URL(cu).searchParams.get('comment_id');
+   if(cu.split('?')[0]!==key || (linkedId && /^\d+$/.test(c.commentId) && linkedId!==c.commentId))continue;
+   const postedAt=publicationTime(c.time);
+   byId.set(c.commentId,{id:c.commentId,text:c.text.slice(0,1500),author:short(c.profileName,120),authorId:short(c.profileId,200),
+    url:cu,postedAt,timeVerified:!!postedAt&&c.timeSource==='comment'&&linkedId===c.commentId});
+  }catch{ /* Partial comments are optional. Never attribute a malformed link to this thread. */ }
+ }
+ const postedAt=publicationTime(r.time);
+ return {key,url:key,text:r.text.slice(0,8000),authorName:short(r.user?.name,120),authorId:short(r.user?.id,200),postedAt,timeVerified:r.timeSource==='story'&&!!postedAt,comments:[...byId.values()]};
 }
 export const signalLabels={direct_request:'Direct request',operational_pain:'Operational problem',repetitive_hiring:'Repetitive hiring duties',growth_bottleneck:'Growth bottleneck',integration_gap:'Disconnected systems',partnership:'Partnership potential',irrelevant:'Not relevant'} as const;
 export const postPurposes=['owner_need','referral_need','partnership_request','vendor_promotion','general_discussion','unclear'] as const;
@@ -41,7 +65,7 @@ export function qualification(value:unknown,p:Post,requireAssessment=false){
  if(a){
   if(a.purposeEvidence&&!(source?.text??p.text).includes(a.purposeEvidence))throw Error('qualification_purpose_evidence');
   // A vendor describing its audience's pain is not a prospect seeking our help.
-  if(a.postPurpose==='vendor_promotion'){q.category='irrelevant';a.signal='irrelevant';}
+  if(a.postPurpose==='vendor_promotion'||resolvedByAuthor(p,source?.authorId??(source?'':p.authorId),q.category==='ai_automation')){q.category='irrelevant';a.signal='irrelevant';}
   if((q.category==='irrelevant')!==(a.signal==='irrelevant'))throw Error('qualification_signal');
   if(q.category!=='irrelevant'&&(!a.possibleHelp.trim()||!a.discoveryQuestion.trim()))throw Error('qualification_hypothesis');
   // Latent problems can rank highly without purchase intent. Weak evidence stays below default SMS priority.
@@ -50,8 +74,23 @@ export function qualification(value:unknown,p:Post,requireAssessment=false){
  }
  return q;
 }
-export function alertText(title:string,draft:string,postUrl:string,crmUrl:string){
- // Keep the original post and review links intact, with a short editable draft.
- const safe=(s:string,n:number)=>s.replace(/[\r\n\t]+/g,' ').slice(0,n);
- return `TA opportunity: ${safe(title,50)}\nPost: ${facebookUrl(postUrl)}\nSuggested comment: ${safe(draft,120)}\nReview: ${crmUrl}`;
+export function resolvedByAuthor(post:Post,authorId:string,aiOffer=false) {
+ // Names are not identity. A competing vendor saying "solved" cannot close a request.
+ return !!authorId&&post.comments.some(c=>{
+  if(c.authorId!==authorId)return false;
+  const reply=c.text.trim().replace(/[’]/g,"'");
+  if(/^(?:thanks[ ,.!]+)?(?:solved|resolved|position filled|(?:i|we)(?:'ve| have)? (?:found someone|hired someone|got it covered)|no longer (?:needed|looking)|(?:please )?(?:stop contacting|do not contact|don't contact)|no (?:more )?(?:pitches|solicitations|vendors|DMs))\b/i.test(reply))return true;
+  return aiOffer&&/^(?:(?:no )?thanks[ ,.!]+)?(?:no AI|(?:i|we) (?:don't|do not) want (?:any )?AI|(?:(?:i'm|we're|i am|we are) )?not interested in AI)\b/i.test(reply);
+ });
+}
+export function alertText(problem:string,draft:string,postUrl:string,crmUrl:string,age='Age unknown',kind='Discovery'){
+ // Bound display text, preserving both links and an explicit human next step.
+ const source=facebookUrl(postUrl);
+ const render=(pain:string,reply:string)=>['TA '+kind+' / '+age,'Problem: '+pain,'Source: '+source,
+  'Suggested reply: '+reply,'Next: claim and review before replying. '+crmUrl].join('\n');
+ const safe=(s:string,n:number)=>s.replace(/[\r\n\t]+/g,' ').trim().slice(0,n).replace(/[\uD800-\uDBFF]$/,'');
+ // Long group slugs and direct comment links can leave less room for the draft.
+ const available=600-render('','').length;
+ const pain=safe(problem,Math.min(110,Math.max(35,Math.floor(available*.46))));
+ return render(pain,safe(draft,Math.min(130,Math.max(45,available-pain.length))));
 }

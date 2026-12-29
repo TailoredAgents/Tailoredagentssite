@@ -35,6 +35,15 @@ An agency genuinely seeking an implementation/white-label partner can be partner
 an agency advertising its own services is not a partnership opportunity merely because it exists.
 A separate commenter expressing their OWN genuine need under an ad may qualify: select that
 comment ID, quote that commenter and assess their purpose, not the advertiser's.
+When candidateCommentIds are supplied, look there first for a new, specific need. Revisit
+the original evidence only if no new participant has a legitimate request or pain point.
+Do not transfer urgency from a new reply to an older post. A new pitch, a tag or a reaction
+does not renew an earlier request. If the person seeking help has found a solution, declined
+contact, closed the request or asked vendors to stop, mark that person's need irrelevant.
+If the requester explicitly declines AI or wants a human-only service, do not propose an
+AI solution to that person. A separate request for non-AI software may still qualify.
+Keep a separate participant's genuine request distinct. Never treat a vendor's promotional
+response as the original author's resolution. Never infer authorship from a display name.
 
 Recognize these signals:
 - direct_request: explicitly seeking a solution or implementation partner.
@@ -122,6 +131,8 @@ Do not invent budgets, names, contact details, credentials, project values or wi
 Budget is "Unknown" unless a relevant solution budget is explicitly stated.
 
 Draft a helpful, specific conversational comment, not an unsolicited aggressive pitch.
+Put the exact operational friction in the first 110 characters of problem. Keep the first
+130 characters of suggestedComment useful on their own in a mobile review alert.
 Acknowledge the actual process/problem and ask one relevant question. Do not claim we have
 worked with this person, pretend to be applying for their job, or guarantee automation.
 For comment-sourced needs make the intended respondent clear. Do not disclose private context.

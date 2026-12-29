@@ -1,0 +1,209 @@
+import type { PoolClient } from 'pg';
+import { randomUUID } from 'node:crypto';
+import { reserve } from './service';
+import { collectionHours, collectionWindowOpen, nextCollectionAt } from './collection-policy';
+import { adaptiveDecision, batch, collectionHold } from './adaptive';
+
+export type Source = { id: string; url: string };
+export type Job = {
+  id: string;
+  workspace_id: string;
+  spend_id: string;
+  source_snapshot: Source[];
+  status: string;
+  token: string;
+  provider_id: string;
+  dataset_id: string;
+  item_offset: number;
+  dataset_total: number | null;
+  created_at: Date;
+  requested_since: Date | null;
+  lookback_hours: number;
+  depth: number;
+  hold_micros: number;
+  error_code: string | null;
+  read_failures: number;
+};
+export function windowFor(job: Job) {
+  return job.requested_since
+    ? {
+        since: job.requested_since.toISOString(),
+        hours: job.lookback_hours,
+        depth: job.depth,
+        holdMicros: job.hold_micros,
+      }
+    : undefined;
+}
+export async function lease(db: PoolClient, resume?: string): Promise<Job | undefined> {
+  const token = randomUUID();
+  // Terminal billing must still be read after pause. Imports require active processing.
+  const active = (
+    await db.query(
+      `SELECT r.* FROM intelligence_runs r JOIN intelligence_settings s ON s.workspace_id=r.workspace_id
+ JOIN workspaces w ON w.id=r.workspace_id WHERE (r.status='running' OR (r.status='importing' AND s.enabled AND w.status='active'))
+ AND (r.lease_until IS NULL OR r.lease_until<now()) AND ($1::uuid IS NULL OR r.id=$1)
+ ORDER BY r.updated_at LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,
+      [resume ?? null],
+    )
+  ).rows[0];
+  if (active) {
+    await db.query(
+      "UPDATE intelligence_runs SET lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",
+      [active.id, token],
+    );
+    return { ...active, token };
+  }
+  // A continuation must never initiate a second paid POST.
+  if (resume || !process.env.APIFY_API_TOKEN?.trim()) return;
+  const s = (
+    await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active'
+ WHERE s.enabled AND s.provider_block IS NULL AND (s.adaptive OR s.next_run_at<=now())
+ AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled
+   AND g.approval_ref IS NOT NULL AND g.approved_until>now() AND (NOT s.adaptive OR g.next_due_at<=now()))
+ AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown'))
+ ORDER BY s.collection_checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
+  ).rows[0];
+  if (!s) return;
+  const now = new Date(),
+    ws = s.workspace_id;
+  await db.query(
+    `UPDATE intelligence_settings SET next_run_at=$2,collection_checked_at=now(),collection_block_reason=NULL WHERE workspace_id=$1`,
+    [ws, s.adaptive ? now : nextCollectionAt(now, s.interval_minutes)],
+  );
+  async function block(reason: string) {
+    await db.query('UPDATE intelligence_settings SET collection_block_reason=$2 WHERE workspace_id=$1', [
+      ws,
+      reason,
+    ]);
+  }
+  if (!s.adaptive && !collectionWindowOpen(now, s.interval_minutes)) {
+    await block('outside_schedule');
+    return;
+  }
+  const pilot = !s.pilot_reviewed_at;
+  if (pilot) {
+    const counts = (
+      await db.query(
+        `SELECT count(*) starts,
+   (SELECT count(DISTINCT id) FROM (
+     SELECT x.source_id id FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id WHERE r.workspace_id=$1 AND x.since_at IS NOT NULL
+     UNION ALL SELECT id FROM intelligence_sources WHERE workspace_id=$1 AND enabled AND approved_until>now()
+   ) u) groups FROM intelligence_runs r WHERE workspace_id=$1 AND EXISTS(SELECT 1 FROM intelligence_run_sources a WHERE a.run_id=r.id AND a.since_at IS NOT NULL)`,
+        [ws],
+      )
+    ).rows[0];
+    if (Number(counts.starts) >= 6 || (Number(counts.groups) > 3 && Number(counts.starts) > 0)) {
+      await db.query("UPDATE intelligence_settings SET provider_block='pilot_review' WHERE workspace_id=$1", [ws]);
+      return;
+    }
+    if (Number(counts.groups) > 3) {
+      await block('pilot_group_limit');
+      return;
+    }
+  }
+  // Aggregate independently to avoid multiplying post, run and milestone counts.
+  const due = (
+    await db.query(
+      `WITH due AS MATERIALIZED (
+   SELECT g.* FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
+   AND (NOT $2 OR next_due_at<=now()) ORDER BY CASE WHEN $2 THEN next_due_at END,last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,id
+   LIMIT 100 FOR UPDATE
+ ) SELECT g.*,m.*,q.* FROM due g
+ LEFT JOIN LATERAL (
+   SELECT count(*) FILTER(WHERE x.coverage='covered') verified,
+   count(*) FILTER(WHERE x.coverage='empty') empty,
+   sum(x.new_posts) FILTER(WHERE x.coverage='covered') fresh,
+   max(x.returned) FILTER(WHERE r.created_at>=now()-interval '24 hours') peak,
+   bool_or(x.coverage='limited' AND r.created_at>=now()-interval '6 hours') clipped,
+   sum(sp.actual_micros/greatest(1,jsonb_array_length(r.source_snapshot))) micros
+   FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+   JOIN intelligence_spend sp ON r.spend_id=sp.id WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id AND r.created_at>=now()-interval '7 days'
+ ) m ON true LEFT JOIN LATERAL (
+   SELECT count(*) FILTER(WHERE o.score>=$3 AND o.qualification_status='completed' AND o.status<>'dismissed'
+    AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request')) useful,
+   count(*) FILTER(WHERE EXISTS(SELECT 1 FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind IN ('replied','booked','met','converted'))) conversations
+   FROM intelligence_opportunities o WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.created_at>=now()-interval '7 days'
+ ) q ON true ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
+      [ws, s.adaptive, s.minimum_score],
+    )
+  ).rows;
+  const plans = due.map((g) => ({
+    id: String(g.id),
+    url: String(g.url),
+    checkpoint: g.checkpoint_at as Date | null,
+    ...adaptiveDecision(
+      {
+        tier: g.tier,
+        verified: Number(g.verified),
+        empty: Number(g.empty),
+        newPosts: Number(g.fresh),
+        peak: Number(g.peak),
+        clipped: !!g.clipped,
+        useful: Number(g.useful),
+        conversations: Number(g.conversations),
+        estimatedMicros: Number(g.micros),
+        checkpoint: g.checkpoint_at,
+        first: g.first_window_at,
+      },
+      now,
+    ),
+  }));
+  const gaps = plans.filter((p) => p.gap);
+  if (s.adaptive && gaps.length) {
+    await db.query(
+      "UPDATE intelligence_sources SET next_due_at=now()+interval '6 hours' WHERE id=ANY($1::uuid[])",
+      [gaps.map((p) => p.id)],
+    );
+  }
+  const selected = s.adaptive ? batch(plans.filter((p) => !p.gap)) : plans.slice(0, 25);
+  if (!selected.length) {
+    await block('checkpoint_gap');
+    return;
+  }
+  const hours = s.adaptive
+    ? selected[0].hours
+    : collectionHours(
+        selected.map((g) => g.checkpoint),
+        now,
+      );
+
+  const depth = s.adaptive ? selected[0].depth : 20;
+  let hold = s.adaptive ? collectionHold(selected.length, depth) : 500000;
+  let spend = await reserve(db, ws, 'collection', hold);
+  while (!spend && s.adaptive && selected.length > 1) {
+    selected.pop();
+    hold = collectionHold(selected.length, depth);
+    spend = await reserve(db, ws, 'collection', hold);
+  }
+  if (!spend) {
+    await block('allowance');
+    return;
+  }
+  const since = s.adaptive ? new Date(Math.min(...selected.map((g) => g.since.getTime()))) : null;
+  const id = randomUUID(),
+    sources = selected.map(({ id, url }) => ({ id, url }));
+  const result = await db.query(
+    `INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,lease_token,lease_until,lookback_hours,new_posts,duplicate_posts,requested_since,depth,hold_micros)
+ VALUES($1,$2,$3,$4::jsonb,$5,now()+interval '2 minutes',$6,0,0,$7,$8,$9) RETURNING *`,
+    [id, ws, spend, JSON.stringify(sources), token, hours, since, depth, hold],
+  );
+  for (const g of selected) {
+    const cadence = s.adaptive ? g.cadence : s.interval_minutes === 30 ? null : s.interval_minutes;
+    await db.query(
+      'INSERT INTO intelligence_run_sources(run_id,source_id,since_at,cadence_minutes) VALUES($1,$2,$3,$4)',
+      [id, g.id, s.adaptive ? g.since : new Date(now.getTime() - hours * 3600000), cadence],
+    );
+    await db.query(
+      `UPDATE intelligence_sources SET last_dispatch_at=now(),cadence_minutes=$2,scan_depth=$3,
+    first_window_at=coalesce(first_window_at,$4),next_due_at=$5 WHERE id=$1`,
+      [
+        g.id,
+        cadence,
+        depth,
+        s.adaptive ? g.since : null,
+        s.adaptive ? g.nextDue : nextCollectionAt(now, s.interval_minutes),
+      ],
+    );
+  }
+  return { ...result.rows[0], token };
+}

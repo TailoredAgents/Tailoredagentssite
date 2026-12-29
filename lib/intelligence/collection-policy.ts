@@ -23,7 +23,7 @@ export function collectionWindowOpen(now: Date, intervalMinutes: number): boolea
   // Let the normal five-minute worker pick up the final 6 PM slot, including delays.
   return hour >= 9 && hour < 19;
 }
-/** Completed bounded scans advance even with coverage warnings; this is not an exhaustive archive. */
+/** Legacy lookback uses only successful, uncapped per-source checkpoints. */
 export function collectionHours(checkpoints: Array<Date | string | null>, now = new Date()): number {
   if (!checkpoints.length || checkpoints.some(value => !value)) return 48;
   const oldest = Math.min(...checkpoints.map(value => new Date(value!).getTime()));

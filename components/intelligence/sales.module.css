@@ -1,0 +1,31 @@
+.handoff {
+  border:1px solid var(--workspace-line);
+  border-radius:10px;
+  padding:16px;
+  margin-bottom:20px;
+  overflow-wrap:anywhere;
+}
+.handoff h3 {margin:0 0 6px}
+.handoff p {margin:6px 0 12px}
+.handoff ol {list-style:none;margin:12px 0;padding:0}
+.handoff li {
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:space-between;
+  gap:4px 10px;
+  padding:5px 0;
+  font-size:13px;
+}
+.handoff li span {color:var(--workspace-muted)}
+.controls {display:flex;gap:8px;flex-wrap:wrap}
+.group {border-top:1px solid var(--workspace-line);padding:16px 0;overflow-wrap:anywhere}
+.group > div {display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center}
+.group summary {cursor:pointer;font-weight:600;line-height:1.6}
+.group form {max-width:660px}
+.sourceList {margin-top:16px}
+.sourceList summary {padding:5px 0}
+.sourceList > label {max-width:500px}
+.handoff label.assertion,.group label.assertion {flex-direction:row;align-items:center;line-height:1.45}
+.handoff label.assertion input,.group label.assertion input {width:18px;height:18px;flex-shrink:0}
+.status {color:var(--workspace-muted);font-size:13px}
+.held {color:var(--workspace-danger);font-weight:600}

@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 29, 2026 · Social Opportunities** — [Adaptive collection and handoff](LEAD_INTELLIGENCE.md) uses migrations 0106–0108 and the existing worker, CRM, Vision runtime and internal SMS channel. Existing source records carry no new permission. Both schedules require current public collection approval. The [34-group preparation](SOCIAL_ROLLOUT.md) is provisional, disabled and independent of activation. Billing recovery, final research ordering, authorization and measured pilot evidence remain open. The [alternate provider](SOCIAL_PROVIDER_EVALUATION.md) has an offline adapter only.
+
 Reconciled November 10, 2026 against source through `dd09c09`, including the model release `99166c8`; the later relationship and operating-model releases are tracked in [their employee guide](OPERATING_MODEL_GUIDE.md) and [implementation plan](RELATIONSHIP_OPERATING_MODEL_PLAN.md). This is a source/documentation review. Deployment and test statements below cite recorded release evidence; they are not fresh production checks.
 
 ## Direction

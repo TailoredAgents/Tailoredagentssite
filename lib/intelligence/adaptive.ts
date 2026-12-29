@@ -1,0 +1,78 @@
+export type Tier = 'fast' | 'standard' | 'slow';
+export type Evidence = {
+  tier: Tier;
+  verified: number;
+  newPosts: number;
+  peak: number;
+  clipped: boolean;
+  useful: number;
+  conversations: number;
+  estimatedMicros: number;
+  empty: number;
+  checkpoint: Date | null;
+  first: Date | null;
+};
+const minute = 60000;
+const clock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  hour: 'numeric',
+  hourCycle: 'h23',
+});
+export function staffed(now: Date) {
+  const hour = Number(clock.format(now));
+  return hour >= 9 && hour < 18;
+}
+// Close a staffing gap at the next opening even across a DST transition.
+function nextDue(now: Date, cadence: number) {
+  const due = new Date(now.getTime() + cadence * minute);
+  if (!staffed(now) && staffed(due)) {
+    due.setUTCMinutes(0, 0, 0);
+    while (staffed(new Date(due.getTime() - 3600000))) due.setTime(due.getTime() - 3600000);
+  }
+  return due;
+}
+export function adaptiveDecision(g: Evidence, now: Date) {
+  const productive = g.conversations > 0 || g.useful >= 3;
+  const lowReturn =
+    g.conversations === 0 && g.useful === 0 && g.verified >= 6 && (g.newPosts <= 2 || g.estimatedMicros >= 150000);
+  const baseline = g.tier === 'fast' ? 15 : g.tier === 'slow' ? 180 : 60;
+  const normal = staffed(now)
+    ? productive
+      ? g.conversations
+        ? 10
+        : 15
+      : lowReturn
+        ? Math.min(360, baseline * 3)
+        : baseline
+    : productive || g.tier === 'fast'
+      ? 60
+      : g.tier === 'standard'
+        ? 180
+        : 360;
+  // Back off repeated unconfirmed reads without calling those groups quiet.
+  const cadence = !productive && g.empty >= 3 && g.verified === 0 ? Math.max(180, normal) : normal;
+  const since = g.checkpoint
+    ? new Date(g.checkpoint.getTime() - 2 * minute)
+    : (g.first ?? new Date(now.getTime() - 30 * minute));
+  // The actor rounds to whole hours. Retain the local overlap and detect impossible gaps.
+  const hours = Math.max(1, Math.ceil((now.getTime() - since.getTime() + 5 * minute) / 3600000));
+  const need = Math.max(
+    g.tier === 'fast' && g.verified < 3 ? 32 : 8,
+    Math.ceil(g.peak * (g.clipped ? 2 : 1.3)),
+    hours > 1 ? Math.min(40, 8 * hours) : 0,
+  );
+  const depth = [8, 16, 32, 64, 100].find((n) => n >= need) ?? 100;
+  return { cadence, nextDue: nextDue(now, cadence), depth, since, hours, gap: hours > 48 || since > now };
+}
+// This is a hard pre-authorization, not a price prediction. The runtime ledger
+// only settles the authenticated cost. Keep space for startup and comment events.
+export function collectionHold(count: number, depth: number) {
+  return Math.min(500000, 10000 + count * (25000 + depth * 1500));
+}
+export function batch<T extends { hours: number; depth: number }>(ordered: T[]) {
+  const head = ordered[0];
+  if (!head) return [];
+  return ordered
+    .filter((g) => g.hours === head.hours && g.depth === head.depth)
+    .slice(0, Math.min(25, Math.floor(400 / head.depth), Math.floor(490000 / (25000 + head.depth * 1500))));
+}
