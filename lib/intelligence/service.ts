@@ -48,7 +48,11 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const settings:Settings={...defaults,...saved,monthly_limit_micros:Number(saved?.monthly_limit_micros??defaults.monthly_limit_micros),recipient_user_id:admin?(saved?.recipient_user_id??previous?.user_id??''):'',recipient_phone:admin?(saved?.recipient_phone??previous?.phone??''):''};
  const where=filter==='active'?"o.status NOT IN ('dismissed','converted') AND (o.qualification IS NULL OR o.qualification->>'category'<>'irrelevant')":filter==='all'?'true':filter==='irrelevant'?"o.qualification->>'category'='irrelevant'":filter==='failed'?"o.qualification_status='failed'":'o.status=$2';
  const args=['active','all','irrelevant','failed'].includes(filter)?[ws]:[ws,filter];
- const select=`SELECT o.*,s.name source_name,a.status alert_status,sp.actual_micros alert_cost_micros,a.cost_error_code alert_cost_error,
+ // Revision fingerprints, confirmation candidates and worker leases stay server-side.
+ const select=`SELECT o.id,o.source_id,o.post_url,o.original_text,o.author_name,o.author_id,o.comments,
+    o.posted_at,o.time_verified,o.qualification_status,o.qualification,o.score,o.error_code,o.status,
+    o.draft,o.notes,o.revision,o.lead_id,o.created_at,o.reviewed_at,o.event_at,o.event_discovered_at,
+    s.name source_name,a.status alert_status,sp.actual_micros alert_cost_micros,a.cost_error_code alert_cost_error,
     (SELECT created_at FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind='acknowledged') acknowledged_at,
     (SELECT min(created_at) FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id) handled_at,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',e.kind,'actor',u.name,'recorded',e.created_at,'scheduled',e.scheduled_for)
@@ -168,7 +172,7 @@ export async function prospect(c:DashboardContext,input:unknown){const v=z.objec
    if(v.leadId&&v.leadId!==o.lead_id)throw new AssistantError('conflict','Another prospect has already been linked. Refresh to review it.',409);
    return o.lead_id as string;
  }
- if(v.revision!==undefined&&v.revision!==o.revision)throw new AssistantError('conflict','The opportunity changed. Refresh before linking a prospect.',409);
+ if((v.revision!==undefined||o.evidence_version>1)&&v.revision!==o.revision)throw new AssistantError('conflict','The opportunity changed. Refresh before linking a prospect.',409);
  let id=v.leadId;
  if(id){if(!(await db.query('SELECT 1 FROM leads WHERE workspace_id=$1 AND id=$2 AND anonymized_at IS NULL',[c.workspace.id,id])).rowCount)throw new AssistantError('not_found','Prospect unavailable.',404);}
  else {if(!v.name)throw new AssistantError('name','Confirm the contact’s name before creating a prospect.');

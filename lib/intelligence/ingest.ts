@@ -1,7 +1,7 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
-import {canonicalPostId, closingComment, normalizePost, type Qualification, type ThreadComment} from './contract';
+import {canonicalPostId, closingComment, closureKind, normalizePost, type Qualification, type ThreadComment} from './contract';
 import {transaction} from './service';
 
 type Source = {id:string;url:string};
@@ -10,7 +10,7 @@ type Writer = Pick<PoolClient,'query'>;
 // Prioritize newly observed replies as well as freshly published posts. No claim
 // of verified publication is made for undated comments here.
 export const reviewOrder = `CASE
-  WHEN cardinality(o.candidate_comment_ids)>0 THEN o.evidence_discovered_at
+  WHEN cardinality(o.candidate_comment_ids)>0 OR o.post_changed_at IS NOT NULL THEN o.evidence_discovered_at
   WHEN o.time_verified AND o.posted_at<=now() THEN o.posted_at
   ELSE o.created_at END DESC, o.id`;
 
@@ -49,39 +49,46 @@ export function mergeComments(old:ThreadComment[],incoming:ThreadComment[],newId
 async function observeComments(db:Writer,opportunityId:string,old:ThreadComment[],comments:ThreadComment[],observedAt?:Date){
   const input=comments.map(c=>({
     id:c.id,body:c.text,actor:c.authorId||null,meaningful:substantiveComment(c.text),
-    closing:closingComment(c.text,true),published:c.timeVerified?c.postedAt:null
+    closure:closureKind(c.text,true),published:c.timeVerified?c.postedAt:null
   }));
-  // The opportunity row lock serializes observations. Use the run start for
-  // ordering and preserve publication and first discovery on every edit.
-  // The outer join sees the statement's pre-write receipt, including whether
-  // the superseded evidence was substantive after it rotated out of context.
+  // The parent lock serializes this batch. Advance the observation watermark
+  // even for unchanged text, without counting that as a new review or edit.
   const result=await db.query(`WITH incoming AS (
-    SELECT * FROM jsonb_to_recordset($2::jsonb)
-      AS c(id text,body text,actor text,meaningful boolean,closing boolean,published timestamptz)
-  ), stored AS (
-    INSERT INTO intelligence_seen_comments AS seen
-      (opportunity_id,comment_id,first_seen_at,text_hash,author_hash,meaningful,published_at,last_observed_at)
-    SELECT $1,id,now(),intelligence_comment_fingerprint(body),sha256(convert_to(actor,'UTF8')),
-           meaningful,published,coalesce($3::timestamptz,clock_timestamp()) FROM incoming
-    ON CONFLICT (opportunity_id,comment_id) DO UPDATE SET
-      version=seen.version+CASE WHEN seen.text_hash IS NULL THEN 0 ELSE 1 END,
-      prior_hashes=CASE WHEN seen.text_hash IS NULL THEN seen.prior_hashes
-        ELSE array_prepend(seen.text_hash,seen.prior_hashes[1:15]) END,
-      text_hash=excluded.text_hash,meaningful=excluded.meaningful,
-      author_hash=coalesce(seen.author_hash,excluded.author_hash),
-      last_observed_at=excluded.last_observed_at,
-      changed_at=CASE WHEN seen.text_hash IS NOT NULL THEN now() ELSE seen.changed_at END
-    WHERE seen.text_hash IS DISTINCT FROM excluded.text_hash
-      AND (seen.author_hash IS NULL OR excluded.author_hash IS NULL OR seen.author_hash=excluded.author_hash)
-      AND (seen.last_observed_at IS NULL OR seen.last_observed_at<=excluded.last_observed_at)
-      AND (NOT (excluded.text_hash=ANY(seen.prior_hashes)) OR
-        EXISTS(SELECT 1 FROM incoming i WHERE i.id=excluded.comment_id AND i.closing))
+    SELECT c.*,intelligence_comment_fingerprint(body) AS fingerprint,
+      sha256(convert_to(actor,'UTF8')) AS speaker,coalesce($3::timestamptz,clock_timestamp()) AS observed
+    FROM jsonb_to_recordset($2::jsonb)
+      AS c(id text,body text,actor text,meaningful boolean,closure text,published timestamptz)
+  ), compared AS (
+    SELECT i.*,s.comment_id IS NOT NULL AS existing,s.text_hash IS NOT NULL AS known,
+      s.meaningful AS previous_meaningful,
+      intelligence_revision_action(s.text_hash,s.prior_hashes,s.candidate_hash,i.fingerprint,
+        s.last_observed_at,i.observed,i.closure IS NOT NULL,
+        $3 IS NOT NULL AND NOT s.contact_declined AND s.author_hash=i.speaker AND s.published_at=i.published) AS action
+    FROM incoming i LEFT JOIN intelligence_seen_comments s ON s.opportunity_id=$1 AND s.comment_id=i.id
+    WHERE s.author_hash IS NULL OR i.speaker IS NULL OR s.author_hash=i.speaker
+  ), observed AS (
+    UPDATE intelligence_seen_comments s SET
+      last_observed_at=c.observed,
+      candidate_hash=CASE WHEN c.action='confirm' THEN c.fingerprint END,
+      contact_declined=CASE WHEN c.action='replace' THEN coalesce(s.contact_declined,false) OR c.closure IS NOT DISTINCT FROM 'declined' ELSE s.contact_declined END,
+      author_hash=coalesce(s.author_hash,c.speaker),
+      text_hash=CASE WHEN c.action='replace' THEN c.fingerprint ELSE s.text_hash END,
+      meaningful=CASE WHEN c.action='replace' THEN c.meaningful ELSE s.meaningful END,
+      version=s.version+CASE WHEN c.action='replace' AND c.known THEN 1 ELSE 0 END,
+      prior_hashes=CASE WHEN c.action='replace' AND c.known THEN array_prepend(s.text_hash,s.prior_hashes[1:15]) ELSE s.prior_hashes END,
+      changed_at=CASE WHEN c.action='replace' AND c.known THEN now() ELSE s.changed_at END
+    FROM compared c WHERE s.opportunity_id=$1 AND s.comment_id=c.id AND c.action<>'ignore'
+    RETURNING s.comment_id,s.first_seen_at,s.published_at,s.changed_at
+  ), added AS (
+    INSERT INTO intelligence_seen_comments
+      (opportunity_id,comment_id,first_seen_at,text_hash,author_hash,meaningful,published_at,last_observed_at,contact_declined)
+    SELECT $1,id,now(),fingerprint,speaker,meaningful,published,observed,closure IS NOT DISTINCT FROM 'declined'
+    FROM compared WHERE NOT existing
     RETURNING comment_id,first_seen_at,published_at,changed_at
   )
-  SELECT s.*,prev.meaningful AS previous_meaningful,
-    prev.comment_id IS NOT NULL AS existing,prev.text_hash IS NOT NULL AS known
-  FROM stored s LEFT JOIN intelligence_seen_comments prev
-    ON prev.opportunity_id=$1 AND prev.comment_id=s.comment_id`,[opportunityId,JSON.stringify(input),observedAt??null]);
+  SELECT r.*,c.previous_meaningful,c.existing,c.known
+  FROM (SELECT * FROM observed UNION ALL SELECT * FROM added) r JOIN compared c ON c.id=r.comment_id
+  WHERE c.action='replace'`,[opportunityId,JSON.stringify(input),observedAt??null]);
   const prior=new Map(old.map(c=>[c.id,c]));
   const receipts=new Map(result.rows.map(row=>[row.comment_id,row]));
   const edits=new Set<string>();
@@ -102,26 +109,60 @@ async function observeComments(db:Writer,opportunityId:string,old:ThreadComment[
   return {incoming,edits};
 }
 
+// Keep the original publication, discovery and canonical source identity.
+// Lock before comparing so simultaneous imports see the last committed edit.
+async function observePost(db:Writer,workspaceId:string,source:Source,postId:string,p:ReturnType<typeof normalizePost>,observedAt?:Date) {
+  const result=await db.query(`WITH locked AS (
+    SELECT id,post_prior_hashes,post_candidate_hash,post_contact_declined,author_id,posted_at,time_verified,
+      intelligence_comment_fingerprint(original_text) AS previous,
+      intelligence_comment_fingerprint($4) AS incoming,
+      coalesce(post_last_observed_at,created_at) AS last_run,
+      coalesce($5::timestamptz,clock_timestamp()) AS observed
+    FROM intelligence_opportunities
+    WHERE workspace_id=$1 AND canonical_post_id=$2 AND source_id=$3 AND status<>'converted'
+      AND (author_id='' OR $6='' OR author_id=$6)
+    FOR UPDATE
+  ), compared AS (
+    SELECT *,intelligence_revision_action(previous,post_prior_hashes,post_candidate_hash,incoming,
+      last_run,observed,$7::text IS NOT NULL,$5 IS NOT NULL AND NOT post_contact_declined AND author_id<>'' AND author_id=$6
+        AND time_verified AND posted_at=$8::timestamptz) AS action
+    FROM locked WHERE observed>=last_run
+  )
+  UPDATE intelligence_opportunities o SET
+    post_last_observed_at=c.observed,
+    post_contact_declined=CASE WHEN c.action='replace' THEN coalesce(o.post_contact_declined,false) OR $7 IS NOT DISTINCT FROM 'declined' ELSE o.post_contact_declined END,
+    post_candidate_hash=CASE WHEN c.action='confirm' THEN c.incoming WHEN c.action='ignore' THEN o.post_candidate_hash END,
+    post_prior_hashes=CASE WHEN c.action='replace' THEN array_prepend(c.previous,o.post_prior_hashes[1:15]) ELSE o.post_prior_hashes END,
+    post_version=o.post_version+CASE WHEN c.action='replace' THEN 1 ELSE 0 END,
+    post_changed_at=CASE WHEN c.action='replace' THEN now() ELSE o.post_changed_at END,
+    original_text=CASE WHEN c.action='replace' THEN $4 ELSE o.original_text END
+  FROM compared c WHERE o.id=c.id
+  RETURNING o.id,o.comments,o.candidate_comment_ids,o.author_id,c.action='replace' AS changed,
+    o.qualification->'assessment'->>'sourceCommentId' AS selected_comment_id`,
+    [workspaceId,postId,source.id,p.text,observedAt??null,p.authorId,closureKind(p.text,true),p.timeVerified?p.postedAt:null]);
+  return result.rows[0];
+}
+
 export async function importPost(workspaceId:string,source:Source,raw:unknown,db?:Writer,observedAt?:Date):Promise<boolean> {
   if (!db) return transaction(client=>importPost(workspaceId,source,raw,client,observedAt));
   const p=normalizePost(raw,source.url);
   const postId=canonicalPostId(p.url);
   const created=await db.query(`INSERT INTO intelligence_opportunities
-   (id,workspace_id,source_id,source_key,canonical_post_id,post_url,original_text,author_name,author_id,posted_at,time_verified)
-   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING RETURNING id,created_at`,
-   [randomUUID(),workspaceId,source.id,p.key,postId,p.url,p.text,p.authorName,p.authorId,p.postedAt,p.timeVerified]);
+   (id,workspace_id,source_id,source_key,canonical_post_id,post_url,original_text,author_name,author_id,posted_at,time_verified,post_last_observed_at,post_contact_declined)
+   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,coalesce($12,clock_timestamp()),$13) ON CONFLICT DO NOTHING RETURNING id`,
+   [randomUUID(),workspaceId,source.id,p.key,postId,p.url,p.text,p.authorName,p.authorId,p.postedAt,p.timeVerified,observedAt??null,closureKind(p.text,true)==='declined']);
   const inserted=created.rows.length===1;
-  if (!p.comments.length) return inserted;
-  const o=created.rows[0]??(await db.query(`SELECT id,comments,candidate_comment_ids,author_id,
-    qualification->'assessment'->>'sourceCommentId' AS selected_comment_id FROM intelligence_opportunities
-    WHERE workspace_id=$1 AND canonical_post_id=$2 FOR UPDATE`,[workspaceId,postId])).rows[0];
-  if (!o) throw Error('canonical_post_missing');
-  const {incoming,edits}=await observeComments(db,o.id,o.comments??[],p.comments,observedAt);
-  if(!incoming.length)return inserted;
+  if (inserted&&!p.comments.length) return true;
+  const o=created.rows[0]??await observePost(db,workspaceId,source,postId,p,observedAt);
+  if (!o) return false;
+  const {incoming,edits}=p.comments.length
+    ? await observeComments(db,o.id,o.comments??[],p.comments,observedAt)
+    : {incoming:[],edits:new Set<string>()};
+  if(!incoming.length&&!o.changed)return inserted;
   const selected=o.comments?.find((c:ThreadComment)=>c.id===o.selected_comment_id);
   const speakers=new Set<string>([o.author_id||p.authorId,selected?.authorId].filter(Boolean));
   const merged=mergeComments(o.comments??[],incoming,new Set(incoming.map(c=>c.id)),o.candidate_comment_ids??[],edits,speakers);
-  if (!inserted&&!merged.changed) return false;
+  if (!inserted&&!o.changed&&!merged.changed) return false;
   // Keep a running lease valid for cost settlement. Its result will be discarded
   // if another observation arrived, and the updated snapshot gets one new review.
   await db.query(`UPDATE intelligence_opportunities SET comments=$2::jsonb,candidate_comment_ids=$3,
@@ -130,22 +171,22 @@ export async function importPost(workspaceId:string,source:Source,raw:unknown,db
     qualification=NULL,score=NULL,reviewed_at=NULL,event_at=NULL,event_discovered_at=NULL,
     qualification_status=CASE WHEN qualification_status='working' THEN 'working' ELSE 'pending' END,
     error_code=CASE WHEN qualification_status='working' THEN 'review_superseded' END,updated_at=now()
-    WHERE id=$1 AND status NOT IN ('dismissed','converted')`,
+    WHERE id=$1 AND status<>'converted'`,
    [o.id,JSON.stringify(merged.comments),inserted?[]:merged.pending,inserted?0:1]);
   return inserted;
 }
 
 type ReviewLease={
   id:string; token:string; revision:number; evidence_version:number; comments:ThreadComment[];
-  posted_at:Date|null; time_verified:boolean; created_at:Date;
+  posted_at:Date|null; time_verified:boolean; created_at:Date; post_changed_at?:Date|null;
 };
-export function selectedEvent(job:Pick<ReviewLease,'comments'|'posted_at'|'time_verified'|'created_at'>,id?:string|null) {
+export function selectedEvent(job:Pick<ReviewLease,'comments'|'posted_at'|'time_verified'|'created_at'|'post_changed_at'>,id?:string|null) {
   const comment=id?job.comments.find(c=>c.id===id):undefined;
   const discovered=id?comment?.firstSeenAt:job.created_at;
   const published=id?(comment?.timeVerified?comment.postedAt:null):(job.time_verified?job.posted_at:null);
   // A missing, future or conflicting time can never grant alert eligibility.
   const valid=published && discovered && new Date(published).getTime()<=new Date(discovered).getTime();
-  return {at:valid?published:null,discovered:comment?.changedAt??discovered??null};
+  return {at:valid?published:null,discovered:(id?comment?.changedAt:job.post_changed_at)??discovered??null};
 }
 
 export async function finishReview(db:Writer,job:ReviewLease,q:Qualification) {
