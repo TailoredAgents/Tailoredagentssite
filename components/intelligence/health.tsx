@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { runReceipt } from '@/lib/intelligence/run-receipt';
 import type { Workspace } from '@/lib/intelligence/service';
 
 const date = (v: string | null) =>
@@ -278,7 +279,7 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
       <section className="intel-panel">
         <h2>What each scan returned</h2>
         <p>
-          Latest 12 attempts. Costs apply to the entire shared run; exact costs per group are not available.
+          Latest 12 attempts. Costs apply to the entire shared run. Individual group prices are unavailable.
           Coverage warnings mean some posts may not have been collected.
         </p>
         {h.runs.length ? (
@@ -288,13 +289,11 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
                 {date(r.createdAt)} · {r.status} · {r.newPosts ?? '?'} new / {r.duplicates ?? '?'} repeated
               </summary>
               <p>
-                {r.cost === null
-                  ? `$${r.held.toFixed(2)} pending reservation`
-                  : `$${r.cost.toFixed(4)} provider-reported cost`}
+                {runReceipt(r).amount}
                 {r.error ? ` · ${r.error.replaceAll('_', ' ')}` : ''}
               </p>
               <p>
-                {r.receipt || 'Start unverified'} · {r.provider || r.status} · depth {r.depth} · $
+                {runReceipt(r).start} · {r.provider || r.status} · depth {r.depth} · $
                 {r.cap.toFixed(3)} cap{r.build ? ' · build ' + r.build : ''}
                 {r.since ? ' · requested since ' + date(r.since) : ''}
                 {r.recoveryAt ? ' · history checked ' + date(r.recoveryAt) : ''}
