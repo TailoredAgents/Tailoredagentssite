@@ -18,9 +18,13 @@ export async function saveProgram(c:DashboardContext,input:unknown){const v=prog
  const id=randomUUID(),fingerprint=digest(JSON.stringify({settings:v.settings,templates:v.templates}));
  await db.query('INSERT INTO crm_agent_programs(id,workspace_id,version,mode,settings,templates,fingerprint,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[id,c.workspace.id,version,v.mode,v.settings,v.templates,fingerprint,c.user.id]);await event(db,c.workspace.id,'program_drafted',id,c.user.id);return {id};
  });});}
-export async function approveProgram(c:DashboardContext,input:unknown){const v=z.object({id:z.uuid(),fingerprint:z.string().length(64),confirm:z.literal(true)}).parse(input);return finance(c,true,async(db,role)=>{owner(role);const p=(await db.query('SELECT * FROM crm_agent_programs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[c.workspace.id,v.id])).rows[0];if(!p||p.fingerprint!==v.fingerprint)fail('Review the current template and policy version.');if(p.approved_at)return;
+// Recreate the canonical field order after the Postgres JSONB round trip.
+function verifiedProgram(p:{settings:unknown;templates:unknown;fingerprint:string}){
  const settings=programSettingsSchema.parse(p.settings),templates=templateSchema.parse(p.templates);
- if(digest(JSON.stringify({settings,templates}))!==v.fingerprint)fail('The saved settings or wording changed. Save a new version for review.');
+ if(digest(JSON.stringify({settings,templates}))!==p.fingerprint)fail('The saved settings or wording changed. Save a new version for review.');
+ return {settings,templates};
+}
+export async function approveProgram(c:DashboardContext,input:unknown){const v=z.object({id:z.uuid(),fingerprint:z.string().length(64),confirm:z.literal(true)}).parse(input);return finance(c,true,async(db,role)=>{owner(role);const p=(await db.query('SELECT * FROM crm_agent_programs WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[c.workspace.id,v.id])).rows[0];if(!p||p.fingerprint!==v.fingerprint)fail('Review the current template and policy version.');const {templates}=verifiedProgram(p);if(p.approved_at)return;
  await checkProgram(templates);await db.query('UPDATE crm_agent_programs SET approved_by=$2,approved_at=now() WHERE id=$1',[p.id,c.user.id]);await event(db,c.workspace.id,'program_approved',p.id,c.user.id,{fingerprint:p.fingerprint});});}
 export async function saveIdentity(c:DashboardContext,input:unknown){const v=identityInput.parse(input);return finance(c,true,async db=>once(db,c,'agent_identity',v.requestId,v,()=>insertIdentity(db,c,v)));}
 export async function insertIdentity(db:PoolClient,c:DashboardContext,v:z.infer<typeof identityInput>){
@@ -38,8 +42,9 @@ export async function insertAgreement(db:PoolClient,c:DashboardContext,v:z.infer
    WHERE m.workspace_id=$1 AND m.user_id=$2 AND m.status='active' AND m.role IN ('owner','admin','member')
    AND NOT EXISTS(SELECT 1 FROM crm_agent_departures d WHERE d.identity_id=$3) FOR SHARE OF m`,[c.workspace.id,i.user_id,i.id])).rowCount)
    fail('Choose an active recruiter who has not departed.');
- checkTemplate(v.kind,p.templates[v.kind]);
- const settings=programSettingsSchema.parse(p.settings),body=(p.mode==='test'?'SANDBOX · TEST DOCUMENT\n':'')+renderAgreement(v.kind,p.templates[v.kind],settings,v.fields,{name:v.representativeLegalName??rep.name,title:v.representativeTitle}),id=randomUUID();
+ const {settings,templates}=verifiedProgram(p);
+ checkTemplate(v.kind,templates[v.kind]);
+ const body=(p.mode==='test'?'SANDBOX · TEST DOCUMENT\n':'')+renderAgreement(v.kind,templates[v.kind],settings,v.fields,{name:v.representativeLegalName??rep.name,title:v.representativeTitle}),id=randomUUID();
  await checkDocument(body);
  const rules=v.kind==='customer_service'?[]:[{role:v.kind==='external_referral'?'external':'originator',rateBps:v.kind==='external_referral'?settings.partnerRateBps:settings.recruiterRateBps,windowMonths:v.kind==='external_referral'?settings.partnerMonths:null,eligibility:'Verified approved agent referral under the linked signed agreement.',termination:v.fields.cancellation,refunds:'Preserve history and offset refunds against future earnings.'}];
  const details={documentReference:`Native agreement ${id}`,scope:v.fields.scope,rules,exclusions:'Taxes, setup charges, pass-through costs and unrelated services.',paymentTerms:v.kind==='customer_service'?`USD ${(v.fields.recurringCents/100).toFixed(2)} per ${v.fields.interval} plus USD ${(v.fields.setupCents/100).toFixed(2)} setup. See the signed agreement for tax and cancellation terms.`:`Monthly on day ${settings.payoutDay}; collected service revenue; prepaid fees recognized over service.`,reviewNotes:'Native signing and versioned private program.'};

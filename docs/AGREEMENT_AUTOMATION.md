@@ -142,3 +142,11 @@ The broader library run passed 1,261 tests and skipped 778, with no failures. Th
 Render reported `42820e4` live on the web service and billing worker on December 29. Both production OAuth discovery documents advertised `agreements:read`, `agreements:write` and `agreements:send`. An unauthenticated visit to the register redirected to sign-in. The portal returned private, no-store, no-referrer and noindex headers. The two unauthenticated API checks returned HTTP 400 without records.
 
 Those public checks do not establish private access or delivery. A Finance reviewer still needs to reconcile the live register and outside documents, confirm approval and signing authority, and verify the full invitation and inbox journey with the intended reauthorized account and an approved sandbox recipient.
+
+### Finance summary and recovery exercise
+
+December 29 follow-up. The [private summary](PAPERWORK_READINESS.md#capture-the-review) uses the same review criteria as the dashboard, with counts across all pages. Live evidence checks compare the body to the stored digest and verify workspace and identity on artifact references. Database triggers already prevent edits to approved programs and signed content. The app also checks for an inconsistent stored program fingerprint at draft creation.
+
+Local evidence includes 290 passing tests across 18 files and two Chromium journeys. Checks covered Finance permissions, a second workspace, a result set larger than one page, omission of personal fields, version integrity and rejection of a portal-only session. A custom-format dump of the isolated browser database was restored to a separate empty database. Both test PDFs opened using the synthetic key. The stored body and file digests matched and both signatures for each agreement referenced its document digest. This exercise did not test a hosted backup or production key custody.
+
+Lint, TypeScript, the scripted Vision check and Next production compilation passed. The local Apple Silicon worker needed the pinned Node 24.24.0 binary from the official Node distribution after npm omitted the optional native package. Its archive checksum matched the release manifest. No dependency or runtime version changed.

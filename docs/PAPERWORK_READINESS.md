@@ -24,6 +24,12 @@ A signing contact receives a document and can access records under that portal i
 4. **Finance and the representative** run the intended path with an approved sandbox recipient. Verify receipt in the mailbox, verification code, both signatures, access to the final copy, private paper fallback and correct customer or partner link. Record date, environment, version, agreement ID, result and reviewer in the private acceptance file. A sandbox email can reach a real inbox.
 5. **Finance** separately confirms billing, tax, referral and payout approvals. Keep any unaccepted capabilities disabled. Review [the billing and provider runbook](AGREEMENT_AUTOMATION.md#deployment-and-activation) before enabling money movement.
 
+## Capture the review
+
+Open **Agreements → Record checks → Download private paperwork summary** with a Finance account. The [download](https://www.tailoredagents.com/api/revenue-share/paperwork) reads the current workspace once and includes all pages regardless of filters. It separates live and test counts, reports the newest saved and approved versions independently and totals each review reason. Keep a dated copy in the restricted review file. It omits party names, IDs, email addresses, amounts and terms.
+
+Investigate each reason in the signed-in register. Review older drafts, test records, manual arrangements and external originals separately. Technical signing access does not establish company authority. A zero count cannot establish a complete inventory. Compare with outside records, preserve exceptions and test document recovery before launch.
+
 ## Daily queue
 
 - **Needs company signature** means a private draft. Check the preview against the quote, signer, address, environment and program version. Verify scope, exclusions, effective date and cancellation. Keep the customer's billing terms separate from compensation.

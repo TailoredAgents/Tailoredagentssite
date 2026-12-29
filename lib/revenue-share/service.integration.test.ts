@@ -1,5 +1,5 @@
 import {PDFDocument} from 'pdf-lib';
-import {paperworkReview} from './review';
+import {paperworkReview,paperworkSummary} from './review';
 import {agreementRegister} from './register';
 import {outreachProspect,prospects} from "../partners/prospects";
 import {saveProspect} from "../partners/onboarding";
@@ -122,6 +122,31 @@ describe.skipIf(!url)('Native agreements and agent commissions',()=>{
    expect((await db.query("SELECT id FROM crm_agent_outbox WHERE status='failed'")).rowCount).toBe(2);
   }finally{vi.stubEnv('REVENUE_SHARE_EMAIL_ENABLED','false');}
  });
+ it('summarizes the entire workspace for Finance without exporting personal or business details',async()=>{
+  await expect(paperworkSummary(member)).rejects.toThrow(/Finance/);
+  await db.query("INSERT INTO clients(id,workspace_id,name) SELECT gen_random_uuid(),$1,'Do not disclose '||i FROM generate_series(1,10) i",[ws]);
+  await saveProgram(owner,{requestId:req(),mode:'live',settings,templates:starterTemplates});
+  await complete('external_referral',partnerIdentity);
+  const summary=await paperworkSummary(owner);
+  expect(summary).toContain('Active client records  11');
+  expect(summary).toContain('LIVE   /   latest version 1   /   latest approved version none');
+  expect(summary).toContain('TEST   /   external_referral   /   completed');
+  expect(summary).toContain('Checks requiring review  34');
+  expect(summary).not.toMatch(/Do not disclose|Synthetic|@|%|\{\{|[a-f0-9]{8}-[a-f0-9]{4}-/i);
+  const other=await paperworkSummary(foreign);
+  expect(other).toContain('Checks requiring review  0');
+  expect(other).toContain('TEST agreements  0');
+  expect(other).not.toContain('latest version 1');
+ });
+ it('protects approved versions and refuses to use an inconsistent imported approval',async()=>{
+  await expect(db.query("UPDATE crm_agent_programs SET templates='{}' WHERE id=$1",[program])).rejects.toThrow(/immutable/);
+  const imported=req();
+  await db.query(`INSERT INTO crm_agent_programs(id,workspace_id,version,mode,settings,templates,fingerprint,approved_by,approved_at,created_by)
+    SELECT $1,workspace_id,2,mode,settings,$2,fingerprint,approved_by,approved_at,created_by FROM crm_agent_programs WHERE id=$3`,
+    [imported,{...starterTemplates,external_referral:starterTemplates.external_referral+' Changed.'},program]);
+  await expect(createAgreement(owner,{requestId:req(),programId:imported,identityId:partnerIdentity,kind:'external_referral',representativeId:owner.user.id,representativeTitle:'Director',fields})).rejects.toThrow(/wording changed/);
+  expect((await agreementRegister(owner,{})).total).toBe(0);
+ });
  it('distinguishes missing CRM evidence, shared portal identities and live authority from confirmed signing',async()=>{
   await expect(paperworkReview(member,{})).rejects.toThrow(/Finance/);
   expect((await paperworkReview(foreign,{})).total).toBe(0);
@@ -145,6 +170,8 @@ describe.skipIf(!url)('Native agreements and agent commissions',()=>{
   await db.query("INSERT INTO clients(id,workspace_id,name,status) VALUES($1,$2,'Other','inactive')",[extra,ws]);
   await saveIdentity(owner,{requestId:req(),kind:'customer',entityId:extra,email:'partner@example.test',name:'Shared mailbox'});
   expect((await paperworkReview(owner,{})).items.filter(i=>i.record==='identity')).toHaveLength(2);
+  await expect(db.query("UPDATE crm_agent_agreements SET body=body||' Changed.' WHERE program_id=$1 AND kind='customer_service'",[program])).rejects.toThrow(/Replace the agreement/);
+  expect(await paperworkSummary(owner)).not.toContain('Check signed PDF and matching signature evidence');
  });
  it('binds the release to the signer account and resolves concurrent issue attempts once',async()=>{
   const {id}=await createAgreement(owner,{requestId:req(),programId:program,identityId:customerIdentity,kind:'customer_service',

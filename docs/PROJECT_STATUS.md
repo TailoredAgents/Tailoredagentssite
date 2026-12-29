@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+**Paperwork review · December 29, 2026** — [Finance summary](PAPERWORK_READINESS.md#capture-the-review) exports counts without party details. Draft creation rechecks approved wording and policy. The [local verification record](AGREEMENT_AUTOMATION.md#finance-summary-and-recovery-exercise) includes isolated recovery of two test PDFs. Live records, backup recovery and legal sign-off remain open.
+
 **Agreement desk · December 29, 2026** — [Paperwork checklist](PAPERWORK_READINESS.md) and [MCP permissions](OPERATIONS_ASSISTANT_SETUP.md#agreement-tools) cover the searchable Finance register, contact checks, private drafts and release by the named signer. [Release checks](AGREEMENT_AUTOMATION.md#document-control-verification--december-29) confirmed `42820e4` live on the web service and billing worker. Both public OAuth discovery documents list the new agreement permissions. Existing grants do not expand. Live program approval, reconciliation of private records and real invitation acceptance through a reauthorized connection remain unverified. No change to commercial policy, billing or payout authority.
 
 **Mail draft review · December 29, 2026** — [Saved draft review](../apps/mail/MCP_SETUP.md#saved-draft-review--december-29-2026) ties the envelope, content and attachments to one version and checks that version before delivery or recovery. Cloudflare deployed `66994c2` to staging and production. Two concurrent edit checks passed on staging. The connected production service reported review version 2. Reopen drafts reviewed before the release and check them again. Delivery tests used a mock provider.

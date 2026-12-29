@@ -153,6 +153,10 @@ export function ReviewList({
       <p>
         <a href="?stage=attention#agreements">Check declined, expired and failed invitations</a>
       </p>
+      <p>
+        <a href="/api/revenue-share/paperwork" download>Download private paperwork summary</a>
+        {' · '}All pages, including live and test totals. Excludes names, emails and agreement text.
+      </p>
       <details open={checks.page > 1}>
         <summary>{checks.total} items to check</summary>
         {checks.items.map((i) => (

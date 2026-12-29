@@ -40,6 +40,17 @@ test('generate, sign, verify, download and isolate a partner agreement',async({p
   await partner.getByRole('button',{name:'Continue to your private portal'}).click();await expect(partner).toHaveURL(/\/partner-portal$/);
   const ownPortal=await context.request.get(new URL('/api/agreements',page.url()).href);expect(ownPortal.ok()).toBe(true);const data=await ownPortal.json();expect(data.identity.email).toBe(email);expect(data.agreements.every((a:{kind:string})=>a.kind==='external_referral')).toBe(true);expect(JSON.stringify(data)).not.toContain('3.17');
   await page.goto('/dashboard/finance/agreements');
+  const summaryLink=page.getByRole('link',{name:'Download private paperwork summary'});
+  await expect(summaryLink).toBeVisible();
+  const summaryUrl=new URL((await summaryLink.getAttribute('href'))!,page.url()).href;
+  const privateReport=await page.request.get(summaryUrl);
+  expect(privateReport.status()).toBe(200);
+  expect(privateReport.headers()['cache-control']).toContain('no-store');
+  expect(privateReport.headers()['content-disposition']).toContain('paperwork-summary.txt');
+  const report=await privateReport.text();
+  expect(report).toContain('TEST   /   external_referral   /   completed');
+  expect(report).not.toMatch(/@|Synthetic|Preview Representative|13%/);
+  expect((await context.request.get(summaryUrl,{maxRedirects:0})).status()).not.toBe(200);
   await page.getByLabel('Search agreements').fill(email);
   await page.getByLabel('Signing status').selectOption('completed');
   await page.getByRole('button',{name:'Apply filters'}).click();
