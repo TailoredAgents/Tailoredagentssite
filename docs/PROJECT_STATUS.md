@@ -10,6 +10,8 @@ The internal CRM supports relationship-led discovery, sales, client account mana
 
 ## What exists and what remains
 
+**Mail draft review · December 29, 2026** — [Saved draft review](../apps/mail/MCP_SETUP.md#saved-draft-review--december-29-2026) ties the envelope, content and attachments to one version and checks that version before delivery or recovery. Local regression, browser and build checks passed. Cloudflare staging and production rollout remain pending. Leave assistant-prepared drafts unsent until the connected Mail service reports review version 2, then review them afresh.
+
 **Private employee Gateway · December 27, 2026** — [Gateway routing and recovery](VISION_OPENCLAW.md#private-employee-gateway) covers a single account on an independently deployed OpenClaw service and persistent disk. The owner binding selects ordinary chat and specialist children. Other employees keep the embedded OpenClaw runtime. No change to access grants, paid model policy, client pairing or conversation storage.
 
 **Vision specialists · December 27, 2026** — [Private reviewer, analyst and writer](VISION_OPENCLAW.md#specialist-sub-agents) run as one bounded child per employee assignment through the existing model ledger. Migration 0105 links the child to its parent and receipt. No changes to prior threads or review authority.

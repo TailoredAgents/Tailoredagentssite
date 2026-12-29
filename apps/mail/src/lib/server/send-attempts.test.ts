@@ -78,14 +78,15 @@ describe('claimSendAttempt', () => {
 	test('lets a failed send be retried, even after the message was edited', async () => {
 		const { db, sqlite } = setup();
 		const first = await claimSendAttempt(db, 'user-1', 'key-12345', 'hash-a');
+		sqlite.query("UPDATE send_attempts SET email_id='old', payload_key='old-payload', first_provider_call_at=datetime('now') WHERE id=?").run(first.id);
 		await failSendAttempt(db, first.id, new Error('Provider rejected the recipient'));
 
 		const retry = await claimSendAttempt(db, 'user-1', 'key-12345', 'hash-b');
 		assert.deepEqual(retry, { kind: 'claimed', id: first.id });
 		const row = sqlite
-			.query('SELECT status, request_hash, error FROM send_attempts WHERE id = ?')
+			.query('SELECT status, request_hash, error, email_id, payload_key, first_provider_call_at FROM send_attempts WHERE id = ?')
 			.all(first.id)[0];
-		assert.deepEqual(row, { status: 'sending', request_hash: 'hash-b', error: null });
+		assert.deepEqual(row, { status: 'sending', request_hash: 'hash-b', error: null, email_id: null, payload_key: null, first_provider_call_at: null });
 	});
 
 	test('scopes keys to the user', async () => {

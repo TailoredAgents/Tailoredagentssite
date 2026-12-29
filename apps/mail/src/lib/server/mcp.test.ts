@@ -23,7 +23,7 @@ const user: User = {
 	created_at: '2026-01-01T00:00:00.000Z'
 };
 
-async function connect(options: { sendEnabled?: boolean; scopes?: string[]; sendFailure?: boolean; beforeDelivery?: () => Promise<void> } = {}) {
+async function connect(options: { sendEnabled?: boolean; scopes?: string[]; sendFailure?: boolean; beforeDelivery?: () => Promise<void>; duringDelivery?: () => Promise<void> } = {}) {
 	const { db, sqlite } = createTestDb();
 	insertTestUser(sqlite, user.id);
 	sqlite.query(`INSERT INTO domains (id, name) VALUES ('dom-1', 'example.com')`).run();
@@ -52,6 +52,7 @@ async function connect(options: { sendEnabled?: boolean; scopes?: string[]; send
 		kind: 'cloudflare',
 		async send(input: OutboundMailInput) {
 			sent.push(input);
+			await options.duringDelivery?.();
             if(options.sendFailure) throw new Error('Simulated ambiguous provider result');
 			return { providerId: `provider-${sent.length}` };
 		}
@@ -312,6 +313,139 @@ test('draft lifecycle preserves omitted content; sending a reviewed revision is 
  const first=await call('send_draft',args);assert.equal(first.isError,false,first.text);assert.equal((await call('send_draft',args)).isError,false);assert.equal(sent.length,1);
  assert.equal((await call('restore_message',{id:'draft1'})).isError,false);
  assert.equal((await call('delete_draft',{id:'draft1'})).isError,false);
+});
+
+const reviewed = {
+	id: 'reviewed', to: 'first@other.test', cc: 'copy@other.test', bcc: 'blind@other.test',
+	subject: 'Same subject', text: 'Original note', html: '<p>Original note</p>',
+	attachments: [{filename: 'original.txt', type: 'text/plain', content: 'QUJD'}]
+};
+const replacement = {
+	...reviewed, to: 'second@other.test', cc: '', bcc: '', text: 'Revised note', html: '<p>Revised note</p>',
+	attachments: [{filename: 'replacement.txt', type: 'text/plain', content: 'REVG'}]
+};
+const sendReviewed = (revision: string) => ({id: reviewed.id, revision, idempotency_key: 'send-reviewed-draft'});
+
+test('draft publication rolls back interrupted edits and creates, including attachments and search', async () => {
+	const {call, sqlite, sent} = await connect();
+	assert.equal((await call('save_draft', reviewed)).isError, false);
+	const prior = (await call('get_draft', {id: reviewed.id})).json();
+	sqlite.exec(`CREATE TRIGGER interrupt_file BEFORE INSERT ON draft_files
+		BEGIN SELECT RAISE(ABORT,'interrupted attachment write'); END`);
+	assert.equal((await call('save_draft', replacement)).isError, true);
+	assert.equal((await call('save_draft', {...replacement, id:'interrupted'})).isError, true);
+	const result = await call('send_draft', sendReviewed(prior.draft_revision));
+	assert.equal(result.isError, false, result.text);
+	assert.deepEqual(sent.map(mail => mail.to), [[reviewed.to]]);
+	assert.deepEqual(sent[0].cc, [reviewed.cc]);
+	assert.deepEqual(sent[0].bcc, [reviewed.bcc]);
+	assert.equal(sent[0].text, reviewed.text);
+	assert.deepEqual(sent[0].attachments, reviewed.attachments);
+	assert.deepEqual((await call('get_draft', {id:reviewed.id})).json(), prior);
+	assert.deepEqual(sqlite.query('SELECT draft_id,filename FROM draft_files').all(), [{draft_id:reviewed.id, filename:'original.txt'}]);
+	assert.deepEqual(sqlite.query("SELECT body FROM message_search WHERE email_id='reviewed'").all(), [{body:reviewed.text}]);
+	assert.equal((await call('get_draft',{id:'interrupted'})).isError, true);
+});
+
+test('draft publication rejects an overlapping edit without replacing the winning files or search text', async () => {
+	const {call, sqlite, bucket} = await connect();
+	await call('save_draft', reviewed);
+	const staged = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+	const put = bucket.put.bind(bucket);
+	let pause = true;
+	bucket.put = (async (...args: Parameters<typeof put>) => {
+		const result = await put(...args);
+		if (pause && args[0].startsWith('drafts/')) {
+			pause = false;
+			staged.resolve();
+			await resume.promise;
+		}
+		return result;
+	}) as typeof put;
+	const stale = call('save_draft', {id:reviewed.id, subject:'Delayed partial edit'});
+	await staged.promise;
+	try {
+		assert.equal((await call('save_draft', replacement)).isError, false);
+	} finally { resume.resolve(); }
+	assert.equal((await stale).isError, true);
+	const current = (await call('get_draft',{id:reviewed.id})).json();
+	assert.equal(current.to, replacement.to);
+	assert.equal(current.text, replacement.text);
+	assert.equal(current.attachments[0].filename, 'replacement.txt');
+	assert.deepEqual(sqlite.query('SELECT filename FROM draft_files').all(), [{filename:'replacement.txt'}]);
+	assert.deepEqual(sqlite.query("SELECT body FROM message_search WHERE email_id='reviewed'").all(), [{body:replacement.text}]);
+});
+
+test('send_draft rejects changed envelope fields even when the content key and subject stay unchanged', async () => {
+	for (const column of ['to_addr','cc_addr','bcc_addr','from_addr','body_text','body_html']) {
+		for (const during of [false,true]) {
+			const edit = () => sqlite.query(`UPDATE emails SET ${column}='changed@other.test' WHERE id='reviewed'`).run();
+			const {call,sqlite,sent} = await connect({beforeDelivery:async () => { if (during) edit(); }});
+			await call('save_draft', reviewed);
+			const draft = (await call('get_draft',{id:reviewed.id})).json();
+			if (!during) edit();
+			assert.equal((await call('send_draft', sendReviewed(draft.draft_revision))).isError, true, column);
+			assert.equal(sent.length, 0, column);
+		}
+	}
+});
+
+test('send_draft rejects a full edit at final delivery and permits the newly reviewed version once', async () => {
+	let change = true;
+	const {call,sqlite,sent} = await connect({beforeDelivery:async () => {
+		if (change) {
+			change = false;
+			assert.equal((await call('save_draft',replacement)).isError,false);
+		}
+	}});
+	assert.equal((await call('whoami',{})).json().sending.draft_review_version,2);
+	await call('save_draft',reviewed);
+	const first = (await call('get_draft',{id:reviewed.id})).json();
+	assert.equal((await call('send_draft',sendReviewed(first.draft_revision))).isError,true);
+	assert.equal(sent.length,0);
+	assert.deepEqual(sqlite.query('SELECT status,payload_key,first_provider_call_at FROM send_attempts').all(),
+		[{status:'failed',payload_key:null,first_provider_call_at:null}]);
+	const updated = (await call('get_draft',{id:reviewed.id})).json();
+	assert.equal(updated.to,replacement.to);
+	assert.equal(updated.text,replacement.text);
+	const retry = sendReviewed(updated.draft_revision);
+	assert.equal((await call('send_draft',retry)).isError,false);
+	assert.equal((await call('send_draft',retry)).isError,false);
+	assert.equal(sent.length,1);
+	assert.deepEqual(sent[0].to,[replacement.to]);
+	assert.equal(sent[0].text,replacement.text);
+	assert.deepEqual(sent[0].attachments,replacement.attachments);
+});
+
+test('send_draft and attachment reads reject old keys and altered attachment bytes under the same key', async () => {
+	const {call,sqlite,objects,sent} = await connect();
+	await call('save_draft',reviewed);
+	const prior = (await call('get_draft',{id:reviewed.id})).json();
+	const key = sqlite.query("SELECT content_key FROM emails WHERE id='reviewed'").all()[0].content_key;
+	assert.equal((await call('send_draft',sendReviewed(String(key)))).isError,true);
+	const file = sqlite.query("SELECT storage_key FROM draft_files WHERE draft_id='reviewed'").all()[0].storage_key;
+	objects.set(String(file),new Uint8Array([68,69,70]));
+	assert.equal((await call('get_draft_attachment',{id:reviewed.id,index:0,revision:prior.draft_revision})).isError,true);
+	assert.equal((await call('send_draft',sendReviewed(prior.draft_revision))).isError,true);
+	assert.equal(sent.length,0);
+});
+
+test('send_draft never makes an unverified payload recoverable and keeps a new edit during provider delivery', async () => {
+	let recoverable = false;
+	const {call,sqlite,sent} = await connect({
+		beforeDelivery:async () => {
+			recoverable = !!sqlite.query('SELECT id FROM send_attempts WHERE payload_key IS NOT NULL').all().length;
+		},
+		duringDelivery:async () => { assert.equal((await call('save_draft', replacement)).isError,false); }
+	});
+	await call('save_draft', reviewed);
+	const draft = (await call('get_draft',{id:reviewed.id})).json();
+	const result = await call('send_draft', sendReviewed(draft.draft_revision));
+	assert.equal(result.isError, false, result.text);
+	assert.equal(recoverable, false);
+	assert.deepEqual(sent[0].to, [reviewed.to]);
+	assert.equal(sent[0].attachments?.[0].content, reviewed.attachments[0].content);
+	assert.deepEqual(sqlite.query("SELECT to_addr,deleted_at FROM emails WHERE id='reviewed'").all(), [{to_addr:replacement.to,deleted_at:null}]);
 });
 
 test('send_draft keeps the reviewed forward subject while direct forwarding derives one',async()=>{

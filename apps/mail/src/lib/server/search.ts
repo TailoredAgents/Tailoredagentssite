@@ -23,9 +23,12 @@ export function searchClauses(query: string): {filters: string[]; bindings: stri
   }
   return {filters,bindings};
 }
+export function* searchChunks(text: string) {
+  // Overlap permits searches crossing a chunk boundary; each binding stays below D1's value limit.
+  for(let i=0;i<text.length;i+=16000) yield text.slice(Math.max(0,i-256),i+16000);
+}
 export async function indexFullText(db: D1Database,userId: string,emailId: string,text: string): Promise<void> {
   const statements = [db.prepare('DELETE FROM message_search WHERE email_id=? AND user_id=?').bind(emailId,userId)];
-  // Overlap permits searches crossing a chunk boundary; each binding stays below D1's value limit.
-  for(let i=0;i<text.length;i+=16000) statements.push(db.prepare('INSERT INTO message_search(user_id,email_id,body) VALUES (?,?,?)').bind(userId,emailId,text.slice(Math.max(0,i-256),i+16000)));
+  for(const chunk of searchChunks(text)) statements.push(db.prepare('INSERT INTO message_search(user_id,email_id,body) VALUES (?,?,?)').bind(userId,emailId,chunk));
   for(let i=0;i<statements.length;i+=25) await db.batch(statements.slice(i,i+25));
 }

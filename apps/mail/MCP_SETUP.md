@@ -11,6 +11,36 @@ Jeffrey approved one CRM Sales test on November 1: delivery and the Hotmail repl
 were verified, with the original landing in Junk. That test does not establish
 Austin's MCP sending or inbox placement. See the [Sales acceptance record](../../new%20jeffrey.md#november-1-hotmail-round-trip-and-timestamp-correction).
 
+## Saved draft review — December 29, 2026
+
+Check `whoami.sending.draft_review_version` before relying on the new behavior.
+Version `2` identifies this release. Until the updated Worker is verified, leave
+assistant-prepared drafts unsent. After rollout, read the draft again. Confirm
+the sending address, To, Cc, Bcc, subject, body, reply or forward context and
+files. Pass the opaque `draft_revision` from that read to `get_draft_attachment`
+and `send_draft`. Discard a review if the revision changes between pages.
+Previous storage keys cannot authorize a send. No migration or new grant is needed.
+
+Mail stages the body and files in private storage, then publishes the envelope,
+content reference, attachment records and search text in one conditional database
+batch. If a save conflicts, reload the winning draft before applying further edits.
+Delivery and recovery use a frozen payload approved against the reviewed row.
+A later edit remains in Drafts. Check the original send receipt before retrying
+an uncertain outcome. Never repeat a send with a new key to resolve uncertainty.
+
+Local verification used fictional data and a mock provider. Run the regression
+checks from `apps/mail` with Node 22 after installing dependencies.
+
+```sh
+npm run check
+node_modules/.bin/tsx --test --test-name-pattern='draft publication|send_draft' src/lib/server/mcp.test.ts
+```
+
+All 453 Mail tests passed. All 17 local Worker browser tests passed in two groups
+with separate disposable databases to respect the login rate limit. The build
+and staging and production dry runs passed. The Cloudflare rollout and independent
+live verification remain pending. A Git push alone does not update the Mail Worker.
+
 ## Eastern calendar — November 1, 2026
 
 Jeffrey chose Georgia time, **America/New_York (EST/EDT)**. The 100/day assistant
@@ -181,8 +211,8 @@ characters; attachment chunks are 64 KiB of base64-encoded bytes.
 
 Draft edits preserve omitted fields. Deleting a draft moves it to Trash and can be
 undone. `send_draft` requires its reviewed `draft_revision`; changes invalidate that
-revision. With a management grant, sending moves the draft to Trash; otherwise it
-retains the draft. Use the same idempotency key when retrying a send.
+revision. With a management grant, sending moves only the sent version to Trash.
+Without that grant the draft stays in place. Use the same idempotency key when retrying a send.
 
 For a saved forward, review the subject returned by `get_draft` separately from
 the original subject inside the quoted message. When

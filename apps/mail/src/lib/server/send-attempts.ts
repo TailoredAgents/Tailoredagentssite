@@ -101,7 +101,8 @@ export async function claimSendAttempt(
 	const reclaimed = await db
 		.prepare(
 			`UPDATE send_attempts
-			 SET status = 'sending', request_hash = ?, error = NULL, updated_at = datetime('now')
+			 SET status = 'sending', request_hash = ?, error = NULL, updated_at = datetime('now'),
+			     email_id = NULL, payload_key = NULL, first_provider_call_at = NULL
 			 WHERE id = ? AND user_id = ? AND status = 'failed'
 			 RETURNING id`
 		)

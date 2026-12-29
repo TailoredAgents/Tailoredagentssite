@@ -20,7 +20,7 @@ import {
 import { parseEmailAddress, parseEmailAddresses } from './email-address';
 import { getEmailSignature, getSignatureBanner, signatureBannerAttachment } from './email-signature';
 import { stripHtml } from './html';
-import { insertEmail, listThreadMessages } from './mail-store';
+import { draftSnapshot, insertEmail, listThreadMessages } from './mail-store';
 import { ProviderError, type EmailProvider } from './email-provider';
 import {
 	claimSendAttempt,
@@ -61,6 +61,8 @@ export type ComposeInput = {
 	oauthAuthorization?: McpAuthorization;
 	/** Server-only authorization recheck immediately before delivery. */
 	beforeDelivery?: () => Promise<void>;
+	/** Server-only snapshot verified against the caller's opaque draft revision. */
+	reviewedDraft?: EmailRow;
 	/** Server-only CRM origin, saved before any recoverable provider payload. */
 	crmAuthorization?: { actorId: string; mailboxAddressId: string };
 };
@@ -271,6 +273,10 @@ export async function sendAndStore(
   env: { DB: D1Database; ATTACHMENTS: R2Bucket }, provider: EmailProvider, user: User, input: ComposeInput
 ): Promise<{ emailId: string; providerId: string; from: MailAddress }> {
   const from = input.fromAddress ?? await resolveFromAddress(env.DB,user,input.fromAddressId);
+  const draft = input.reviewedDraft;
+  if (draft && (draft.user_id !== user.id || draft.address_id !== from.id ||
+      draft.from_addr !== from.address || draft.domain_id !== from.domain_id))
+    throw new Error('Draft sender changed. Read and review it again.');
   const owned = await getAddressForUser(env.DB,user.id,from.id);
   if (!owned || owned.address !== from.address) throw new Error('This sending address does not belong to you.');
   const bodyHtml = input.html ? cleanComposedHtml(input.html) : null;
@@ -328,7 +334,9 @@ export async function sendAndStore(
     const payload = {from,senderName:from.label || user.name,to:input.to,cc:input.cc,bcc:input.bcc,subject:input.subject,text,html:html ?? undefined,
       inReplyTo:input.inReplyTo,references:input.references,headers:{'Message-ID':`<${messageId}>`},idempotencyKey:`${attempt.id}:${fingerprint}`};
     await env.ATTACHMENTS.put(payloadKey,JSON.stringify(payload));
-    await env.DB.prepare("UPDATE send_attempts SET email_id=?,payload_key=?,first_provider_call_at=NULL WHERE id=?").bind(emailId,payloadKey,attempt.id).run();
+    if (!draft) {
+      await env.DB.prepare("UPDATE send_attempts SET email_id=?,payload_key=?,first_provider_call_at=NULL WHERE id=?").bind(emailId,payloadKey,attempt.id).run();
+    }
     if(input.oauthAuthorization) {
       await requireMcpAuthorization(env.DB,user.id,input.oauthAuthorization,'mail:send');
       const currentSender=await getAddressForUser(env.DB,user.id,from.id);
@@ -336,7 +344,19 @@ export async function sendAndStore(
     }
     await input.beforeDelivery?.();
     // Start the safety window BEFORE calling Resend. Recovery reuses the exact saved request.
-    await env.DB.prepare("UPDATE send_attempts SET first_provider_call_at=datetime('now') WHERE id=?").bind(attempt.id).run();
+    if (draft) {
+      // This single write authorizes the frozen payload for both delivery and
+      // crash recovery. An edit that wins first leaves no recoverable request.
+      const snapshot = draftSnapshot(draft);
+      const authorized = await env.DB.prepare(`UPDATE send_attempts
+        SET email_id=?, payload_key=?, first_provider_call_at=datetime('now'), updated_at=datetime('now')
+        WHERE id=? AND user_id=? AND status='sending' AND request_hash=?
+        AND EXISTS (SELECT 1 FROM emails WHERE deleted_at IS NULL AND ${snapshot.where})
+        RETURNING id`).bind(emailId,payloadKey,attempt.id,user.id,fingerprint,...snapshot.values).first();
+      if (!authorized) throw new Error('Draft changed or unavailable. Read and review it again.');
+    } else {
+      await env.DB.prepare("UPDATE send_attempts SET first_provider_call_at=datetime('now') WHERE id=?").bind(attempt.id).run();
+    }
     providerCalled = true;
     const result = await sendOutboundEmail(provider,{...payload,cc:input.cc ?? undefined,bcc:input.bcc ?? undefined,attachments});
     await env.DB.batch([

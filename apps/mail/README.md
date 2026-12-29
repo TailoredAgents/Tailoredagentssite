@@ -12,6 +12,11 @@ Based on Quickinbox commit `2af17e2fcd824aff0f5e8c91194f226dc2090d87`. Its MIT l
 
 ## Assistant connection
 
+The [December 29 saved draft review](MCP_SETUP.md#saved-draft-review--december-29-2026)
+requires a fresh review after the separate Mail Worker release. Check the connected
+service for `whoami.sending.draft_review_version` equal to `2` before using assistant
+draft sends. Local verification is complete. Cloudflare deployment remains pending.
+
 The existing authenticated MCP integration remains available. The latest source and
 migration 0039 were deployed with the [November 24 Mail release](../../docs/SMART_INBOX.md).
 Employee background access and enhanced delivery acceptance remain separate opt-in

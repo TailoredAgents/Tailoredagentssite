@@ -1,4 +1,4 @@
-import { searchClauses } from './search';
+import { searchClauses, searchChunks } from './search';
 import { hydrateContent, retainObject } from './content';
 import { readMessageSecurity } from './message-security';
 import type { D1Database, R2Bucket } from '@cloudflare/workers-types';
@@ -897,76 +897,84 @@ export async function emptyTrash(
 	);
 }
 
-export type DraftInput = {
-	id?: string | null;
+// Use the same null-safe comparison for writes, delivery and post-send cleanup.
+// An old worker may still change envelope fields without rotating content_key.
+const draftFields = [
+	'id', 'user_id', 'domain_id', 'address_id', 'from_addr', 'to_addr', 'cc_addr',
+	'bcc_addr', 'subject', 'body_text', 'body_html', 'content_key'
+] as const;
+
+export function draftSnapshot(row: EmailRow) {
+	return {
+		where: `status='draft' AND ${draftFields.map(field => field + ' IS ?').join(' AND ')}`,
+		values: draftFields.map(field => row[field] ?? null)
+	};
+}
+
+type DraftInput = {
+	id: string;
 	from: string;
 	to: string;
-	cc?: string | null;
-	bcc?: string | null;
+	cc?: string;
+	bcc?: string;
 	subject: string;
-	bodyText?: string | null;
-	bodyHtml?: string | null;
-	domainId?: string | null;
-	addressId?: string | null;
+	bodyText: string;
+	bodyHtml: string;
+	domainId: string;
+	addressId: string;
+	contentKey: string;
+	files: { id: string; filename: string; type: string; size: number; storageKey: string; contentId?: string }[];
 };
 
-/** Creates or updates a draft; drafts are outbound rows Resend never saw. */
-export async function saveDraft(
-	db: D1Database,
-	userId: string,
-	input: DraftInput
-): Promise<string> {
-	if (input.id) {
-		const existing = await db
-			.prepare("SELECT id FROM emails WHERE id = ? AND user_id = ? AND status = 'draft'")
-			.bind(input.id, userId)
-			.first<{ id: string }>();
+/** Publish one staged revision. A stale writer must not touch any of the winner's rows. */
+export async function saveDraft(db: D1Database, userId: string, input: DraftInput, prior: EmailRow | null) {
+	const { id, contentKey } = input;
+	const fields = [
+		input.from, input.to, input.cc ?? null, input.bcc ?? null, input.subject,
+		normalizeSubject(input.subject), truncate(input.bodyText), truncate(input.bodyHtml),
+		input.domainId, input.addressId, contentKey
+	];
+	const previous = prior && draftSnapshot(prior);
+	// Drafts always start their own thread. Never upsert over a concurrent create.
+	const publish = previous
+		? db.prepare(`UPDATE emails SET from_addr=?, to_addr=?, cc_addr=?, bcc_addr=?, subject=?,
+				thread_key=?, body_text=?, body_html=?, domain_id=?, address_id=?, content_key=?,
+				created_at=datetime('now'), deleted_at=NULL
+			WHERE ${previous.where} AND deleted_at IS ? RETURNING id`)
+			.bind(...fields, ...previous.values, prior!.deleted_at)
+		: db.prepare(`INSERT INTO emails (from_addr,to_addr,cc_addr,bcc_addr,subject,thread_key,
+				body_text,body_html,domain_id,address_id,content_key,id,user_id,thread_id,
+				direction,status,status_at,is_read,import_state)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'outbound','draft',datetime('now'),1,'complete')
+			ON CONFLICT(id) DO NOTHING RETURNING id`).bind(...fields, id, userId, id);
 
-		if (existing) {
-			await db
-				.prepare(
-					`UPDATE emails SET from_addr = ?, to_addr = ?, cc_addr = ?, bcc_addr = ?,
-					        subject = ?, thread_key = ?, body_text = ?, body_html = ?,
-					        domain_id = ?, address_id = ?,
-					        created_at = datetime('now'), deleted_at = NULL
-					 WHERE id = ? AND user_id = ?`
-				)
-				.bind(
-					input.from,
-					input.to,
-					input.cc ?? null,
-					input.bcc ?? null,
-					input.subject,
-					normalizeSubject(input.subject),
-					truncate(input.bodyText ?? null),
-					truncate(input.bodyHtml ?? null),
-					input.domainId ?? null,
-					input.addressId ?? null,
-					input.id,
-					userId
-				)
-				.run();
-
-			return input.id;
-		}
+	// Zero matched rows is not a SQL error. Gate every dependent statement on the
+	// fresh, server-generated key so the entire batch is a no-op on conflict.
+	const published = "EXISTS (SELECT 1 FROM emails WHERE id=? AND user_id=? AND status='draft' AND content_key=?)";
+	const guard = [id, userId, contentKey];
+	const statements = [
+		publish,
+		db.prepare(`DELETE FROM draft_files WHERE draft_id=? AND user_id=? AND ${published}`).bind(id,userId,...guard),
+		db.prepare(`DELETE FROM message_search WHERE email_id=? AND user_id=? AND ${published}`).bind(id,userId,...guard)
+	];
+	for (const file of input.files) {
+		statements.push(db.prepare(`INSERT INTO draft_files
+			(id,user_id,draft_id,filename,content_type,size_bytes,storage_key,content_id)
+			SELECT ?,?,?,?,?,?,?,? WHERE ${published}`)
+			.bind(file.id,userId,id,file.filename,file.type,file.size,file.storageKey,file.contentId ?? null,...guard));
 	}
+	for (const chunk of searchChunks(input.bodyText)) {
+		statements.push(db.prepare(`INSERT INTO message_search(user_id,email_id,body)
+			SELECT ?,?,? WHERE ${published}`).bind(userId,id,chunk,...guard));
+	}
+	const [result] = await db.batch(statements);
+	if (result.results.length !== 1) throw new Error('Draft changed or unavailable. Read it again before editing.');
+}
 
-	return insertEmail(db, {
-		id: input.id ?? undefined,
-		userId,
-		direction: 'outbound',
-		from: input.from,
-		to: input.to,
-		cc: input.cc ?? null,
-		bcc: input.bcc ?? null,
-		subject: input.subject,
-		bodyText: input.bodyText ?? null,
-		bodyHtml: input.bodyHtml ?? null,
-		domainId: input.domainId ?? null,
-		addressId: input.addressId ?? null,
-		status: 'draft',
-		isRead: true
-	});
+export async function trashSentDraft(db: D1Database, row: EmailRow) {
+	const snapshot = draftSnapshot(row);
+	await db.prepare(`UPDATE emails SET deleted_at=datetime('now') WHERE deleted_at IS NULL AND ${snapshot.where}`)
+		.bind(...snapshot.values).run();
 }
 
 export async function getDraft(

@@ -2,9 +2,9 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { McpContext } from './mcp';
 import { textResult, fail } from './mcp';
-import { getEmailForUser, getDraft, setEmailFlags, bumpMailboxEpoch } from './mail-store';
+import { getEmailForUser, getDraft, trashSentDraft, setEmailFlags, bumpMailboxEpoch } from './mail-store';
 import { getAttachmentForUser, readAttachmentBytes, bytesToBase64, readOutboundAttachments } from './attachments';
-import { storeDraft, readDraftContent } from './drafts';
+import { storeDraft, reviewedDraft } from './drafts';
 import { createLabel, updateLabel, deleteLabel, parseLabelWriteBody, getLabel } from './labels';
 import { buildForwardedMessage, buildForwardedMessages } from './forward';
 import { sendAndStore, replyTarget, assertReplyReviewed } from './outbox';
@@ -52,8 +52,10 @@ export function registerMailboxTools(server:McpServer,ctx:McpContext) {
    outputSchema:attachmentChunkOutput
   },async({id,revision,index,offset})=>{try{
    const draft=await getDraft(ctx.db,ctx.user.id,id);
-   if(!draft?.content_key || draft.content_key!==revision || !ctx.bucket) throw new Error('Draft changed or unavailable');
-   const full=await readDraftContent(ctx.bucket,draft.content_key),file=full.attachments[index];
+   if(!draft?.content_key || !ctx.bucket) throw new Error('Draft changed or unavailable');
+   const snapshot=await reviewedDraft(ctx.bucket,draft);
+   if(snapshot.revision!==revision) throw new Error('Draft changed or unavailable');
+   const file=snapshot.full?.attachments[index];
    if(!file) throw new Error('Attachment unavailable');
    const bytes=Uint8Array.from(atob(file.content),c=>c.charCodeAt(0));
    return chunkResult({filename:file.filename,content_type:file.type,encoding:'base64',offset,total_bytes:bytes.length,content:bytesToBase64(bytes.slice(offset,offset+65536)),next_offset:offset+65536<bytes.length?offset+65536:null});
@@ -85,9 +87,9 @@ export function registerMailboxTools(server:McpServer,ctx:McpContext) {
   },async({id,offset})=>{try{
    const draft=await getDraft(ctx.db,ctx.user.id,id);
    if(!draft || !ctx.bucket) throw new Error('Draft unavailable');
-   const full=draft.content_key?await readDraftContent(ctx.bucket,draft.content_key):null;
+   const {full,revision}=await reviewedDraft(ctx.bucket,draft);
    const text=full?.text ?? draft.body_text ?? '',html=full?.html ?? draft.body_html ?? '';
-   return textResult({id,draft_revision:draft.content_key??'',to:draft.to_addr,cc:draft.cc_addr,bcc:draft.bcc_addr,from:draft.from_addr,fromAddressId:draft.address_id,subject:draft.subject,context:full?.context,
+   return textResult({id,draft_revision:revision,to:draft.to_addr,cc:draft.cc_addr,bcc:draft.bcc_addr,from:draft.from_addr,fromAddressId:draft.address_id,subject:draft.subject,context:full?.context,
     text:text.slice(offset,offset+20000),html:html.slice(offset,offset+20000),offset,text_total_chars:text.length,html_total_chars:html.length,
     next_offset:offset+20000<Math.max(text.length,html.length)?offset+20000:null,
     attachments:(full?.attachments??[]).map(a=>({filename:a.filename,type:a.type,base64_chars:a.content.length}))});
@@ -100,12 +102,7 @@ export function registerMailboxTools(server:McpServer,ctx:McpContext) {
     context:z.object({targetId:id,mode:z.enum(['reply','forward']),includeAttachments:z.boolean().optional()}).optional()}
   },async(input)=>{try{
    if(!ctx.bucket) throw new Error('Draft storage unavailable');
-   const previous=await getDraft(ctx.db,ctx.user.id,input.id);
-   const full=previous?.content_key?await readDraftContent(ctx.bucket,previous.content_key):null;
-   const saved=await storeDraft(ctx.db,ctx.bucket,ctx.user,{
-    ...input,fromAddressId:input.fromAddressId??previous?.address_id??undefined,to:input.to??previous?.to_addr??'',cc:input.cc??previous?.cc_addr??'',bcc:input.bcc??previous?.bcc_addr??'',subject:input.subject??previous?.subject??'',
-    text:input.text??full?.text??previous?.body_text??'',html:input.html??full?.html??previous?.body_html??'',context:input.context??full?.context
-   });
+   const saved=await storeDraft(ctx.db,ctx.bucket,ctx.user,input,'patch');
    return textResult({ok:true,id:saved,sent:false});
   }catch(e){return fail(e);}});
   server.registerTool('delete_draft',{
@@ -166,15 +163,18 @@ export function registerMailboxTools(server:McpServer,ctx:McpContext) {
    return textResult({ok:true,id:result.emailId,from:result.from.address});
   }catch(e){return fail(e);}});
   server.registerTool('send_draft',{
-   description:'Send the current contents of an owned draft after the user reviews it. Requires read and send grants. Supply the exact content_key revision from draft_revision. With a management grant, the draft moves to Trash after sending; otherwise it is retained.',annotations:send,
+   description:'Send the current contents of an owned draft after the user reviews it. Requires read and send grants. Supply the exact draft_revision returned by get_draft for the reviewed message and recipients. With a management grant, the draft moves to Trash after sending; otherwise it is retained.',annotations:send,
    inputSchema:{id,revision:z.string().max(500),idempotency_key:key,expected_recipients:z.array(z.string()).optional(),
     expected_subject:z.string().optional().describe('Exact subject from the reviewed draft. Reject a mismatch without sending.')}
   },async({id,revision,idempotency_key,expected_recipients,expected_subject})=>{try{
    if(!ctx.bucket) throw new Error('Storage unavailable');
    const draft=await getDraft(ctx.db,ctx.user.id,id);
-   if(!draft || (draft.content_key??'')!==revision || (expected_subject!==undefined && draft.subject!==expected_subject))
+   if(!draft || (expected_subject!==undefined && draft.subject!==expected_subject) ||
+      (draft.deleted_at && !await keyAlreadySent(ctx.db,ctx.user.id,idempotency_key)))
     throw new Error('Draft changed or unavailable. Read and review it again.');
-   const full=draft.content_key?await readDraftContent(ctx.bucket,draft.content_key):null;
+   const snapshot=await reviewedDraft(ctx.bucket,draft);
+   if(snapshot.revision!==revision) throw new Error('Draft changed or unavailable. Read and review it again.');
+   const {full}=snapshot;
    let input={to:draft.to_addr,cc:draft.cc_addr,bcc:draft.bcc_addr,subject:draft.subject,text:full?.text??draft.body_text,html:full?.html??draft.body_html,attachments:full?.attachments??[],fromAddressId:draft.address_id,idempotencyKey:idempotency_key,...sendOptions} as Parameters<typeof sendAndStore>[3];
    if(full?.context) {
     const original=await fullMessage(ctx,full.context.targetId);
@@ -191,13 +191,9 @@ export function registerMailboxTools(server:McpServer,ctx:McpContext) {
      if(full.context.includeAttachments) input.attachments=[...input.attachments??[],...await readOutboundAttachments(ctx.db,ctx.bucket,ctx.user.id,original.id)];
     }
    }
-   input.beforeDelivery=async()=>{
-    await ctx.beforeDelivery?.();
-    const current=await getDraft(ctx.db,ctx.user.id,id);
-    if(!current || current.content_key!==draft.content_key || current.subject!==draft.subject) throw new Error('Draft changed; read it again');
-   };
+   input.reviewedDraft=draft;
    const result=await sendAndStore({DB:ctx.db,ATTACHMENTS:ctx.bucket},ctx.provider(),ctx.user,input);
-   if(canManage) await setEmailFlags(ctx.db,ctx.user.id,[id],{trashed:true});
+   if(canManage) await trashSentDraft(ctx.db,draft);
    return textResult({ok:true,id:result.emailId,from:result.from.address});
   }catch(e){return fail(e);}});
  }
