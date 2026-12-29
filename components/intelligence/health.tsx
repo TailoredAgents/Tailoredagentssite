@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { maxReturnedComments } from '@/lib/intelligence/contract';
 import { runReceipt } from '@/lib/intelligence/run-receipt';
 import type { Workspace } from '@/lib/intelligence/service';
 
@@ -13,6 +14,86 @@ const date = (v: string | null) =>
         minute: '2-digit',
       }) + ' Eastern'
     : 'Not recorded yet';
+
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
+const amount = (micros: number) => usd.format(micros / 1e6);
+
+function CollectionCapacity({ data }: { data: Workspace['health']['capacity'] }) {
+  const { approved, hypothetical, observed, roomMicros } = data;
+  return (
+    <section className="intel-panel">
+      <h2>Adaptive collection capacity</h2>
+      <p>
+        <strong>{amount(roomMicros)} available for collection</strong> within the remaining monthly allowance and
+        today’s $1.50 limit after AI and SMS protection. The worker reserves one batch at a time. When the final
+        price arrives, unused room becomes available again.
+      </p>
+      <div className="intel-health-grid">
+        <article>
+          <h3>Approved groups · initial sweep</h3>
+          {approved.groups > 0 ? (
+            <>
+              <strong>
+                {approved.groups} {approved.groups === 1 ? 'group' : 'groups'} · {approved.batches}{' '}
+                {approved.batches === 1 ? 'batch' : 'batches'}
+              </strong>
+              <p>
+                {amount(approved.totalMicros)} in combined maximum holds · {amount(approved.largestMicros)} largest
+                batch.
+              </p>
+              {approved.totalMicros > roomMicros && (
+                <p className="intel-error">
+                  {approved.largestMicros > roomMicros
+                    ? 'A full batch exceeds available room. The worker may shrink or defer it.'
+                    : 'Completing this sweep depends on earlier charges settling below their holds.'}
+                </p>
+              )}
+            </>
+          ) : (
+            <strong>No approved groups to model</strong>
+          )}
+        </article>
+        <article>
+          <h3>Example · {hypothetical.groups} new fast groups</h3>
+          <strong>
+            {hypothetical.batches} batches · {amount(hypothetical.totalMicros)} in maximum holds
+          </strong>
+          <p>
+            A 15-minute sweep would allow at most {hypothetical.secondsPerBatch?.toFixed(0)} seconds per batch on
+            average, including idle time, with no time left for review or delivery.
+          </p>
+        </article>
+        <article>
+          <h3>Adaptive scans in the last 12 attempts</h3>
+          {observed.runs ? (
+            <>
+              <strong>
+                {observed.runs} {observed.runs === 1 ? 'run' : 'runs'} · {observed.covered} of {observed.attempted}{' '}
+                group {observed.attempted === 1 ? 'check' : 'checks'} covered
+              </strong>
+              <p>
+                {amount(observed.costMicros)} recorded · {amount(observed.pendingMicros)} pending
+              </p>
+              <p>
+                {observed.timed
+                  ? `Dispatch to import · ${observed.timed} timed · ${observed.medianSeconds?.toFixed(1)}s median · ${observed.worstSeconds?.toFixed(1)}s slowest`
+                  : 'No completed import timings yet.'}
+              </p>
+            </>
+          ) : (
+            <strong>No adaptive results in this sample</strong>
+          )}
+        </article>
+      </div>
+      <p className="intel-help">
+        Both estimates assume all groups start together at their initial depths. The example adds no groups or
+        spending. Actual costs, coverage and reply speed require a measured pilot. Compare the timings below before
+        expanding. The daily SMS limit remains five attempts.
+      </p>
+    </section>
+  );
+}
+
 export function IntelligenceHealth({ data, review }: { data: Workspace; review: (filter: string) => void }) {
   const h = data.health,
     [group, setGroup] = useState('');
@@ -78,6 +159,11 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
             </p>
           </article>
         </div>
+        <p>
+          Grok is disconnected. {h.grok.ready} current {h.grok.ready === 1 ? 'handoff' : 'handoffs'} ready locally
+          · {h.grok.delivered} confirmed {h.grok.delivered === 1 ? 'delivery' : 'deliveries'} in 7 days. No
+          messages are sent to Grok.
+        </p>
         <p className={stale ? 'intel-error' : 'intel-help'}>
           Last worker check: {date(h.lastWorkerAt)}.
           {stale
@@ -85,6 +171,7 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
             : ' This confirms a worker invocation, not successful completion of every provider request.'}
         </p>
       </section>
+      <CollectionCapacity data={h.capacity} />
       <section className="intel-panel">
         <h2>Speed to conversation</h2>
         <p>
@@ -108,7 +195,8 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
         </div>
         <p>
           Urgent texts expire after 30 minutes from verified publication of the post or qualifying comment. Older
-          evidence stays available for review.
+          evidence stays available for review. Each scan can inspect up to {maxReturnedComments} comments returned
+          per post. The provider may omit replies or skip older posts outside the collection window.
         </p>
         {h.pilot && (
           <p>
@@ -229,8 +317,19 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
                 )}
                 {g.authorized && g.gap && h.adaptive && (
                   <p className="intel-error">
-                    Over 48 hours of missing coverage. Review the gap, pause the group and reauthorize for a new
-                    window.
+                    The missing interval exceeds the provider’s lookback. With current approval the next eligible
+                    scan can start a fresh window. Earlier coverage remains unverified.
+                  </p>
+                )}
+                {g.gaps > 0 && (
+                  <p>
+                    {g.gaps} historical coverage {g.gaps === 1 ? 'gap' : 'gaps'} · last restart {date(g.lastGapAt)}
+                    {g.gapFrom && g.gapTo && (
+                      <>
+                        <br />
+                        Unverified from {date(g.gapFrom)} through {date(g.gapTo)}
+                      </>
+                    )}
                   </p>
                 )}
                 <dl>
@@ -293,8 +392,8 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
                 {r.error ? ` · ${r.error.replaceAll('_', ' ')}` : ''}
               </p>
               <p>
-                {runReceipt(r).start} · {r.provider || r.status} · depth {r.depth} · $
-                {r.cap.toFixed(3)} cap{r.build ? ' · build ' + r.build : ''}
+                {runReceipt(r).start} · {r.provider || r.status} · depth {r.depth} · ${r.cap.toFixed(3)} cap
+                {r.build ? ' · build ' + r.build : ''}
                 {r.since ? ' · requested since ' + date(r.since) : ''}
                 {r.recoveryAt ? ' · history checked ' + date(r.recoveryAt) : ''}
               </p>

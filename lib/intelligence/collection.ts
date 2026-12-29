@@ -294,7 +294,7 @@ async function page(job: Job) {
         c.invalid++;
         continue;
       }
-      if (await importPost(job.workspace_id, source, raw, db)) {
+      if (await importPost(job.workspace_id, source, raw, db, job.created_at)) {
         c.added++;
         newPosts++;
       } else c.duplicates++;

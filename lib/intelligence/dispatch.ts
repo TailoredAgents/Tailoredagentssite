@@ -144,20 +144,21 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
         estimatedMicros: Number(g.micros),
         checkpoint: g.checkpoint_at,
         first: g.first_window_at,
+        restart: g.restart_since,
       },
       now,
     ),
   }));
-  const gaps = plans.filter((p) => p.gap);
-  if (s.adaptive && gaps.length) {
+  const invalid = plans.filter((p) => p.invalid);
+  if (s.adaptive && invalid.length) {
     await db.query(
       "UPDATE intelligence_sources SET next_due_at=now()+interval '6 hours' WHERE id=ANY($1::uuid[])",
-      [gaps.map((p) => p.id)],
+      [invalid.map((p) => p.id)],
     );
   }
-  const selected = s.adaptive ? batch(plans.filter((p) => !p.gap)) : plans.slice(0, 25);
+  const selected = s.adaptive ? batch(plans.filter((p) => !p.invalid)) : plans.slice(0, 25);
   if (!selected.length) {
-    await block('checkpoint_gap');
+    await block('invalid_checkpoint_time');
     return;
   }
   const hours = s.adaptive
@@ -190,18 +191,26 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   for (const g of selected) {
     const cadence = s.adaptive ? g.cadence : s.interval_minutes === 30 ? null : s.interval_minutes;
     await db.query(
-      'INSERT INTO intelligence_run_sources(run_id,source_id,since_at,cadence_minutes) VALUES($1,$2,$3,$4)',
-      [id, g.id, s.adaptive ? g.since : new Date(now.getTime() - hours * 3600000), cadence],
+      'INSERT INTO intelligence_run_sources(run_id,source_id,since_at,cadence_minutes,gap_from) VALUES($1,$2,$3,$4,$5)',
+      [
+        id,
+        g.id,
+        s.adaptive ? g.since : new Date(now.getTime() - hours * 3600000),
+        cadence,
+        s.adaptive ? g.gapFrom : null,
+      ],
     );
     await db.query(
       `UPDATE intelligence_sources SET last_dispatch_at=now(),cadence_minutes=$2,scan_depth=$3,
-    first_window_at=coalesce(first_window_at,$4),next_due_at=$5 WHERE id=$1`,
+    first_window_at=coalesce(first_window_at,$4),next_due_at=$5,
+    restart_since=CASE WHEN $6 THEN $4 ELSE restart_since END WHERE id=$1`,
       [
         g.id,
         cadence,
         depth,
         s.adaptive ? g.since : null,
         s.adaptive ? g.nextDue : nextCollectionAt(now, s.interval_minutes),
+        s.adaptive && g.gap,
       ],
     );
   }

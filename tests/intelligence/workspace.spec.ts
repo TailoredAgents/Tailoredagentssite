@@ -36,6 +36,11 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await page.getByRole('button',{name:'Performance & health',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Is everything moving?'})).toBeVisible();
  await expect(page.getByText('Server worker switch is off',{exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Adaptive collection capacity'})).toBeVisible();
+ await expect(page.getByText('No approved groups to model',{exact:true})).toBeVisible();
+ await expect(page.getByText('6 batches · $2.542 in maximum holds',{exact:true})).toBeVisible();
+ await expect(page.getByText(/Grok is disconnected.*No messages are sent to Grok/)).toBeVisible();
+ await expect(page.getByText(/provider may omit replies or skip older posts/i)).toBeVisible();
  await expect(page.getByRole('heading',{name:'Which groups are useful?'})).toBeVisible();
  await page.getByLabel('Show group',{exact:true}).selectOption(src);
  await expect(page.getByRole('heading',{name:'Synthetic business group'})).toBeVisible();

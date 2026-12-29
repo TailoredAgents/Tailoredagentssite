@@ -40,7 +40,20 @@ describe('adaptive scan plan', () => {
       gap: false,
     });
     const first = new Date(day.getTime() - 49 * 3600000);
-    expect(plan({ first }).gap).toBe(true);
+    expect(plan({ first })).toMatchObject({
+      gap: true,
+      gapFrom: first,
+      hours: 1,
+      since: new Date(day.getTime() - 1800000),
+    });
+    const restart = new Date(day.getTime() - 45 * 60000);
+    expect(plan({ checkpoint: first, restart })).toMatchObject({ gap: false, since: restart, hours: 1 });
+    const newer = new Date(day.getTime() - 10 * 60000);
+    expect(plan({ checkpoint: newer, restart })).toMatchObject({
+      gap: false,
+      since: new Date(newer.getTime() - 120000),
+    });
+    expect(plan({ checkpoint: new Date(day.getTime() + 10 * 60000) }).invalid).toBe(true);
   });
   it('handles staffing winter and summer, waking at the next 9 AM Eastern opening', () => {
     for (const t of ['2026-12-29T13:45:00Z', '2026-07-01T12:45:00Z']) {

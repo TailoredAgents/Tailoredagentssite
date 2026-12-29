@@ -7,6 +7,7 @@ import { type Post } from './contract';
 import { runAlert } from './alerts';
 import { reconcileSmsCosts } from './sms-costs';
 import { collect } from './collection';
+import { prepareGrokHandoffs } from './grok-handoff';
 import { finishReview, reviewOrder } from './ingest';
 export { importPost } from './ingest';
 
@@ -14,7 +15,11 @@ async function qualify() {
   if (!process.env.OPENAI_API_KEY) return false;
   const pool = getDatabasePool();
   await pool.query(
-    "UPDATE intelligence_opportunities SET qualification_status='failed',error_code='qualification_unknown',lease_until=NULL WHERE qualification_status='working' AND lease_until<now()",
+    `UPDATE intelligence_opportunities SET
+      qualification_status=CASE WHEN error_code='review_superseded' THEN 'pending' ELSE 'failed' END,
+      error_code=CASE WHEN error_code='review_superseded' THEN NULL ELSE 'qualification_unknown' END,
+      lease_token=NULL,lease_until=NULL
+      WHERE qualification_status='working' AND lease_until<now()`,
   );
   const job = await transaction(async (db) => {
     const o = (
@@ -27,7 +32,7 @@ async function qualify() {
     if (!spend) return null;
     const token = randomUUID();
     await db.query(
-      "UPDATE intelligence_opportunities SET qualification_status='working',lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",
+      "UPDATE intelligence_opportunities SET qualification_status='working',error_code=NULL,lease_token=$2,lease_until=now()+interval '2 minutes' WHERE id=$1",
       [o.id, token],
     );
     return { ...o, token, spend };
@@ -63,8 +68,14 @@ async function qualify() {
     });
   } catch {
     await pool.query(
-      "UPDATE intelligence_opportunities SET qualification_status='failed',error_code='qualification_failed',updated_at=now() WHERE id=$1 AND lease_token=$2 AND qualification_status='working'",
-      [job.id, job.token],
+      // Only a materially new snapshot may queue after an uncertain review.
+      // Keep the original spend reservation even when the evidence changed.
+      `UPDATE intelligence_opportunities SET
+        qualification_status=CASE WHEN evidence_version>$3 THEN 'pending' ELSE 'failed' END,
+        error_code=CASE WHEN evidence_version>$3 THEN NULL ELSE 'qualification_failed' END,
+        lease_until=NULL,lease_token=NULL,updated_at=now()
+        WHERE id=$1 AND lease_token=$2 AND qualification_status='working'`,
+      [job.id, job.token, job.evidence_version],
     );
   }
   return true;
@@ -77,10 +88,15 @@ export async function runIntelligenceWorker() {
   await reconcileSmsCosts().catch(() => 0);
   const scans = await Promise.allSettled([collect()]);
   const results = [...scans, ...(await Promise.allSettled([qualify(), qualify(), qualify()]))];
-  const alert = await runAlert().catch(() => false);
+  // Independent local bookkeeping must not block the SMS lane or undo
+  // a completed review or provider charge. A later pass can repair staging.
+  const [alert, handoffs] = await Promise.all([
+    runAlert().catch(() => false),
+    prepareGrokHandoffs(getDatabasePool()).catch(() => null),
+  ]);
   return {
-    checked: results.filter((r) => r.status === 'fulfilled' && r.value).length + Number(alert),
-    failed: results.filter((r) => r.status === 'rejected').length,
+    checked: (handoffs ?? 0) + results.filter((r) => r.status === 'fulfilled' && r.value).length + Number(alert),
+    failed: Number(handoffs === null) + results.filter((r) => r.status === 'rejected').length,
     more: alert || results.slice(1).every((r) => r.status === 'fulfilled' && r.value === true),
   };
 }

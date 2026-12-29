@@ -116,6 +116,7 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
      approved_until=$6,next_due_at=now(),
      checkpoint_at=CASE WHEN approved_until>now() AND enabled THEN checkpoint_at END,
      first_window_at=CASE WHEN approved_until>now() AND enabled THEN first_window_at END,
+     restart_since=CASE WHEN approved_until>now() AND enabled THEN restart_since END,
      last_dispatch_at=CASE WHEN approved_until>now() AND enabled THEN last_dispatch_at END
      WHERE workspace_id=$1 AND id=$2 AND url=$3 AND $6::timestamptz > now() RETURNING id`,
      [ws,v.id,v.url,v.tier,v.reference,v.until]);

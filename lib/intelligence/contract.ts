@@ -8,7 +8,10 @@ export function facebookUrl(value:string,groupOnly=false){
  return `https://www.facebook.com/groups/${m[1]}${m[2]?'/posts/'+m[2]+'/':'/'}${!groupOnly&&/^\d+$/.test(u.searchParams.get('comment_id')||'')?'?comment_id='+u.searchParams.get('comment_id'):''}`;
 }
 const short=(v:unknown,n:number)=>typeof v==='string'?v.slice(0,n):'';
-export type ThreadComment={id:string;text:string;author:string;url:string;authorId?:string;postedAt?:string|null;timeVerified?:boolean;firstSeenAt?:string|null};
+export type ThreadComment={id:string;text:string;author:string;url:string;authorId?:string;postedAt?:string|null;timeVerified?:boolean;firstSeenAt?:string|null;changedAt?:string|null};
+// Inspect a larger bounded sample before choosing model context. The actor
+// supplies only inline comments, which may be incomplete or out of order.
+export const maxReturnedComments=200;
 export type Post={key:string;url:string;text:string;authorName:string;authorId:string;postedAt:string|null;timeVerified:boolean;comments:ThreadComment[];candidateCommentIds?:string[]};
 function publicationTime(value?:string|null) {
  // Require an explicit time zone. A date-only guess can incorrectly page someone.
@@ -29,13 +32,20 @@ export function normalizePost(raw:unknown,sourceUrl:string):Post{
  if(!url.startsWith(source)&&!resolved)throw Error('Post does not belong to this source.');
  const key=url.split('?')[0];if(!/\/posts\//.test(key))throw Error('A direct post URL is required.');
  const byId=new Map<string,ThreadComment>();
- for(const rawComment of (r.topComments||[]).slice(0,20)){
+ const conflicted=new Set<string>();
+ for(const rawComment of (r.topComments||[]).slice(0,maxReturnedComments)){
   try{
    const c=z.object({commentId:z.string().trim().min(1).max(200),text:z.string().trim().min(1),profileName:z.string().nullish(),
     profileId:z.string().nullish(),commentUrl:z.string(),time:z.string().nullish(),timeSource:z.string().nullish()}).parse(rawComment);
    const cu=facebookUrl(c.commentUrl);
    const linkedId=new URL(cu).searchParams.get('comment_id');
-   if(cu.split('?')[0]!==key || (linkedId && /^\d+$/.test(c.commentId) && linkedId!==c.commentId))continue;
+   if(cu.split('?')[0]!==key || (linkedId && /^\d+$/.test(c.commentId) && linkedId!==c.commentId)||conflicted.has(c.commentId))continue;
+   const prior=byId.get(c.commentId);
+   if(prior?.authorId&&c.profileId&&prior.authorId!==c.profileId){
+    byId.delete(c.commentId);
+    conflicted.add(c.commentId);
+    continue;
+   }
    const postedAt=publicationTime(c.time);
    byId.set(c.commentId,{id:c.commentId,text:c.text.slice(0,1500),author:short(c.profileName,120),authorId:short(c.profileId,200),
     url:cu,postedAt,timeVerified:!!postedAt&&c.timeSource==='comment'&&linkedId===c.commentId});
@@ -65,7 +75,8 @@ export function qualification(value:unknown,p:Post,requireAssessment=false){
  if(a){
   if(a.purposeEvidence&&!(source?.text??p.text).includes(a.purposeEvidence))throw Error('qualification_purpose_evidence');
   // A vendor describing its audience's pain is not a prospect seeking our help.
-  if(a.postPurpose==='vendor_promotion'||resolvedByAuthor(p,source?.authorId??(source?'':p.authorId),q.category==='ai_automation')){q.category='irrelevant';a.signal='irrelevant';}
+  const aiOffer=q.category==='ai_automation';
+  if(a.postPurpose==='vendor_promotion'||(source&&closingComment(source.text,aiOffer))||resolvedByAuthor(p,source?.authorId??(source?'':p.authorId),aiOffer)){q.category='irrelevant';a.signal='irrelevant';}
   if((q.category==='irrelevant')!==(a.signal==='irrelevant'))throw Error('qualification_signal');
   if(q.category!=='irrelevant'&&(!a.possibleHelp.trim()||!a.discoveryQuestion.trim()))throw Error('qualification_hypothesis');
   // Latent problems can rank highly without purchase intent. Weak evidence stays below default SMS priority.
@@ -74,14 +85,15 @@ export function qualification(value:unknown,p:Post,requireAssessment=false){
  }
  return q;
 }
-export function resolvedByAuthor(post:Post,authorId:string,aiOffer=false) {
+export function closingComment(text:string,aiOffer=false) {
+ const reply=text.trim().replace(/[’]/g,"'").replace(/\s+/g,' ');
+ if(/^(?:(?:i|we) )?(?:found someone|hired someone|got it covered|resolved|solved)\s*\?/i.test(reply))return false;
+ if(/^(?:thanks[ ,.!]+)?(?:solved|resolved|position filled|(?:(?:i|we)(?:'ve| have)? )?(?:found someone|hired someone|got it covered)|no longer (?:needed|looking)|(?:please )?(?:stop contacting|do not contact|don't contact)|no (?:more )?(?:pitches|solicitations|vendors|DMs))\b/i.test(reply))return true;
+ return aiOffer&&/^(?:(?:no )?thanks[ ,.!]+)?(?:no AI|(?:i|we) (?:don't|do not) want (?:any )?AI|(?:(?:i'm|we're|i am|we are) )?not interested in AI)\b/i.test(reply);
+}
+export function resolvedByAuthor(post:Pick<Post,'comments'>,authorId:string,aiOffer=false) {
  // Names are not identity. A competing vendor saying "solved" cannot close a request.
- return !!authorId&&post.comments.some(c=>{
-  if(c.authorId!==authorId)return false;
-  const reply=c.text.trim().replace(/[’]/g,"'");
-  if(/^(?:thanks[ ,.!]+)?(?:solved|resolved|position filled|(?:i|we)(?:'ve| have)? (?:found someone|hired someone|got it covered)|no longer (?:needed|looking)|(?:please )?(?:stop contacting|do not contact|don't contact)|no (?:more )?(?:pitches|solicitations|vendors|DMs))\b/i.test(reply))return true;
-  return aiOffer&&/^(?:(?:no )?thanks[ ,.!]+)?(?:no AI|(?:i|we) (?:don't|do not) want (?:any )?AI|(?:(?:i'm|we're|i am|we are) )?not interested in AI)\b/i.test(reply);
- });
+ return !!authorId&&post.comments.some(c=>c.authorId===authorId&&closingComment(c.text,aiOffer));
 }
 export function alertText(problem:string,draft:string,postUrl:string,crmUrl:string,age='Age unknown',kind='Discovery'){
  // Bound display text, preserving both links and an explicit human next step.

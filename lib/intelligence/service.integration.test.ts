@@ -1,3 +1,5 @@
+import {qualification} from './contract';
+import {prepareGrokHandoffs} from './grok-handoff';
 import {ApifyError} from './apify-error';
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
@@ -314,7 +316,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect(fixture.start.mock.calls[1][1].depth).toBe(16);
   expect(fixture.start.mock.calls[1][1].since).toBe(fixture.start.mock.calls[0][1].since);
  });
- it('keeps the prior checkpoint on empty, missing, old or ambiguous evidence and does not pay for an impossible gap',async()=>{
+ it('preserves incomplete history while resuming authorized monitoring from a fresh window',async()=>{
   await adaptive();
   await db.query("UPDATE intelligence_sources SET checkpoint_at=now()-interval '3 hours'");
   const prior=(await workspace(owner)).health.groups[0].checkpoint;
@@ -326,9 +328,31 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await adaptive();await scan([{...story(),time:new Date(Date.now()-86400000).toISOString()}],3);
   expect((await workspace(owner)).health.groups[0].checkpoint).toBe(prior);
   await db.query("UPDATE intelligence_sources SET checkpoint_at=now()-interval '50 hours',next_due_at=now()");
+  const stale=(await workspace(owner)).health.groups[0];
+  expect(stale.gap).toBe(true);
+  await scan([],4);
+  expect(fixture.start.mock.calls[3][1].hours).toBe(1);
+  const restart=fixture.start.mock.calls[3][1].since;
+  const resumed=(await workspace(owner)).health.groups[0];
+  expect(resumed).toMatchObject({gap:false,coverage:'empty',checkpoint:stale.checkpoint,gaps:1,gapFrom:stale.checkpoint,gapTo:restart});
+  expect(resumed.lastGapAt).toBeTruthy();
+  await adaptive();await scan([story()],5);
+  expect(fixture.start.mock.calls[4][1].since).toBe(restart);
+  const current=(await workspace(owner)).health.groups[0];
+  expect(current).toMatchObject({coverage:'covered',gaps:1,gapFrom:stale.checkpoint,gapTo:restart});
+  expect(current.checkpoint).not.toBe(stale.checkpoint);
+ });
+ it('does not restart a quiet group without remaining allowance or permission',async()=>{
+  await adaptive();
+  await db.query("UPDATE intelligence_sources SET first_window_at=now()-interval '51 hours'");
+  await db.query('UPDATE intelligence_settings SET monthly_limit_micros=0');
   await runIntelligenceWorker();
-  expect(fixture.start).toHaveBeenCalledTimes(3);
-  expect((await workspace(owner)).health.groups[0].gap).toBe(true);
+  expect((await workspace(owner)).health.groups[0]).toMatchObject({gap:true,gaps:0,checkpoint:null});
+  await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+  await db.query('UPDATE intelligence_settings SET monthly_limit_micros=50000000');
+  await runIntelligenceWorker();
+  expect(fixture.start).not.toHaveBeenCalled();
+  expect((await db.query("SELECT restart_since FROM intelligence_sources")).rows[0].restart_since).toBeNull();
  });
  it('excludes expired grants and revokes private sources without AI review',async()=>{
   await adaptive();await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
@@ -426,5 +450,140 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect(view.settings).toMatchObject({enabled:false,provider_block:'provider_over_cap'});
   expect(view.health.runs[0]).toMatchObject({status:'failed',cost:.09});
   expect(view.health.groups[0].checkpoint).toBeNull();expect(fixture.qualify).not.toHaveBeenCalled();
+ });
+
+ it('reassesses the same owner comment edited to found someone beyond position 20, and retires stale handoffs',async()=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  const post=story(),time=new Date(Date.now()-45000).toISOString();
+  const ownerComment={commentId:'17',profileId:'42',text:'Still looking',commentUrl:post.url+'?comment_id=17',timeSource:'comment',time};
+  const reactions=Array.from({length:27},(_,i)=>({...ownerComment,profileId:'88',commentId:String(100+i),commentUrl:post.url+'?comment_id='+(100+i),text:'Thanks!'}));
+  const input=(text:string)=>({...post,topComments:[...reactions,{...ownerComment,text}]});
+  await importPost(ws,src,input('Still looking'));
+  await runIntelligenceWorker();
+  expect(fixture.qualify.mock.calls[0][0].comments.some((c:{id:string})=>c.id==='17')).toBe(true);
+  const before=(await db.query("SELECT first_seen_at,version FROM intelligence_seen_comments WHERE comment_id='17'")).rows[0];
+  expect(before.version).toBe(1);
+  expect((await workspace(owner)).health.grok).toEqual({ready:1,delivered:0});
+  await importPost(ws,src,input('  still   LOOKING  '));await runIntelligenceWorker();
+  expect(fixture.qualify).toHaveBeenCalledTimes(1);
+  await importPost(ws,src,input('Found someone'));
+  const pending=(await workspace(owner)).items[0];
+  expect(pending).toMatchObject({qualification_status:'pending',score:null,event_at:null,draft:''});
+  expect((await workspace(owner)).health.grok.ready).toBe(0);
+  fixture.qualify.mockImplementationOnce(async p=>({qualification:qualification(structuredClone(q),p,true),costMicros:2000}));
+  await runIntelligenceWorker();
+  expect((await workspace(owner,1,'all')).items[0].qualification?.category).toBe('irrelevant');
+  await importPost(ws,src,input('Found someone'));
+  await importPost(ws,src,input('Still looking'));
+  await runIntelligenceWorker();
+  expect(fixture.qualify).toHaveBeenCalledTimes(2);
+  const after=(await db.query("SELECT first_seen_at,version,changed_at,published_at FROM intelligence_seen_comments WHERE comment_id='17'")).rows[0];
+  expect(after.version).toBe(2);expect(after.first_seen_at).toEqual(before.first_seen_at);
+  expect(after.changed_at>after.first_seen_at).toBe(true);
+  expect(after.published_at.toISOString()).toBe(time);
+  expect((await workspace(owner)).items).toHaveLength(0);
+  expect(fixture.sms).not.toHaveBeenCalled();
+ });
+ it('never makes an old comment urgent through a newer edit timestamp',async()=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  const time=new Date(Date.now()-3600000).toISOString();
+  const c={commentId:'17',profileId:'44',commentUrl:raw.url+'?comment_id=17',text:'Still looking',timeSource:'comment',time};
+  const post=story();
+  await importPost(ws,src,{...post,topComments:[c]});await runIntelligenceWorker();
+  const updated={...c,time:new Date(Date.now()-1000).toISOString(),text:'We lose a day a week entering invoices.'};
+  await importPost(ws,src,{...post,topComments:[updated]});
+  fixture.qualify.mockResolvedValueOnce({qualification:{...q,evidence:updated.text,assessment:{...q.assessment,sourceCommentId:'17',purposeEvidence:updated.text}},costMicros:2000});
+  await runIntelligenceWorker();
+  const item=(await workspace(owner)).items[0];
+  expect(new Date(item.event_at!).toISOString()).toBe(time);
+  expect(item.alert_reason).toContain('without a late alert');
+  expect((await workspace(owner)).health.grok.ready).toBe(0);
+ });
+ it('stages a local handoff with SMS disabled, deduplicates workers, and binds independent proof to one workspace and version',async()=>{
+  await adaptive();await scan([story()]);
+  await Promise.all([prepareGrokHandoffs(db),prepareGrokHandoffs(db)]);
+  const handoffs=(await db.query("SELECT * FROM intelligence_grok_handoffs")).rows;
+  expect(handoffs).toHaveLength(1);expect(handoffs[0].signal_key).toBe('post');
+  const handoff=handoffs[0];
+  expect((await workspace(owner)).health.grok).toEqual({ready:1,delivered:0});
+  expect((await workspace(other)).health.grok).toEqual({ready:0,delivered:0});
+  expect((await db.query('SELECT 1 FROM intelligence_alerts')).rowCount).toBe(0);
+  // Simulate a future authorized provider acknowledgment. No transport exists.
+  const receipt=(workspaceId:string,version:number)=>db.query("INSERT INTO intelligence_grok_receipts(workspace_id,handoff_id,evidence_version,provider_receipt_id,delivered_at) VALUES($1,$2,$3,'synthetic-ack',now())",[workspaceId,handoff.id,version]);
+  await expect(receipt(ws2,handoff.evidence_version)).rejects.toThrow();
+  await expect(receipt(ws,handoff.evidence_version+1)).rejects.toThrow();
+  await receipt(ws,handoff.evidence_version);
+  await expect(receipt(ws,handoff.evidence_version)).rejects.toThrow();
+  await runIntelligenceWorker();
+  expect((await workspace(owner)).health.grok).toEqual({ready:0,delivered:1});
+  expect((await db.query('SELECT 1 FROM intelligence_sales_events')).rowCount).toBe(0);
+  expect(fixture.sms).not.toHaveBeenCalled();
+ });
+ it('stops offering a prepared signal after grant expiry or human claim',async()=>{
+  await adaptive();await scan([story()]);
+  await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 second'");
+  expect((await workspace(owner)).health.grok.ready).toBe(0);
+  await approveTestGroups();
+  await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind) SELECT workspace_id,id,'acknowledged' FROM intelligence_opportunities");
+  expect((await workspace(owner)).health.grok.ready).toBe(0);
+ });
+
+ it.each(['failure','expiry','success'])('reviews changed evidence after a superseded AI %s while preserving the first charge',async mode=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  const post=story();
+  const reply=(text:string)=>({...post,topComments:[{commentId:'71',text,profileId:'42',commentUrl:raw.url+'?comment_id=71'}]});
+  await importPost(ws,src,reply('Still looking'));
+  fixture.qualify.mockImplementationOnce(async()=>{
+   await importPost(ws,src,reply('Found someone'));
+   if(mode==='expiry'){
+    await db.query("UPDATE intelligence_opportunities SET lease_until=now()-interval '1 minute'");
+    // Simulate a stopped worker by invalidating the lease token. The active
+    // review's catch path cannot access it. A later worker must recover.
+    await db.query('UPDATE intelligence_opportunities SET lease_token=gen_random_uuid()');
+   }
+   if(mode!=='success')throw Error('fictional interrupted response');
+   return {qualification:q,costMicros:2000};
+  });
+  fixture.qualify.mockImplementationOnce(async p=>({qualification:qualification(structuredClone(q),p,true),costMicros:2000}));
+  await runIntelligenceWorker();await runIntelligenceWorker();await runIntelligenceWorker();
+  const result=await workspace(owner,1,'all');
+  expect(fixture.qualify).toHaveBeenCalledTimes(2);
+  expect(result.items[0].qualification?.category).toBe('irrelevant');
+  expect(result.health.grok.ready).toBe(0);
+  expect(result.pending).toBe(mode==='success'?0:.01);
+  expect(result.confirmed).toBe(mode==='success'?.004:.002);
+  expect(fixture.sms).not.toHaveBeenCalled();
+ });
+
+ it('keeps watching a never-confirmed quiet source after repeated gaps without inventing a covered scan',async()=>{
+  await adaptive();
+  await db.query("UPDATE intelligence_sources SET first_window_at=now()-interval '4 days'");
+  await scan([],1);await adaptive();await scan([],2);
+  const group=(await workspace(owner)).health.groups[0];
+  expect(group).toMatchObject({checkpoint:null,gaps:1,covered:0,coverage:'empty',gap:false});
+  expect(fixture.start.mock.calls[0][1].since).toBe(fixture.start.mock.calls[1][1].since);
+  await db.query("UPDATE intelligence_sources SET restart_since=now()-interval '51 hours',next_due_at=now()");
+  await scan([],3);
+  expect((await workspace(owner)).health.groups[0]).toMatchObject({checkpoint:null,gaps:2,covered:0,coverage:'empty'});
+  expect(fixture.start.mock.calls[2][1].hours).toBe(1);
+ });
+ it('coalesces revised comment handoffs by selected signal and requires the newest reviewed version for a receipt',async()=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  const post=story(),time=new Date(Date.now()-20000).toISOString();
+  const offer=async(text:string)=>{
+   const comment={commentId:'55',profileId:'22',text,commentUrl:post.url+'?comment_id=55',timeSource:'comment',time};
+   await importPost(ws,src,{...post,topComments:[comment]});
+   fixture.qualify.mockResolvedValueOnce({qualification:{...q,evidence:text,assessment:{...q.assessment,sourceCommentId:'55',purposeEvidence:text}},costMicros:2000});
+   await runIntelligenceWorker();
+  };
+  await offer('We need help with invoice exceptions.');
+  const original=(await db.query("SELECT * FROM intelligence_grok_handoffs")).rows[0];
+  expect(original.signal_key).toBe('comment:55');
+  await offer('We need help retyping four hundred invoices a day.');
+  const current=(await db.query("SELECT * FROM intelligence_grok_handoffs")).rows;
+  expect(current).toHaveLength(1);expect(current[0].id).toBe(original.id);
+  expect(current[0].evidence_version).toBe(original.evidence_version+1);
+  await expect(db.query("INSERT INTO intelligence_grok_receipts(workspace_id,handoff_id,evidence_version,provider_receipt_id,delivered_at) VALUES($1,$2,$3,'obsolete-version',now())",[ws,original.id,original.evidence_version])).rejects.toThrow();
+  expect((await workspace(owner)).health.grok).toMatchObject({ready:1,delivered:0});
  });
 });

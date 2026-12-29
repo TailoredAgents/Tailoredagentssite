@@ -1,10 +1,25 @@
 import {describe,it,expect,vi} from 'vitest';
-import {facebookUrl,normalizePost,qualification,alertText} from './contract';
+import {facebookUrl,normalizePost,qualification,alertText,maxReturnedComments,resolvedByAuthor} from './contract';
 vi.mock('server-only',()=>({}));
 import {boundedJson,qualificationInput} from './provider';
 const source='https://www.facebook.com/groups/12345/';
 const raw={inputUrl:source,url:source+'permalink/777/',text:'Need to automate invoice processing.',time:null,timeSource:'unknown',user:{id:'42',name:'Test owner'},topComments:[{commentId:'88',text:'Looking for help.',profileName:'Test owner',commentUrl:source+'posts/777/?comment_id=88'}]};
 describe('Lead Intelligence contracts',()=>{
+ it('bounds the returned comment sample before building the smaller review context',()=>{
+   const topComments=Array.from({length:maxReturnedComments+5},(_,i)=>({...raw.topComments[0],
+     commentId:String(i),commentUrl:source+'posts/777/?comment_id='+i}));
+   const p=normalizePost({...raw,topComments},source);
+   expect(p.comments.length).toBe(200);
+   expect(p.comments.at(-1)?.id).toBe('199');
+ });
+ it('does not accept conflicting commenter IDs as evidence or close another speaker’s case',()=>{
+   const request={...raw.topComments[0],profileId:'42'};
+   const conflicting={...request,profileId:'007',text:'Found someone'};
+   const parsed=normalizePost({...raw,topComments:[request,conflicting,request]},source);
+   expect(parsed.comments).toEqual([]);
+   expect(resolvedByAuthor(normalizePost({...raw,topComments:[conflicting]},source),'42')).toBe(false);
+   expect(resolvedByAuthor(normalizePost({...raw,topComments:[{...request,text:'Found someone!'}]},source),'42')).toBe(true);
+ });
  it('canonicalizes group and post URLs without tracking query parameters',()=>{expect(facebookUrl('https://m.facebook.com/groups/12345/permalink/777/?ref=feed')).toBe(source+'posts/777/');expect(facebookUrl(source+'?ref=share',true)).toBe(source);});
  it.each(['https://facebook.com.evil.test/groups/12345','http://facebook.com/groups/12345','https://user@facebook.com/groups/12345','https://facebook.com/messages/12345','https://facebook.com/groups/12345/posts/777/'])('rejects invalid group source %s',u=>{expect(()=>facebookUrl(u,true)).toThrow();});
  it('preserves unknown time and partial comments, rejecting unrelated posts',()=>{const p=normalizePost(raw,source);expect(p.postedAt).toBeNull();expect(p.timeVerified).toBe(false);expect(p.comments).toHaveLength(1);expect(()=>normalizePost({...raw,url:'https://facebook.com/groups/999/posts/777/'},source)).toThrow();});

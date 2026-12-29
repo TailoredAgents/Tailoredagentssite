@@ -32,6 +32,47 @@ describe('evidence quality and replay',()=>{
    for(const s of ['👋','Thanks!','https://example.test','following.','DM me'])expect(substantiveComment(s)).toBe(false);
    for(const s of ['Help!','We need a receptionist','I cannot keep up.','Resolved'])expect(substantiveComment(s)).toBe(true);
  });
+ it('replaces earlier evidence from an edited ID without duplicating pending work',()=>{
+   const before={...event.comments[0],text:'Still looking'};
+   const changed={...before,text:'Found someone',changedAt:'2026-12-12T12:00:00Z'};
+   const edited=mergeComments([before],[changed],new Set(['17']),['17'],new Set(['17']));
+   expect(edited.pending).toEqual(['17']);
+   expect(edited.comments).toEqual([changed]);
+   expect(edited.changed).toBe(true);
+   expect(mergeComments(edited.comments,[before],new Set(),[])).toMatchObject({changed:false,comments:[changed]});
+   expect(mergeComments([before],[{...before,text:'Thanks!'}],new Set(['17']),[],new Set(['17'])).changed).toBe(true);
+ });
+ it('does not manufacture a recent publication when an old comment is edited',()=>{
+   const edited={...event.comments[0],changedAt:'2026-12-12T12:00:00Z'};
+   const selected=selectedEvent({...event,comments:[edited]},'17');
+   expect(selected).toEqual({at:edited.postedAt,discovered:edited.changedAt});
+   expect(freshnessBlock({...item,event_at:selected.at},Date.parse(edited.changedAt))).toContain('without a late alert');
+   expect(selectedEvent({...event,comments:[{...edited,firstSeenAt:null}]},'17').at).toBeNull();
+ });
+ it('selects substantive replies and explicit resolutions outside the first twenty rows',()=>{
+   const noise=Array.from({length:45},(_,i)=>({...c,commentId:String(100+i),commentUrl:raw.url+'?comment_id='+(100+i),text:'Following!'}));
+   const closed={...c,commentId:'18',commentUrl:raw.url+'?comment_id=18',text:'Found someone'};
+   const normalized=normalizePost({...raw,topComments:[...noise,c,closed]},source);
+   const chosen=mergeComments([],normalized.comments,new Set(normalized.comments.map(x=>x.id)),[]);
+   expect(chosen.comments).toHaveLength(20);
+   expect(chosen.pending).toEqual(['18','17']);
+   expect(qualification(review,{...normalized,comments:chosen.comments},true)).toMatchObject({score:0,category:'irrelevant'});
+   expect(resolvedByAuthor(normalized,raw.user.id)).toBe(false);
+ });
+ it('gives precedence to the newest verified reply among many requests',()=>{
+   const comments=Array.from({length:31},(_,i)=>({...event.comments[0],id:String(i),postedAt:new Date(now+i*1000).toISOString()}));
+   const selected=mergeComments([],comments,new Set(comments.map(x=>x.id)),[]);
+   expect(selected.comments[0].id).toBe('30');
+   expect(selected.pending).toHaveLength(20);
+ });
+ it('keeps an owner resolution and a changed request ahead of unrelated closures',()=>{
+   const old=Array.from({length:20},(_,i)=>({...event.comments[0],id:String(i+100),text:'Resolved'}));
+   const owner={...event.comments[0],id:'900',authorId:'101',text:'Found someone'};
+   const edit={...event.comments[0],id:'901',authorId:'202',text:'Is there a way to handle the backlog?'};
+   const next=mergeComments(old,[owner,edit],new Set(['900','901']),[],new Set(['901']),new Set(['101','202']));
+   expect(next.comments.slice(0,2)).toEqual([owner,edit]);
+   expect(resolvedByAuthor({comments:[{...owner,text:'Found someone?'}]},'101')).toBe(false);
+ });
  it('keeps original and comment timing separate, including unknown or contradictory times',()=>{
    expect(selectedEvent(event,null).at).toEqual(new Date(raw.time));
    expect(selectedEvent(event,'17')).toEqual({at:post.comments[0].postedAt,discovered:observed});

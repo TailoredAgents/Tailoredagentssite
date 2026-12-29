@@ -11,6 +11,7 @@ export type Evidence = {
   empty: number;
   checkpoint: Date | null;
   first: Date | null;
+  restart?: Date | null;
 };
 const minute = 60000;
 const clock = new Intl.DateTimeFormat('en-US', {
@@ -31,6 +32,23 @@ function nextDue(now: Date, cadence: number) {
   }
   return due;
 }
+/** Plan a new bounded watch when the actor cannot reach the old boundary.
+ * Only dispatch can persist a restart. The covered checkpoint stays untouched. */
+export function monitoringWindow(g: Pick<Evidence, 'first' | 'checkpoint' | 'restart'>, now: Date) {
+  const initial = new Date(now.getTime() - 30 * minute);
+  const baseline = g.checkpoint ?? g.first;
+  const restarted = g.restart && (!baseline || g.restart > baseline) ? g.restart : null;
+  const boundary = restarted ?? baseline;
+  const candidate =
+    restarted ?? (g.checkpoint ? new Date(g.checkpoint.getTime() - 2 * minute) : (g.first ?? initial));
+  const invalid = !!boundary && (!Number.isFinite(boundary.getTime()) || boundary > now);
+  // Include the overlap and allow five minutes for startup before rounding.
+  const gap = !invalid && now.getTime() - candidate.getTime() + 5 * minute > 48 * 3600000;
+  const since = gap ? initial : candidate;
+  const hours = Math.max(1, Math.ceil((now.getTime() - since.getTime() + 5 * minute) / 3600000));
+  return { since, hours, gap, gapFrom: gap ? boundary : null, invalid };
+}
+
 export function adaptiveDecision(g: Evidence, now: Date) {
   const productive = g.conversations > 0 || g.useful >= 3;
   const lowReturn =
@@ -51,18 +69,15 @@ export function adaptiveDecision(g: Evidence, now: Date) {
         : 360;
   // Back off repeated unconfirmed reads without calling those groups quiet.
   const cadence = !productive && g.empty >= 3 && g.verified === 0 ? Math.max(180, normal) : normal;
-  const since = g.checkpoint
-    ? new Date(g.checkpoint.getTime() - 2 * minute)
-    : (g.first ?? new Date(now.getTime() - 30 * minute));
-  // The actor rounds to whole hours. Retain the local overlap and detect impossible gaps.
-  const hours = Math.max(1, Math.ceil((now.getTime() - since.getTime() + 5 * minute) / 3600000));
+  const window = monitoringWindow(g, now);
+  const hours = window.hours;
   const need = Math.max(
     g.tier === 'fast' && g.verified < 3 ? 32 : 8,
     Math.ceil(g.peak * (g.clipped ? 2 : 1.3)),
     hours > 1 ? Math.min(40, 8 * hours) : 0,
   );
   const depth = [8, 16, 32, 64, 100].find((n) => n >= need) ?? 100;
-  return { cadence, nextDue: nextDue(now, cadence), depth, since, hours, gap: hours > 48 || since > now };
+  return { cadence, nextDue: nextDue(now, cadence), depth, ...window };
 }
 // This is a hard pre-authorization, not a price prediction. The runtime ledger
 // only settles the authenticated cost. Keep space for startup and comment events.

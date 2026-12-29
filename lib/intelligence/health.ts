@@ -2,7 +2,9 @@ import type { PoolClient } from 'pg';
 import { getTwilioConfiguration } from '@/lib/twilio/config';
 import { freshnessBlock, opportunityAlertText } from './freshness';
 import { metrics } from './metrics';
-import { collectionHold } from './adaptive';
+import { collectionHold, monitoringWindow } from './adaptive';
+import { collectionCapacity } from './capacity';
+import { grokStatus } from './grok-handoff';
 import { allowanceDecision, REVIEW_PROTECTION, ALERT_PROTECTION, type Allowance } from './allowance';
 
 type Settings = { enabled: boolean; alerts_enabled: boolean; minimum_score: number };
@@ -132,7 +134,7 @@ export async function readHealth(
   const groups = (
     await db.query(
       `SELECT g.id,g.name,g.enabled,g.tier,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
- coalesce(g.checkpoint_at,g.first_window_at)<now()-interval '47 hours 55 minutes' gap,
+ g.first_window_at,g.restart_since,latest.gaps,latest.last_gap_at,latest.gap_from,latest.gap_to,
  latest.last_attempt,latest.last_completed,latest.coverage,latest.covered_at,sc.covered,
  COALESCE(sc.scans,0) measured_scans,COALESCE(sc.returned,0) returned,COALESCE(sc.new_posts,0) new_posts,COALESCE(sc.duplicates,0) duplicates,
  COALESCE(sc.rejected_rows,0) rejected_rows,COALESCE(sc.skipped,0) skipped,
@@ -140,6 +142,9 @@ export async function readHealth(
  COALESCE(q.replied,0) replied,COALESCE(q.converted,0) converted
  FROM intelligence_sources g
  LEFT JOIN LATERAL (SELECT max(r.created_at) last_attempt,max(r.updated_at) FILTER(WHERE r.status='completed') last_completed,
+ count(x.gap_from) gaps,max(r.created_at) FILTER(WHERE x.gap_from IS NOT NULL) last_gap_at,
+ (array_agg(x.gap_from ORDER BY r.created_at DESC) FILTER(WHERE x.gap_from IS NOT NULL))[1] gap_from,
+ (array_agg(x.since_at ORDER BY r.created_at DESC) FILTER(WHERE x.gap_from IS NOT NULL))[1] gap_to,
  max(x.covered_at) covered_at,(array_agg(coalesce(x.coverage,r.error_code,r.status) ORDER BY r.created_at DESC))[1] coverage
  FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id AND r.workspace_id=g.workspace_id WHERE x.source_id=g.id) latest ON true
  LEFT JOIN LATERAL(SELECT count(*) FILTER(WHERE x.coverage='covered') covered,count(*) scans,sum(x.returned) returned,sum(x.new_posts) new_posts,sum(x.duplicate_posts) duplicates,sum(x.rejected) rejected_rows,sum(x.skipped) skipped
@@ -166,7 +171,14 @@ export async function readHealth(
     coverage: r.coverage as string | null,
     covered: Number(r.covered),
     lastCovered: iso(r.covered_at),
-    gap: Boolean(r.gap),
+    gap: monitoringWindow(
+      { first: r.first_window_at, checkpoint: r.checkpoint_at, restart: r.restart_since },
+      new Date(),
+    ).gap,
+    gaps: Number(r.gaps),
+    lastGapAt: iso(r.last_gap_at),
+    gapFrom: iso(r.gap_from),
+    gapTo: iso(r.gap_to),
     checkpoint: iso(r.checkpoint_at),
     lastAttempt: iso(r.last_attempt),
     lastCompleted: iso(r.last_completed),
@@ -244,6 +256,8 @@ export async function readHealth(
     alertGate,
     public: {
       outcomes,
+      grok: await grokStatus(db, ws),
+      capacity: collectionCapacity(authorized, allowance, runs),
       adaptive,
       authorizedGroups: authorized.length,
       lastCoveredAt,
@@ -271,8 +285,8 @@ export async function readHealth(
                     ? 'Pilot limited to three authorized groups'
                     : saved?.collection_block_reason === 'pilot_group_limit'
                       ? 'Pilot limited to three groups across all attempts'
-                      : adaptive && authorized.every((g) => g.gap)
-                        ? 'Checkpoint gap requires review'
+                      : adaptive && saved?.collection_block_reason === 'invalid_checkpoint_time'
+                        ? 'Check the invalid source timestamp'
                         : allowanceDecision(allowance, 'collection', adaptive ? collectionHold(1, 8) : 500000),
       reviewBlock: !workerOn
         ? 'Server worker switch is off'
