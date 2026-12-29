@@ -2,6 +2,21 @@
 
 Use **Clients & delivery → Agreements** for documents that will be signed. Search the dashboard for “contracts” or “paperwork” to open the same page. Finance permissions apply. The starting point is [the private register](https://www.tailoredagents.com/dashboard/finance/agreements).
 
+## Who handles each step
+
+Conner leads paperwork and Finance. Jeffrey owns organization, navigation, templates and the handoff process. Confirmed December 29, 2026. Neither assignment grants a login, access to private files, authority to bind the company or approval to move money.
+
+| Step | Responsible person | What moves the file forward |
+| --- | --- | --- |
+| 1. Intake | Relationship owner | Find the existing client, partner or teammate. Add the source, verified contact, requested work and next step. Flag ambiguity before creating another record. |
+| 2. Organize | Jeffrey | Check the file type, primary contact, accountable owner, existing agreement and exceptions. Give Conner the private CRM reference and missing items. Keep sensitive documents in their approved system. |
+| 3. Prepare | Conner, using appropriately authorized Finance access | Check legal identities, approved version, terms, tax review, signer and recipient. Return incomplete items to their owner. Save a private draft for the named signer. |
+| 4. Release | Authorized company signer | Personally review and sign. Send directly or release that exact document and recipient using the applicable route. Check delivery before retrying. |
+| 5. Complete | Conner | Verify both signatures or paper evidence, preserve the original and link amendments. Record service, cancellation and review dates. Keep billing and payout approvals separate. |
+| 6. Review | Jeffrey and Conner | Jeffrey checks unresolved cases and process problems weekly. Conner confirms evidence and exceptions. Escalate unresolved authority, disputed terms and privacy issues to the appropriate officer or adviser. |
+
+The sales representative role covers introductions, appointment setting and sales follow-up. Handoff to an authorized person is required for closing, signing, changes to terms and payment decisions. Keep this role distinct from partner recruitment and the company signer.
+
 ## Choose the record
 
 | Situation | Start here | What to check before proceeding |

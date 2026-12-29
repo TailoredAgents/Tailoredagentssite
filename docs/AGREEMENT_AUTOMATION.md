@@ -154,3 +154,5 @@ Lint, TypeScript, the scripted Vision check and Next production compilation pass
 The Finance report shipped in `09f4c05` on the web service and billing worker. The unauthenticated production download redirected to sign-in with private, no-store headers. A signed-in live export must be evaluated separately.
 
 The PDF renderer now keeps the standard closing clause and both signer names together when they fit on a single page. A local pagination test extracts the rendered text to verify the grouping. Three fictional agreements were rendered and checked, and both browser journeys passed again. Existing executed copies are unchanged.
+
+December 29 release verification. Render reported `2c6756a` live on both the web service and billing worker. The final local library run passed 1,264 tests and skipped 778 with no failures. The unauthenticated production summary again redirected to sign-in. This establishes deployment and the public access boundary only. The signed-in inventory, authorized delivery, hosted restore and company approvals still require evidence.

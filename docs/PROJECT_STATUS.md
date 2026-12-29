@@ -6,7 +6,7 @@ Reconciled November 10, 2026 against source through `dd09c09`, including the mod
 
 Tailored Agents leads with custom AI agents, business automation, integrations and software. Websites and SEO remain services, not required entry points. Insurance and freight/3PL are focused campaigns within a broader business. Partnerships and revenue sharing invite a conversation; terms stay private.
 
-The internal CRM supports relationship-led discovery, sales, client account management and delivery. It is not the future client-facing Growth Hub. The employee assistant helps operate the business. Austin leads development/sales; Jeffrey also develops and sells. Devon focuses on introductions/appointment setting, and Conner on finance/structuring. Functional responsibilities do not automatically grant permissions.
+The internal CRM supports relationship-led discovery, sales, client account management and delivery. It is separate from the future client-facing Growth Hub. The employee assistant helps operate the business. Austin leads development and sales. Jeffrey also develops and sells. Devon focuses on introductions and appointment setting. As confirmed December 29, Conner leads paperwork and Finance, including structuring. Jeffrey owns [organization and the paperwork workflow](PAPERWORK_READINESS.md#who-handles-each-step). These responsibilities do not automatically grant permissions or signing authority.
 
 ## What exists and what remains
 
