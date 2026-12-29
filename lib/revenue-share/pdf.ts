@@ -52,25 +52,30 @@ export async function agreementPdf(
     page.drawText(s, { x: 48, y, size, font, color });
     y -= size + 5;
   }
-  function paragraph(s: string) {
+  function wrap(s: string) {
+    const lines: string[] = [];
     let current = '';
     for (const word of s.split(/\s+/)) {
       if (font.widthOfTextAtSize(word, 10) > 510) {
-        if (current) line(current);
+        if (current) lines.push(current);
         current = '';
         for (const letter of word) {
           if (font.widthOfTextAtSize(current + letter, 10) > 510) {
-            line(current);
+            lines.push(current);
             current = '';
           }
           current += letter;
         }
       } else if (current && font.widthOfTextAtSize(current + ' ' + word, 10) > 510) {
-        line(current);
+        lines.push(current);
         current = word;
       } else current += (current ? ' ' : '') + word;
     }
-    line(current);
+    lines.push(current);
+    return lines;
+  }
+  function paragraph(s: string) {
+    for (const text of wrap(s)) line(text);
   }
   const paragraphs = agreement.body.split('\n');
   if (paragraphs[0] === 'SANDBOX · TEST DOCUMENT') line(paragraphs.shift()!, 10, accent);
@@ -79,6 +84,18 @@ export async function agreementPdf(
       line(p, 15);
       y -= 8;
       continue;
+    }
+    // Keep the closing clause and both signer names together when they fit.
+    // The rule only applies to the standard ending. Custom clauses can span pages.
+    if (
+      index === paragraphs.length - 3 &&
+      /^\d+\. /.test(p) &&
+      paragraphs[index + 1].startsWith('Company representative:') &&
+      /^(Customer|Partner|Recruiter) signer:/.test(paragraphs[index + 2])
+    ) {
+      const lines = paragraphs.slice(index).reduce((count, text) => count + wrap(text).length, 0);
+      const minY = 60 + 6 + 15 * (lines - 1);
+      if (minY <= 706) room(minY);
     }
     if (/^\d+\. /.test(p)) {
       y -= 6;

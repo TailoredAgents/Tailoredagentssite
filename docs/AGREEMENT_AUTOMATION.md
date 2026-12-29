@@ -150,3 +150,7 @@ December 29 follow-up. The [private summary](PAPERWORK_READINESS.md#capture-the-
 Local evidence includes 290 passing tests across 18 files and two Chromium journeys. Checks covered Finance permissions, a second workspace, a result set larger than one page, omission of personal fields, version integrity and rejection of a portal-only session. A custom-format dump of the isolated browser database was restored to a separate empty database. Both test PDFs opened using the synthetic key. The stored body and file digests matched and both signatures for each agreement referenced its document digest. This exercise did not test a hosted backup or production key custody.
 
 Lint, TypeScript, the scripted Vision check and Next production compilation passed. The local Apple Silicon worker needed the pinned Node 24.24.0 binary from the official Node distribution after npm omitted the optional native package. Its archive checksum matched the release manifest. No dependency or runtime version changed.
+
+The Finance report shipped in `09f4c05` on the web service and billing worker. The unauthenticated production download redirected to sign-in with private, no-store headers. A signed-in live export must be evaluated separately.
+
+The PDF renderer now keeps the standard closing clause and both signer names together when they fit on a single page. A local pagination test extracts the rendered text to verify the grouping. Three fictional agreements were rendered and checked, and both browser journeys passed again. Existing executed copies are unchanged.
