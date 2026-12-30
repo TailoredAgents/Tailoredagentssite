@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 30, 2026 · Social Opportunities grant renewal** — [Ongoing monitoring after expiry](SOCIAL_ROLLOUT.md#ongoing-monitoring-after-expiry) describes preserving holds and prior checkpoints when reauthorizing individual sources. This change grants no permissions and starts no collection or delivery.
+
 **December 30, 2026 · Sign-in recovery** — [Mail owner recovery and rollout](../apps/mail/README.md#sign-in-help-and-owner-recovery) covers D1 0042, one audited unlock per teammate per window, and the Mail and website countdowns. Verified passwords no longer spend the account failure budget. Network limits, dashboard approval, mandatory setup and normal session verification still apply. The Mail deployment must precede the web release. Local tests use only disposable accounts.
 
 **December 30, 2026 · Timed Social Opportunities observations** — [Operating limits and closeout](SOCIAL_ROLLOUT.md#timed-observations) cover migration 0123. This adds a bounded, review-only path for ten primary sources under a shared collection and AI ceiling. No activation, grant or historical price adjustment at migration time. The earlier 30-minute pilots remain closed. See the separate observation evidence for actual live coverage and costs.

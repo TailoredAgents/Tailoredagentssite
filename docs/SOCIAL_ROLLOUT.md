@@ -1,5 +1,13 @@
 # Social Opportunities pilot preparation
 
+## Ongoing monitoring after expiry
+
+After the timed observation closes, verify zero active grants, no pending reviews or unsettled runs and remaining allowance. Use the individual source approval form only for authorized groups. A permission renewal preserves a coverage hold and its evidence. It cannot certify a quiet feed. For a resumed adaptive watch, retain the old checkpoint and bound the new lookback to the last 30 minutes at renewal. Record any skipped interval on the first dispatch. Renewing an active grant preserves its next due time. Check the actual source receipts after the first tick.
+
+Ongoing monitoring has individual grant deadlines, the shared Eastern day and monthly allowance, and no separate observation ceiling. Grant expiry stops eligibility. It does not turn off the master switch or clear the saved Grok configuration. At close pause processing, revoke grants and reconcile accepted jobs. Staffed cadence applies 09:00–18:00 Eastern. Off-hours checks can still run if permission extends beyond closing.
+
+Keep SMS off. Private link-only Grok delivery requires separate approval of the tested destination and daily attempt count. Account for the first 30 minutes of lookback when scheduling activation. Arm at opening for a strict event cutoff. To change capacity after a real send, pause and obtain approval for a fresh fictional connection test and verify its ID with Alex before reactivation. An accepted HTTP request alone cannot establish receipt.
+
 ## Timed observations
 
 Migration 0123 adds an empty observation ledger and an optional attribution on spend. It grants nothing. Existing 30-minute pilots and their lifetime counters stay closed. Use **Settings & activity → Timed observation** after review of the earlier pilot. The administrator must start from paused adaptive monitoring with no source grants, no outbound delivery, priority 75 and enough room for the entire ceiling after existing protections. Resolve open runs, pending reviews, current-day holds and unresolved earlier observation charges first. Older unrelated AI reservations still count toward the month.

@@ -198,12 +198,13 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
    const settings=await lockSettings(db,ws);
    await requireNoObservation(db,ws);
    if(boundedPair(settings))throw new AssistantError('pilot_limits','The reviewed pair cannot be changed or renewed.',409);
+   // Permission cannot establish coverage. Keep the receipt for quiet verification
+   // and open a bounded watch only when resuming an unheld, inactive source.
    const result=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$4,approval_ref=$5,
-     approved_until=$6,next_due_at=now(),coverage_hold=NULL,
-     checkpoint_at=CASE WHEN approved_until>now() AND enabled THEN checkpoint_at END,
-     first_window_at=CASE WHEN approved_until>now() AND enabled THEN first_window_at END,
-     restart_since=CASE WHEN approved_until>now() AND enabled THEN restart_since END,
-     last_dispatch_at=CASE WHEN approved_until>now() AND enabled THEN last_dispatch_at END
+     approved_until=$6,next_due_at=CASE WHEN enabled AND approved_until>now() THEN next_due_at ELSE now() END,
+     restart_since=CASE WHEN coverage_hold IS NOT NULL OR (approved_until>now() AND enabled) THEN restart_since
+       ELSE greatest(restart_since,now()-interval '30 minutes') END,
+     last_dispatch_at=CASE WHEN coverage_hold IS NOT NULL OR (approved_until>now() AND enabled) THEN last_dispatch_at END
      WHERE workspace_id=$1 AND id=$2 AND url=$3 AND archived_at IS NULL AND $6::timestamptz > now() RETURNING id`,
      [ws,v.id,v.url,v.tier,v.reference,v.until]);
    if(!result.rowCount)throw new AssistantError('invalid_approval','Check the group URL and choose a future permission expiry.',409);

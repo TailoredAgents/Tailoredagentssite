@@ -176,6 +176,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     id: String(g.id),
     url: String(g.url),
     checkpoint: g.checkpoint_at as Date | null,
+    resumeFrom: (!g.last_dispatch_at && g.restart_since ? g.checkpoint_at ?? g.first_window_at : null) as Date | null,
     ...adaptiveDecision(
       {
         tier: g.tier,
@@ -251,8 +252,10 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   );
   for (const g of selected) {
     const cadence = s.adaptive ? g.cadence : s.interval_minutes === 30 ? null : s.interval_minutes;
-    // Only the first attempt in this observation opens a gap. Retrying the
-    // same boundary after an incomplete receipt must not create a second one.
+    // A resumed individual grant clears its dispatch marker until the first
+    // attempt. Observations keep it and use their own first-attempt check.
+    if(s.adaptive && g.resumeFrom && g.since>g.resumeFrom && !g.gapFrom)
+      g.gapFrom=g.resumeFrom;
     if(g.checkpoint && g.since>g.checkpoint && !g.gapFrom){
       const first=await db.query(`SELECT 1 FROM intelligence_spend current_spend
         WHERE id=$1 AND observation_id IS NOT NULL AND NOT EXISTS (

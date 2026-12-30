@@ -809,6 +809,68 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.sms).not.toHaveBeenCalled();
    });
  });
+ describe('ongoing grant renewals',()=>{
+   const grant=async()=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+     headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
+       operation:'authorizeSource',id:src.id,url:src.url,tier:'fast',reference:'Synthetic renewal',
+       publicAndAuthorized:true,approvePaidCollection:true,until:new Date(Date.now()+4*3600000).toISOString(),
+     })}));
+   const state=async()=>(await db.query('SELECT coverage_hold,checkpoint_at,first_window_at,restart_since,last_dispatch_at FROM intelligence_sources WHERE id=$1',[src.id])).rows[0];
+   beforeEach(async()=>{
+     await db.query("UPDATE intelligence_settings SET adaptive=true,pilot_reviewed_at=now()");
+     await db.query(`UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL,
+       first_window_at=now()-interval '3 days',checkpoint_at=now()-interval '8 hours',
+       last_dispatch_at=now()-interval '8 hours'`);
+   });
+   it('keeps an unverified source suspended through individual authorization and renewal',async()=>{
+     await db.query('UPDATE intelligence_sources SET coverage_hold=$1',[randomUUID()]);
+     const prior=await state();
+     expect((await grant()).status).toBe(200);
+     expect((await grant()).status).toBe(200);
+     expect(await state()).toEqual(prior);
+     await runIntelligenceWorker();
+     expect(fixture.start).not.toHaveBeenCalled();
+     expect((await workspace(owner)).pending).toBe(0);
+   });
+   it('opens one bounded gap on resumed monitoring and only advances a covered checkpoint',async()=>{
+     const prior=await state();
+     expect((await grant()).status).toBe(200);
+     const resumed=await state();
+     expect(resumed.checkpoint_at).toEqual(prior.checkpoint_at);
+     expect(resumed.first_window_at).toEqual(prior.first_window_at);
+     expect((await grant()).status).toBe(200);
+     expect(await state()).toEqual(resumed);
+     await scan([story()]);
+     expect(fixture.start.mock.calls[0][1].hours).toBe(1);
+     const receipt=(await db.query('SELECT gap_from,since_at,coverage FROM intelligence_run_sources')).rows[0];
+     expect(receipt).toMatchObject({gap_from:prior.checkpoint_at,since_at:resumed.restart_since,coverage:'covered'});
+     expect((await state()).checkpoint_at.getTime()).toBeGreaterThan(prior.checkpoint_at.getTime());
+     expect((await grant()).status).toBe(200);
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     await adaptive();
+     await scan([],2);
+     const held=await state();
+     expect(held.coverage_hold).toBeTruthy();
+     expect((await grant()).status).toBe(200);
+     expect(await state()).toEqual(held);
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(2);
+     expect((await db.query('SELECT count(*)::int n FROM intelligence_run_sources WHERE gap_from IS NOT NULL')).rows[0].n).toBe(1);
+   });
+   it('keeps an expired first window visible without claiming an empty scan or replaying the gap',async()=>{
+     await db.query("UPDATE intelligence_sources SET enabled=true,approval_ref='Expired test',approved_until=now()-interval '1 hour',checkpoint_at=NULL");
+     const prior=await state();
+     expect((await grant()).status).toBe(200);
+     await scan([]);
+     expect((await state()).checkpoint_at).toBeNull();
+     expect((await workspace(owner)).health.groups[0]).toMatchObject({
+       coverage:'empty',checkpoint:null,gaps:1,gapFrom:prior.first_window_at.toISOString(),
+     });
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+ });
  describe('collection price receipts',()=>{
    const counts={'apify-actor-start':1,'apify-default-dataset-item':1,'additional-data':0};
    const report=(total=.0095)=>({actId:'k2EGGSGLdqsrWoS6q',id:'run12345',defaultDatasetId:'dataset12345',
