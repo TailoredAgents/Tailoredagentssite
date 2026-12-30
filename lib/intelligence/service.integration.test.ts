@@ -552,6 +552,35 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect((await workspace(owner)).health.runs[0]).toMatchObject({cost:.019,status:'completed'});
   expect(fixture.qualify).toHaveBeenCalledTimes(1);
  },15000);
+ it('finishes an accepted adaptive scan still running at first poll with one start and a final price',async()=>{
+  await adaptive();
+  const run={id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q'};
+  const active={...run,status:'RUNNING'};
+  fixture.start.mockResolvedValueOnce(active);
+  fixture.apify.mockResolvedValueOnce({data:active}).mockImplementationOnce(async()=>{
+   const terminal={...run,status:'SUCCEEDED',startedAt:new Date(Date.now()-24000).toISOString(),
+    finishedAt:new Date(Date.now()-2000).toISOString()};
+   fixture.apify.mockResolvedValueOnce({data:{...terminal,usageTotalUsd:.0095}}).mockResolvedValueOnce(dataset([story()]));
+   return {data:{...terminal,usageTotalUsd:0}};
+  });
+  await runIntelligenceWorker();
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+  expect(fixture.apify.mock.calls.slice(0,3).map(c=>c[0])).toEqual(Array(3).fill('actor-runs/run10001'));
+  expect((await workspace(owner)).health.runs[0]).toMatchObject({cost:.0095,status:'completed'});
+  expect(fixture.qualify).toHaveBeenCalledTimes(1);
+ },40000);
+ it('yields a still-running scan after one extra read and preserves the existing reservation',async()=>{
+  await adaptive();
+  const run={id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q',status:'RUNNING'};
+  fixture.start.mockResolvedValueOnce(run);
+  fixture.apify.mockResolvedValue({data:run});
+  await runIntelligenceWorker();
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+  expect(fixture.apify.mock.calls.map(c=>c[0])).toEqual(Array(2).fill('actor-runs/run10001'));
+  expect((await workspace(owner)).health.runs[0].status).toBe('running');
+  expect((await workspace(owner)).pending).toBe(.047);
+  expect(fixture.qualify).not.toHaveBeenCalled();
+ },30000);
  it('imports and qualifies in one pass, stores the final charge, events and timing, without reclassifying overlaps',async()=>{
   await adaptive();
   const post=story();

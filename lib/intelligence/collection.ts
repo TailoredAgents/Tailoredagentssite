@@ -104,7 +104,7 @@ async function failure(job: Job, error: unknown) {
   });
 }
 
-async function poll(job: Job, settleBy = 0): Promise<boolean> {
+async function poll(job: Job, settleBy = 0, recheckRunning = false): Promise<boolean> {
   const r = (await apify('actor-runs/' + job.provider_id)).data;
   if (r?.actId !== MEMO_ACTOR_ID || r.id !== job.provider_id || r?.defaultDatasetId !== job.dataset_id)
     throw Error('invalid_provider_identity');
@@ -113,6 +113,13 @@ async function poll(job: Job, settleBy = 0): Promise<boolean> {
     throw Error('unknown_provider_status');
   const finished = Date.parse(r.finishedAt);
   const started = Date.parse(r.startedAt);
+  // Acknowledged adaptive starts can still be running at the first read.
+  // Keep the same lease for one extra GET, leaving time for final billing.
+  // Returning through lease() here could select a different batch.
+  if (recheckRunning && r.status === 'RUNNING' && Date.now() + 12000 + 10100 < settleBy) {
+    await new Promise((resolve) => setTimeout(resolve, 12000));
+    return poll(job, settleBy);
+  }
   const recent = !Number.isFinite(finished) || Date.now() - finished < 10000;
   // A terminal response can still have preliminary charges. Re-read only
   // this leased run once, within the existing adaptive time budget.
@@ -382,7 +389,8 @@ async function page(job: Job) {
 export async function collect() {
   await reconcile();
   let resume: string | undefined;
-  const until = Date.now() + 30000;
+  let until = Date.now() + 30000;
+  let recheckRunning = false;
   for (let step = 0; step < 7; step++) {
     const job = await transaction((db) => lease(db, resume));
     if (!job) return !!resume;
@@ -401,6 +409,10 @@ export async function collect() {
             return true;
           // Continue only the acknowledged run. lease(db, resume) cannot start a POST.
           resume = job.id;
+          // A 22s actor plus the 10s billing delay exceeds the normal 30s pass.
+          // Only this accepted adaptive run gets eight additional seconds.
+          until += 8000;
+          recheckRunning = true;
           await new Promise((resolve) => setTimeout(resolve, 4000));
           continue;
         }
@@ -415,7 +427,7 @@ export async function collect() {
           throw Error('invalid_provider_identity');
         if (
           !(job.status === 'running'
-            ? await poll(job, resume && job.requested_since ? until : 0)
+            ? await poll(job, resume && job.requested_since ? until : 0, recheckRunning)
             : await page(job))
         )
           return true;

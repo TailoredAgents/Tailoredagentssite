@@ -1,5 +1,11 @@
 # Social Opportunities
 
+## Accepted run timing
+
+The December 30 pilot on `6f5a2a5` recorded a 22.181-second provider run and 288.205 seconds from claim through import. The first status read came before completion. A local change allows an acknowledged adaptive start still running on that read one more status GET after 12 seconds on the same lease. It reserves time for the existing 10.1-second billing check. The scheduling window for this case rises from 30 to 38 seconds. This window limits when the worker begins another step. A network call can finish later.
+
+Verify the same provider ID, one start, one final price, one import and no other queued work delayed before wider rollout. A still-active run keeps its identity and reservation for a later worker pass. Never repeat the start to accelerate settlement. No shared cron frequency change is required.
+
 ## Requester refusals and staged comparison · December 30, 2026
 
 Source changes for local review use the existing schema. See [the Pass 69 runbook](SOCIAL_ROLLOUT.md) for the separate comparison file. No core replacement, checkpoint rewrite or permission change is required.
