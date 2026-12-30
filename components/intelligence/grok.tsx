@@ -99,8 +99,8 @@ export function GrokConnection({ connection: c, busy, action }: Props) {
       ) : !saved || replace ? (
         <>
           <p>
-            Open Alex’s private Grok Bot routine and find Webhook. Copy the URL and key here. Both are
-            encrypted when saved. Saving sends nothing.
+            Copy the URL from Webhook in Alex’s private Grok Bot routine. Grok may use api2.cursor.sh. Both
+            fields are encrypted when saved. Saving sends nothing.
           </p>
           <form
             onSubmit={async (e) => {
@@ -137,6 +137,10 @@ export function GrokConnection({ connection: c, busy, action }: Props) {
                 />
               </label>
             </div>
+            <p className="intel-help">
+              In Routine bearer key, paste either the Webhook key or the full Authorization header. Use one,
+              never both.
+            </p>
             <button className="primary" disabled={busy}>
               {saved ? 'Replace connection' : 'Save connection'}
             </button>

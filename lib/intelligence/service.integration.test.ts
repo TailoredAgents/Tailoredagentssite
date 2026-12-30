@@ -282,7 +282,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  }
  const story=()=>({...raw,timeSource:'story',time:new Date(Date.now()-60000).toISOString()});
  describe('Grok Bot webhook',()=>{
-  const url='https://hooks.grok.com/test/fictional-only';
+  const url='https://api2.cursor.sh/automations/webhook/12345678-abcd-5000-8000-123456789abc';
   const key='secret-fictional-test-key';
   const fetchMock=vi.fn();
   beforeEach(async()=>{

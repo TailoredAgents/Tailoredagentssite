@@ -9,6 +9,11 @@ import { conversationType } from './freshness';
 export const grokWorkspace = '00000000-0000-4000-8000-000000000001';
 type Credentials = { url: string; key: string };
 
+// Grok Bot also issues Cursor automation endpoints. Match the original URL,
+// before URL parsing could normalize a different path into the webhook route.
+const cursorRoutine =
+  /^https:\/\/api2\.cursor\.sh\/automations\/webhook\/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/;
+
 export function routineCredentials(input: Credentials): Credentials {
   const url = input.url.trim();
   const key = input.key.trim().replace(/^(?:authorization: *)?bearer +/i, '');
@@ -19,7 +24,7 @@ export function routineCredentials(input: Credentials): Credentials {
     throw new AssistantError('grok_url', 'Enter the HTTPS URL from the routine’s Webhook section.');
   }
   const host = target.hostname;
-  const allowed = /^(?:[a-z0-9-]+\.)*(?:grok\.com|x\.ai)$/.test(host);
+  const allowed = /^(?:[a-z0-9-]+\.)*(?:grok\.com|x\.ai)$/.test(host) || cursorRoutine.test(url);
   if (
     !allowed ||
     target.protocol !== 'https:' ||

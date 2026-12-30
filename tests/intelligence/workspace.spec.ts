@@ -30,8 +30,8 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  const bot=page.getByRole('region',{name:'Grok Bot connection'});
  await expect(bot.getByText('Disconnected',{exact:true})).toBeVisible();
  await expect(bot.getByLabel('Routine bearer key')).toHaveAttribute('type','password');
- await bot.getByLabel('Routine webhook URL').fill('https://hooks.grok.com/fictional-only');
- await bot.getByLabel('Routine bearer key').fill('synthetic-only-key');
+ await bot.getByLabel('Routine webhook URL').fill('https://api2.cursor.sh/automations/webhook/12345678-abcd-5000-8000-123456789abc');
+ await bot.getByLabel('Routine bearer key').fill('Authorization: Bearer synthetic-only-key');
  await bot.getByRole('button',{name:'Save connection'}).click();
  await expect(bot.getByText('Saved · live delivery off')).toBeVisible();
  await expect(bot.getByRole('button',{name:'Send fictional test'})).toBeDisabled();

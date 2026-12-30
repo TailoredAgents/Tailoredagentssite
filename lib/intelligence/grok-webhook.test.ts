@@ -3,6 +3,7 @@ vi.mock('server-only', () => ({}));
 import { openRoutine, postRoutine, routineCredentials, sealRoutine, testPayload } from './grok-webhook';
 
 const routine = { url: 'https://hooks.grok.com/fictional/test', key: 'fictional-key-123' };
+const cursor = 'https://api2.cursor.sh/automations/webhook/12345678-abcd-5000-8000-123456789abc';
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -18,7 +19,35 @@ describe('Grok Bot wire contract', () => {
     expect(() => openRoutine('b', '1', sealed)).toThrow();
     expect(() => openRoutine('a', '2', sealed)).toThrow();
   });
+  it.each(['', 'Bearer ', 'Authorization: Bearer '])(
+    'sends one bearer header for a private routine with prefix "%s"',
+    async (prefix) => {
+      const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+      vi.stubGlobal('fetch', fetch);
+      const input = { url: cursor, key: prefix + routine.key };
+      expect(await postRoutine(input, testPayload('fictional'))).toEqual({ status: 'accepted', http: 200 });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch).toHaveBeenCalledWith(
+        cursor,
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer ' + routine.key, 'Content-Type': 'application/json' },
+          redirect: 'manual',
+        }),
+      );
+    },
+  );
   it.each([
+    cursor.replace('https:', 'http:'),
+    cursor.replace('api2.cursor.sh', 'api2.cursor.sh.example.com'),
+    cursor.replace('api2.cursor.sh', 'other.cursor.sh'),
+    cursor.replace('api2.cursor.sh', 'user@api2.cursor.sh'),
+    cursor.replace('api2.cursor.sh', 'api2.cursor.sh:8443'),
+    cursor.replace('automations', 'other/../automations'),
+    cursor.replace('webhook', 'other'),
+    cursor.slice(0, -1),
+    cursor + '/other',
+    cursor + '?redirect=other',
+    cursor + '#other',
     'http://grok.com/path',
     'https://grok.com/',
     'https://api.cursor.com/hook',
@@ -49,14 +78,12 @@ describe('Grok Bot wire contract', () => {
     [429, 'rejected'],
     [502, 'unknown'],
   ])('records HTTP %s without retaining response data or following redirects', async (http, status) => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(
-        new Response('private response', {
-          status: Number(http),
-          headers: { location: 'https://example.invalid' },
-        }),
-      );
+    const fetch = vi.fn().mockResolvedValue(
+      new Response('private response', {
+        status: Number(http),
+        headers: { location: 'https://example.invalid' },
+      }),
+    );
     vi.stubGlobal('fetch', fetch);
     const payload = testPayload('synthetic');
     expect(await postRoutine({ ...routine, key: 'Authorization: Bearer ' + routine.key }, payload)).toEqual({
