@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { DashboardContext } from '@/lib/dashboard/data';
 import { insertAuditLog } from '@/lib/dashboard/db';
 import { AssistantError } from '@/lib/assistant/config';
-import { access, lockSettings, transaction } from './service';
+import { access, boundedPair, lockSettings, transaction } from './service';
 import { actionablePurposes, urgentMinutes } from './freshness';
 import { eligible, todayAttempts } from './grok-handoff';
 import {
@@ -24,6 +24,10 @@ const action = z.discriminatedUnion('kind', [
     .object({ kind: z.literal('save'), revision: revision.nullable(), url: z.string(), key: z.string() })
     .strict(),
   z.object({ kind: z.literal('test'), revision, approveUsage: z.literal(true) }).strict(),
+  z.object({
+    kind:z.literal('reviewedPair'),revision,testId:z.uuid(),opportunityId:z.uuid(),
+    opportunityRevision:z.number().int(),reviewedAt:z.iso.datetime(),approved:z.literal(true),
+  }).strict(),
   z
     .object({
       kind: z.literal('activate'),
@@ -80,7 +84,9 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
     throw new AssistantError('access_denied', 'This workspace cannot configure Grok Bot.', 403);
   const job = await transaction(async (db): Promise<Dispatch | null> => {
     await access(db, c, 'admin');
-    await lockSettings(db, ws);
+    const settings=await lockSettings(db, ws);
+    if (boundedPair(settings) && (v.kind === 'activate' || v.kind === 'test'))
+      conflict('Grok delivery is off for the reviewed batch pilot.');
     const saved = (
       await db.query('SELECT * FROM intelligence_grok_connections WHERE workspace_id=$1 FOR UPDATE', [ws])
     ).rows[0];
@@ -113,6 +119,37 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
           activated_at=NULL,approved_by=NULL,daily_limit=NULL,include_summary=false`,
           [ws, id, sealed],
         );
+      } else if (v.kind === 'reviewedPair') {
+        // One exact human-reviewed draft, never a switch for the live sender.
+        if (!boundedPair(settings) || !settings.enabled || settings.alerts_enabled ||
+            settings.batch_test_id!==v.testId || last?.id!==v.testId ||
+            last.handoff_id || last.status!=='accepted') conflict('The reviewed handoff is unavailable.');
+        // Serialize claims with the opportunity before rechecking outcomes and opt-outs.
+        await db.query('SELECT id FROM intelligence_opportunities WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[ws,v.opportunityId]);
+        const row=(await db.query<SignalRow>(`WITH current_evidence AS (${eligible})
+          SELECT h.id,h.opportunity_id,h.signal_key,h.event_at,h.evidence_version,
+            o.post_url,o.comments,o.qualification,o.score
+          FROM current_evidence e JOIN intelligence_grok_handoffs h
+            USING(workspace_id,opportunity_id,signal_key,evidence_version,event_at)
+          JOIN intelligence_opportunities o ON o.id=h.opportunity_id AND o.evidence_version=h.evidence_version
+          JOIN intelligence_settings s ON s.workspace_id=h.workspace_id
+          WHERE o.id=$4 AND o.revision=$5 AND date_trunc('milliseconds',o.reviewed_at)=$6::timestamptz
+            AND o.source_id=ANY(s.batch_sources) AND clock_timestamp()<s.batch_until
+            AND h.event_at>=s.batch_started_at AND o.event_discovered_at>=s.batch_started_at
+            AND o.score>=85 AND o.qualification->'assessment'->>'confidence'='high'
+            AND length(trim(o.qualification->'assessment'->>'problem'))>0
+            AND o.draft=o.qualification->>'suggestedComment'
+            AND NOT EXISTS (SELECT 1 FROM intelligence_grok_receipts WHERE handoff_id=h.id)
+            AND NOT EXISTS (SELECT 1 FROM intelligence_grok_attempts a WHERE a.workspace_id=s.workspace_id
+              AND a.handoff_id IS NOT NULL AND a.started_at>=s.batch_started_at)
+          FOR UPDATE OF h`,[ws,15,actionablePurposes,v.opportunityId,v.opportunityRevision,v.reviewedAt])).rows[0];
+        if(!row)conflict('This draft is no longer eligible. Refresh and check its source.');
+        const credentials=openRoutine(ws,id,saved.credentials);
+        const payload=opportunityPayload(row,true);
+        const attempt=(await db.query(`INSERT INTO intelligence_grok_attempts(workspace_id,connection_id,handoff_id,evidence_version)
+          VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[ws,id,row.id,row.evidence_version])).rows[0];
+        if(!attempt)conflict('This handoff already has an attempt. Check its receipt.');
+        dispatch={id:attempt.id,connection:id,test:false,credentials,payload};
       } else if (v.kind === 'test') {
         const credentials = openRoutine(ws, id, saved.credentials);
         const attempt = randomUUID();

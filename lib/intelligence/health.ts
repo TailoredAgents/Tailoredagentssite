@@ -246,6 +246,12 @@ export async function readHealth(
     )
   ).rows.map((r) => ({ status: r.status as string, count: Number(r.count) }));
   const outcomes = await metrics(db, ws, s.minimum_score);
+  const pairUntil = !saved?.pilot_reviewed_at ? iso(saved?.batch_until) : null;
+  const pairCommitted = pairUntil ? Number((await db.query(
+    `SELECT coalesce(sum(reserved_micros),0) AS total FROM intelligence_spend
+     WHERE workspace_id=$1 AND created_at>=$2 AND created_at<$3`,
+    [ws,saved?.batch_started_at,saved?.batch_until]
+  )).rows[0].total)/1e6 : 0;
   const adaptive = !!saved?.adaptive;
   const authorized = groups.filter((g) => g.authorized);
   const lastCoveredAt =
@@ -264,6 +270,8 @@ export async function readHealth(
       authorizedGroups: authorized.length,
       lastCoveredAt,
       pilot: !saved?.pilot_reviewed_at,
+      pairUntil,
+      pairCommitted,
       asOf: new Date().toISOString(),
       lastWorkerAt: iso(saved?.last_worker_at),
       lastCollectionCheck: iso(saved?.collection_checked_at),
@@ -285,6 +293,12 @@ export async function readHealth(
                   ? 'No groups have current public collection approval'
                   : !saved?.pilot_reviewed_at && enabledSources.length > 3
                     ? 'Pilot limited to three authorized groups'
+                    : pairUntil && saved?.collection_block_reason === 'batch_receipt_review'
+                      ? 'Check the previous batch for missing coverage or unsettled costs'
+                    : pairUntil && saved?.collection_block_reason === 'allowance'
+                      ? 'Check the $0.75 test ceiling and remaining daily and monthly allowance'
+                    : pairUntil && saved?.collection_block_reason === 'batch_pair_not_ready'
+                      ? 'Waiting for both approved groups with compatible depth and lookback'
                     : saved?.collection_block_reason === 'pilot_group_limit'
                       ? 'Pilot limited to three groups across all attempts'
                       : adaptive && saved?.collection_block_reason === 'invalid_checkpoint_time'

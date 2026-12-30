@@ -3,7 +3,7 @@
 import {useState} from 'react';
 import Link from 'next/link';
 import {ArrowUpRight} from 'lucide-react';
-import type {GroupSource, Opportunity} from '@/lib/intelligence/service';
+import type {GroupSource, Opportunity, Workspace} from '@/lib/intelligence/service';
 import {linkedInUrl,milestoneLabel,type Milestone} from '@/lib/intelligence/sales';
 import styles from './sales.module.css';
 
@@ -60,6 +60,54 @@ export function SalesHistory({item,busy,action,canEdit,dirty}:Controls & {item:O
         {duplicate && <p role="alert">This thread belongs to another opportunity. <Link href={'/dashboard/intelligence?opportunity='+duplicate}>Review that conversation</Link> before reaching out.</p>}
       </form>
     </details>}
+  </section>;
+}
+
+export function ReviewedHandoff({item,data,busy,action}:Controls & {item:Opportunity;data:Workspace}) {
+  const connection=data.grokAdmin, test=connection?.attempts[0], a=item.qualification?.assessment;
+  const age=item.event_at?Date.now()-Date.parse(item.event_at):Infinity;
+  if(!data.admin||!data.settings.enabled||!data.health.pairUntil||Date.parse(data.health.pairUntil)<=Date.now()
+    ||!connection?.revision||connection.activeSince||!test?.test||test.status!=='accepted'||test.id!==data.settings.batch_test_id
+    ||!data.settings.batch_sources?.includes(item.source_id)||!item.reviewed_at||item.contact_blocked||item.acknowledged_at
+    ||!['new','reviewing'].includes(item.status)||!item.event_at||age<0||age>900000
+    ||Date.parse(item.event_at)<new Date(data.settings.batch_started_at!).getTime()
+    ||(item.score??0)<Math.max(85,data.settings.minimum_score)||a?.confidence!=='high'||!a.problem?.trim()
+    ||item.qualification?.suggestedComment!==item.draft||!item.draft.trim())return null;
+  return <form className={styles.group} onSubmit={event=>{
+    event.preventDefault();
+    const approved=new FormData(event.currentTarget).has('approve');
+    if(approved)void action({operation:'grok',connection:{kind:'reviewedPair',revision:connection.revision,
+      testId:test.id,opportunityId:item.id,opportunityRevision:item.revision,reviewedAt:item.reviewed_at,approved}});
+  }}>
+    <h3>One private review for Alex</h3>
+    <p>The routine receives the score, publication time, source and CRM links, problem and suggested reply. Verify the source, author and group rules first.</p>
+    <p>{a.problem}</p><blockquote>{item.draft}</blockquote>
+    <label className={styles.assertion}><input name="approve" type="checkbox" required/>I checked for refusals and sensitive details and approve this exact internal draft for Alex. No contact with the poster.</label>
+    <button disabled={busy}>Send this draft to Alex’s Grok</button>
+  </form>;
+}
+
+export function PairPilot({groups,busy,action,testId}:Controls & {groups:GroupSource[];testId?:string}) {
+  const pair=groups.filter(g=>g.enabled);
+  const ready=pair.length===2&&pair.every(g=>g.authorized&&g.tier==='fast'&&g.research_rank);
+  return <section className={'intel-panel '+styles.group}>
+    <h2>Test two groups together</h2>
+    <p>Keep processing and delivery paused. Verify individual permission on exactly two fast core groups.
+      Both approvals need at least 30 minutes left. This test shortens them to 30 minutes.</p>
+    <ul>{pair.map(g=><li key={g.id}>{g.name} · {g.url}</li>)}</ul>
+    <form key={pair.map(g=>g.id).join()} onSubmit={event=>{
+      event.preventDefault();
+      const data=new FormData(event.currentTarget);
+      void action({operation:'startBatchPilot',groups:pair.map(({id,url})=>({id,url})),evidence:data.get('evidence'),
+        reviewed:data.has('reviewed'),approvePaidPair:data.has('approvePaidPair'),
+        reviewTestId:data.has('manual')?testId:undefined});
+    }}>
+      <label>Approval and results reference<input name="evidence" required minLength={5} maxLength={240}/></label>
+      <label className={styles.assertion}><input name="reviewed" type="checkbox" required/>I reviewed the first six receipts, coverage, timing and remaining budget.</label>
+      <label className={styles.assertion}><input name="approvePaidPair" type="checkbox" required/>I have explicit approval for this pair only, up to three additional starts in 30 minutes and $0.75 total including AI. Automatic delivery stays off.</label>
+      {testId&&<label className={styles.assertion}><input name="manual" type="checkbox"/>Optional. Alex confirmed test {testId}. I have separate permission to offer one private Grok handoff during this test. An administrator must review and send the exact draft.</label>}
+      <button disabled={busy||!ready}>Start the paid two-group test</button>
+    </form>
   </section>;
 }
 

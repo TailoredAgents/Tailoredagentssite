@@ -6,6 +6,7 @@ import {workspace,saveSettings,source,updateOpportunity,prospect,searchProspects
 import {statuses} from '@/lib/intelligence/contract';
 import {manageGrok} from '@/lib/intelligence/grok-delivery';
 import {replaceCore} from '@/lib/intelligence/core-import';
+import {startBatchPilot} from '@/lib/intelligence/batch-pilot';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 async function context(){const c=await getOptionalDashboardContext();if(!c)throw new AssistantError('unauthorized','Sign in to continue.',401);return c;}
@@ -19,6 +20,7 @@ export async function POST(request:Request){return endpoint(async()=>{checkOrigi
  else if(v.operation==='source')await source(c,v);
  else if(v.operation==='authorizeSource')await authorizeSource(c,v);
  else if(v.operation==='resumeProvider')await resumeProvider(c,v);
+ else if(v.operation==='startBatchPilot')await startBatchPilot(c,v);
  else if(v.operation==='salesEvent')return json(await salesEvent(c,v));
  else if(v.operation==='review')await updateOpportunity(c,v);
  else if(v.operation==='prospect')return json({leadId:await prospect(c,v)});

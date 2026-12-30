@@ -147,4 +147,25 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await expect(page.getByRole('alert').filter({hasText:'Do not contact'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Copy comment'})).toHaveCount(0);
  await expect(page.getByLabel('Suggested comment',{exact:true})).toHaveCount(0);
+ // A settled six-start history can offer a bounded follow-up without live keys.
+ await pool.query("UPDATE intelligence_settings SET enabled=false,alerts_enabled=false,adaptive=true");
+ await pool.query("UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL");
+ await pool.query(`UPDATE intelligence_sources SET enabled=true,tier='fast',approval_ref='fictional',
+   approved_until=now()+interval '1 hour' WHERE research_rank IN (1,2) AND archived_at IS NULL`);
+ await pool.query(`WITH ledger AS (
+   INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,actual_micros)
+   SELECT gen_random_uuid(),$1,current_date,'collection',8000,8000 FROM generate_series(1,6) RETURNING id
+ ), scans AS (
+   INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,status)
+   SELECT gen_random_uuid(),$1,id,'[]','completed' FROM ledger RETURNING id
+ ) INSERT INTO intelligence_run_sources(run_id,source_id,since_at)
+   SELECT id,$2,now() FROM scans`,[ws,src]);
+ await page.reload();
+ await page.getByRole('button',{name:'Settings & activity',exact:true}).click();
+ const pair=page.getByRole('heading',{name:'Test two groups together'}).locator('..');
+ await expect(pair.getByRole('listitem')).toHaveCount(2);
+ await expect(pair.getByRole('button',{name:'Start the paid two-group test'})).toBeEnabled();
+ await expect(pair.getByRole('checkbox').first()).not.toBeChecked();
+ await expect(pair.getByRole('checkbox').last()).not.toBeChecked();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });

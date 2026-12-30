@@ -203,7 +203,11 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
           evidence stays available for review. Each scan can inspect up to {maxReturnedComments} comments returned
           per post. The provider may omit replies or skip older posts outside the collection window.
         </p>
-        {h.pilot && (
+        {h.pairUntil ? (
+          <p>Reviewed batch · {m.adaptiveRuns - 6} / 3 additional attempts · {m.adaptiveRuns} lifetime starts.
+            Two groups only. ${h.pairCommitted.toFixed(4)} committed of $0.75 including AI. Ends by {new Date(h.pairUntil).toLocaleString()} local time.
+            Pausing ends this test and revokes both grants.</p>
+        ) : h.pilot && (
           <p>
             Initial pilot · {m.adaptiveRuns} / 6 attempts · up to 3 approved groups. Review the coverage, prices
             and timings before authorizing continuation.

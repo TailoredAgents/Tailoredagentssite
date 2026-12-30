@@ -82,6 +82,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     return;
   }
   const pilot = !s.pilot_reviewed_at;
+  const pair: string[] | null = pilot ? s.batch_sources : null;
   if (pilot) {
     const counts = (
       await db.query(
@@ -93,13 +94,29 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
         [ws],
       )
     ).rows[0];
-    if (Number(counts.starts) >= 6 || (Number(counts.groups) > 3 && Number(counts.starts) > 0)) {
+    if (Number(counts.starts) >= (pair ? 9 : 6) || (!pair && Number(counts.groups) > 3 && Number(counts.starts) > 0)) {
       await db.query("UPDATE intelligence_settings SET provider_block='pilot_review' WHERE workspace_id=$1", [ws]);
       return;
     }
-    if (Number(counts.groups) > 3) {
+    if (!pair && Number(counts.groups) > 3) {
       await block('pilot_group_limit');
       return;
+    }
+    if (pair) {
+      // The next start needs settled charges and both previous coverage receipts.
+      const unsafe = await db.query(`SELECT 1 WHERE EXISTS (
+        SELECT 1 FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= $2
+          AND actual_micros IS NULL AND reserved_micros>0
+      ) OR EXISTS (
+        SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=$1 AND r.created_at >= $2
+          AND (r.status<>'completed' OR r.error_code IS NOT NULL OR
+            (SELECT count(*) FROM intelligence_run_sources x WHERE x.run_id=r.id
+              AND x.source_id=ANY($3::uuid[]) AND x.coverage='covered')<>2)
+      )`,[ws,s.batch_started_at,pair]);
+      if (unsafe.rowCount) {
+        await block('batch_receipt_review');
+        return;
+      }
     }
   }
   // Aggregate independently to avoid multiplying post, run and milestone counts.
@@ -159,6 +176,10 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     );
   }
   const selected = s.adaptive ? batch(plans.filter((p) => !p.invalid)) : plans.slice(0, 25);
+  if (pair && (!s.adaptive || selected.length!==2 || !selected.every(g=>pair.includes(g.id)))) {
+    await block('batch_pair_not_ready');
+    return;
+  }
   if (!selected.length) {
     await block('invalid_checkpoint_time');
     return;
@@ -173,7 +194,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   const depth = s.adaptive ? selected[0].depth : 20;
   let hold = s.adaptive ? collectionHold(selected.length, depth) : 500000;
   let spend = await reserve(db, ws, 'collection', hold);
-  while (!spend && s.adaptive && selected.length > 1) {
+  while (!spend && !pair && s.adaptive && selected.length > 1) {
     selected.pop();
     hold = collectionHold(selected.length, depth);
     spend = await reserve(db, ws, 'collection', hold);

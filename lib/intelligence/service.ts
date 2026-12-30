@@ -16,7 +16,9 @@ import {salesReceipt,saveSalesEvent} from './sales-actions';
 import {connectionStatus} from './grok-handoff';
 
 export const defaults={enabled:false,alerts_enabled:false,monthly_limit_micros:50_000_000,minimum_score:80,interval_minutes:360,recipient_user_id:'',recipient_phone:'',focus:'Custom AI agents, business automation, connected software, integrations, websites and referral or white-label partnerships.'};
-export type Settings=typeof defaults & {adaptive?:boolean;provider_block?:string|null};
+export type Settings=typeof defaults & {adaptive?:boolean;provider_block?:string|null;
+ pilot_reviewed_at?:Date|null;batch_started_at?:Date|null;batch_until?:Date|null;batch_sources?:string[]|null;batch_test_id?:string|null};
+export const boundedPair=(s:Settings)=>!!s.batch_started_at&&!s.pilot_reviewed_at;
 export type Opportunity={
  id:string;source_id:string;post_url:string;original_text:string;author_name:string;author_id:string;
  comments:Post['comments'];posted_at:string|null;time_verified:boolean;qualification_status:string;
@@ -38,11 +40,26 @@ export async function access(db:PoolClient,c:DashboardContext,level:'read'|'writ
  if(!role||level==='write'&&!['owner','admin','member'].includes(role)||level==='admin'&&!['owner','admin'].includes(role))throw new AssistantError('access_denied','Your workspace access does not allow this action.',403);return role as string;
 }
 export async function lockSettings(db:PoolClient,ws:string){await db.query('INSERT INTO intelligence_settings(workspace_id,interval_minutes) VALUES($1,360) ON CONFLICT DO NOTHING',[ws]);return (await db.query('SELECT * FROM intelligence_settings WHERE workspace_id=$1 FOR UPDATE',[ws])).rows[0] as Settings;}
+export const batchLimit=750000;
+// The caller holds the same settings lock as dispatch and all three paid lanes.
+async function batchRoom(db:PoolClient, ws:string, amount:number) {
+  const result = await db.query(`SELECT 1 FROM intelligence_settings s
+    WHERE workspace_id=$1 AND now()>=s.batch_started_at AND clock_timestamp()<s.batch_until
+      AND s.adaptive AND NOT s.alerts_enabled
+      AND (SELECT COALESCE(sum(reserved_micros),0) FROM intelligence_spend
+        WHERE workspace_id=s.workspace_id AND created_at>=s.batch_started_at)+$2::bigint<=$3
+      AND (SELECT array_agg(id ORDER BY id) FROM intelligence_sources WHERE workspace_id=s.workspace_id
+        AND enabled AND approval_ref IS NOT NULL AND approved_until>clock_timestamp())=s.batch_sources`,
+    [ws,amount,batchLimit]);
+  return result.rowCount===1;
+}
+
 /** All paid lanes lock the same workspace row before reserving. Unknown costs stay reserved. */
 export async function reserve(db:PoolClient,ws:string,kind:'collection'|'ai'|'sms',micros:number){
  const s=await lockSettings(db,ws);
  const allowance=await readAllowance(db,ws,s);
  if(!s.enabled||allowanceDecision(allowance,kind,micros))return null;
+ if(boundedPair(s)&&(kind==='sms'||!await batchRoom(db,ws,micros)))return null;
  const id=randomUUID();await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4)",[id,ws,kind,micros]);return id;
 }
 export async function workspace(c:DashboardContext,page=1,filter='active',selected?:string){return transaction(async db=>{
@@ -96,7 +113,15 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
 export type Workspace=Awaited<ReturnType<typeof workspace>>;
 const settingsSchema=z.object({adaptive:z.boolean().optional(),enabled:z.boolean(),alerts_enabled:z.boolean(),monthly_limit_micros:z.number().int().min(0).max(50_000_000),minimum_score:z.number().int().min(0).max(100),interval_minutes:z.number().int().min(30).max(1440),recipient_user_id:z.string().max(200),recipient_phone:z.string().max(30),focus:z.string().trim().min(10).max(1500)});
 export async function saveSettings(c:DashboardContext,input:unknown){const v=settingsSchema.parse(input);if(v.recipient_phone)v.recipient_phone=phoneSchema.parse(v.recipient_phone);return transaction(async db=>{
- await access(db,c,'admin');await lockSettings(db,c.workspace.id);
+ await access(db,c,'admin');const current=await lockSettings(db,c.workspace.id);
+ if(boundedPair(current)&&v.enabled&&(v.alerts_enabled||v.adaptive===false||!current.enabled))
+   throw new AssistantError('pilot_limits','A paused batch pilot cannot restart or change delivery mode.',409);
+ if(boundedPair(current)&&!v.enabled){
+   await db.query(`UPDATE intelligence_settings SET provider_block=coalesce(provider_block,'pilot_review')
+     WHERE workspace_id=$1`,[c.workspace.id]);
+   await db.query(`UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL
+     WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[c.workspace.id,current.batch_sources]);
+ }
  if(v.alerts_enabled&&(!v.recipient_user_id||!v.recipient_phone))throw new AssistantError('recipient','Choose your receiving account and mobile number.');
  if(v.recipient_user_id&&!(await db.query("SELECT 1 FROM workspace_memberships WHERE workspace_id=$1 AND user_id=$2 AND status='active' FOR SHARE",[c.workspace.id,v.recipient_user_id])).rowCount)throw new AssistantError('recipient','Choose an active teammate.');
  if(v.recipient_phone&&v.recipient_phone===getTwilioConfiguration().phoneNumber)throw new AssistantError('recipient','Use your mobile number, not the business sending number.');
@@ -129,7 +154,8 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
  return transaction(async db=>{
    await access(db,c,'admin');
    const ws=c.workspace.id;
-   await lockSettings(db,ws);
+   const settings=await lockSettings(db,ws);
+   if(boundedPair(settings))throw new AssistantError('pilot_limits','The reviewed pair cannot be changed or renewed.',409);
    const result=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$4,approval_ref=$5,
      approved_until=$6,next_due_at=now(),
      checkpoint_at=CASE WHEN approved_until>now() AND enabled THEN checkpoint_at END,
@@ -152,7 +178,9 @@ export async function resumeProvider(c:DashboardContext,input:unknown) {
  return transaction(async db=>{
    await access(db,c,'admin');
    const ws=c.workspace.id;
-   await lockSettings(db,ws);
+   const settings=await lockSettings(db,ws);
+   if(pilot&&boundedPair(settings)&&settings.enabled)
+     throw new AssistantError('pilot_limits','Pause the batch and review its receipts before any further authorization.',409);
    const result=await db.query(`UPDATE intelligence_settings SET provider_block=NULL,updated_at=now(),
       pilot_reviewed_at=CASE WHEN $2='pilot_review' THEN now() ELSE pilot_reviewed_at END
       WHERE workspace_id=$1 AND provider_block=$2

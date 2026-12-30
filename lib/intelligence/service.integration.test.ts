@@ -366,6 +366,57 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     await prepareGrokHandoffs(db);
     return post;
   }
+  async function manualPair(){
+    await save();await test((await state()).revision!);
+    const connection=await state();
+    const testId=connection.attempts[0].id;
+    fetchMock.mockClear();
+    await db.query(`UPDATE intelligence_settings SET adaptive=true,batch_started_at=now()-interval '2 minutes',
+      batch_until=now()+interval '28 minutes',batch_sources=ARRAY[$1::uuid,$2::uuid],batch_test_id=$3`,
+      [src.id,randomUUID(),testId]);
+    await fresh('4301');
+    await db.query("UPDATE intelligence_opportunities SET draft=qualification->>'suggestedComment'");
+    const o=(await workspace(owner)).items[0];
+    return {kind:'reviewedPair',revision:connection.revision,testId,opportunityId:o.id,
+      opportunityRevision:o.revision,reviewedAt:o.reviewed_at,approved:true};
+  }
+  it('requires one explicit admin-approved current draft without arming the live sender',async()=>{
+    const send=await manualPair();
+    await expect(manageGrok(member,send)).rejects.toThrow();
+    await expect(manageGrok(owner,{...send,approved:false})).rejects.toThrow();
+    await expect(manageGrok(owner,{...send,opportunityRevision:99})).rejects.toThrow();
+    await expect(manageGrok(owner,{...send,testId:randomUUID()})).rejects.toThrow();
+    await expect(manageGrok(owner,{...send,payload:'untrusted'})).rejects.toThrow();
+    expect(await runGrokDelivery()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const attempts=await Promise.allSettled([manageGrok(owner,send),manageGrok(owner,send)]);
+    expect(attempts.filter(a=>a.status==='fulfilled')).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body=JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({score:92,suggested_reply:q.suggestedComment,pain:q.assessment.problem});
+    expect(JSON.stringify(body)).not.toContain('private notes');
+    expect((await state()).activeSince).toBeFalsy();
+    expect((await workspace(owner)).health.grok.delivered).toBe(0);
+  });
+  it('blocks unapproved, declined or stale drafts and never retries an uncertain manual handoff',async()=>{
+    const send=await manualPair();
+    await db.query("UPDATE intelligence_settings SET batch_test_id=NULL");
+    await expect(manageGrok(owner,send)).rejects.toThrow();
+    await db.query("UPDATE intelligence_settings SET batch_test_id=$1",[send.testId]);
+    await db.query("UPDATE intelligence_opportunities SET post_contact_declined=true");
+    await expect(manageGrok(owner,send)).rejects.toThrow();
+    await db.query("UPDATE intelligence_opportunities SET post_contact_declined=false,score=84");
+    await expect(manageGrok(owner,send)).rejects.toThrow();
+    await db.query("UPDATE intelligence_opportunities SET score=92");
+    await db.query("UPDATE intelligence_settings SET batch_until=now()-interval '1 minute',batch_started_at=now()-interval '31 minutes'");
+    await expect(manageGrok(owner,send)).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await db.query("UPDATE intelligence_settings SET batch_until=now()+interval '28 minutes',batch_started_at=now()-interval '2 minutes'");
+    fetchMock.mockRejectedValueOnce(new Error('fictional uncertainty'));
+    expect(await manageGrok(owner,send)).toMatchObject({status:'unknown'});
+    await expect(manageGrok(owner,send)).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it('restricts access, never echoes secrets, and cannot send with save or a forged payload',async()=>{
     const data={kind:'save',revision:null,url,key};
     await expect(manageGrok(member,data)).rejects.toThrow();
@@ -694,6 +745,85 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await runIntelligenceWorker();
   expect(fixture.start).toHaveBeenCalledTimes(6);
   expect((await workspace(owner)).settings.provider_block).toBe('pilot_review');
+ });
+ describe('reviewed two-group batch',()=>{
+  const second='https://www.facebook.com/groups/87654/';
+  const third='https://www.facebook.com/groups/67890/';
+  async function preparePair(){
+   await adaptive();
+   for(let i=1;i<=6;i++){await adaptive();await scan([story()],i);}
+   await saveSettings(owner,{...defaults,adaptive:true,enabled:false});
+   await source(owner,{...src,name:'Past pilot',enabled:false});
+   for(const url of [second,third])await source(owner,{url,name:url,enabled:true});
+   await db.query("UPDATE intelligence_sources SET tier='fast',research_rank=CASE WHEN url=$1 THEN 1 ELSE 2 END,approval_ref='fictional clearance',approved_until=now()+interval '1 hour' WHERE enabled",[second]);
+   const groups=(await workspace(owner)).sources.filter(g=>g.enabled).map(({id,url})=>({id,url}));
+   return {operation:'startBatchPilot',reviewed:true,approvePaidPair:true,evidence:'Fictional review',groups};
+  }
+  const sendPair=(data:unknown)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+   headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify(data)}));
+  it('starts only the exact reviewed pair once, preserves six receipts and blocks the tenth start',async()=>{
+   const payload=await preparePair();
+   fixture.context=member;
+   expect((await sendPair(payload)).status).toBe(403);
+   fixture.context=owner;
+   expect((await sendPair({...payload,groups:payload.groups.map(g=>({...g,url:group}))})).status).toBe(409);
+   expect((await sendPair({...payload,reviewed:false})).ok).toBe(false);
+   const approvals=await Promise.all([sendPair(payload),sendPair(payload)]);
+   expect(approvals.map(r=>r.status).sort()).toEqual([200,409]);
+   const active=await workspace(owner);
+   expect(active.health.outcomes.adaptiveRuns).toBe(6);
+   expect(active.health.pairUntil).toBeTruthy();
+   expect(active.sources.filter(g=>g.enabled).map(g=>g.approved_until)).toEqual([active.health.pairUntil,active.health.pairUntil]);
+   await expect(saveSettings(owner,{...defaults,enabled:true,adaptive:false})).rejects.toThrow();
+   for(let i=7;i<=9;i++){
+    await adaptive();
+    await scan([second,third].map((url,j)=>({...story(),inputUrl:url,url:url+'posts/88'+j+'/'})),i);
+    const [urls,window]=fixture.start.mock.calls.at(-1)!;
+    expect(urls.sort()).toEqual([second,third].sort());
+    expect(window).toMatchObject({depth:32,hours:1,holdMicros:156000});
+   }
+   await adaptive();await runIntelligenceWorker();
+   expect(fixture.start).toHaveBeenCalledTimes(9);
+   const done=await workspace(owner);
+   expect(done.health.outcomes.adaptiveRuns).toBe(9);
+   expect(done.settings.provider_block).toBe('pilot_review');
+   expect(done.settings.pilot_reviewed_at).toBeNull();
+   expect(fixture.sms).not.toHaveBeenCalled();
+   await saveSettings(owner,{...defaults,enabled:false,adaptive:true});
+   expect((await workspace(owner)).health.authorizedGroups).toBe(0);
+   expect((await sendPair(payload)).status).toBe(409);
+  });
+  it('holds the next batch when the provider misses one of two sources',async()=>{
+   const payload=await preparePair();
+   expect((await sendPair(payload)).status).toBe(200);
+   await scan([{...story(),inputUrl:second,url:second+'posts/9876/'}],7);
+   await adaptive();await runIntelligenceWorker();
+   expect(fixture.start).toHaveBeenCalledTimes(7);
+   const data=await workspace(owner);
+   expect(data.health.lastCollectionBlock).toBe('batch_receipt_review');
+   expect(data.health.pairCommitted).toBe(.022);
+   expect(data.health.outcomes.adaptiveRuns).toBe(7);
+  });
+  it('does not split an incompatible pair, overspend the batch or accept expired grants',async()=>{
+   const payload=await preparePair();
+   await db.query("UPDATE intelligence_sources SET approved_until=now()+interval '5 minutes' WHERE url=$1",[third]);
+   expect((await sendPair(payload)).status).toBe(409);
+   await db.query("UPDATE intelligence_sources SET approved_until=now()+interval '1 hour' WHERE url=$1",[third]);
+   expect((await sendPair(payload)).status).toBe(200);
+   await db.query("UPDATE intelligence_sources SET next_due_at=now()+interval '2 minutes' WHERE url=$1",[third]);
+   await runIntelligenceWorker();
+   expect((await workspace(owner)).health.lastCollectionBlock).toBe('batch_pair_not_ready');
+   await adaptive();
+   await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,actual_micros) VALUES($1,$2,current_date,'ai',600000,600000)",[randomUUID(),ws]);
+   await runIntelligenceWorker();
+   expect(fixture.start).toHaveBeenCalledTimes(6);
+   expect(await transaction(d=>reserve(d,ws,'ai',150001))).toBeNull();
+   expect(await transaction(d=>reserve(d,ws,'sms',1))).toBeNull();
+   await db.query("UPDATE intelligence_settings SET batch_started_at=now()-interval '31 minutes',batch_until=now()-interval '1 minute'");
+   expect(await transaction(d=>reserve(d,ws,'ai',1))).toBeNull();
+   await runIntelligenceWorker();
+   expect(fixture.start).toHaveBeenCalledTimes(6);
+  });
  });
  it('refuses a fourth pilot source before dispatch',async()=>{
   for(const id of [87654,87655,87656])await source(owner,{url:'https://www.facebook.com/groups/'+id+'/',name:'Group '+id,enabled:true});
