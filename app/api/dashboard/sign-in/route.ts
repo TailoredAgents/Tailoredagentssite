@@ -1,3 +1,4 @@
+import { createRateLimitKey, getIP } from "@better-auth/core/utils/ip";
 import { z } from "zod";
 import { getDashboardAuth } from "@/lib/dashboard/auth";
 import {
@@ -42,9 +43,30 @@ export async function POST(request: Request) {
   if (configuration.authMode === "mail") {
     try {
       const body = await readSmallJson(request.body, 4096);
-      return auth.handler(new Request(new URL("/api/auth/sign-in/team", configuration.baseUrl), {
+      const result = await auth.handler(new Request(new URL("/api/auth/sign-in/team", configuration.baseUrl), {
         method: "POST", headers: request.headers, body: JSON.stringify(body),
       }));
+      // Better Auth's local throttle uses X-Retry-After. Mail supplies the standard header.
+      if (result.status === 429 && !result.headers.has("Retry-After")) {
+        const headers = new Headers(result.headers);
+        let seconds = Number(headers.get("X-Retry-After"));
+        if (headers.has("X-Retry-After") && (!Number.isInteger(seconds) || seconds < 1 || seconds > 60)) {
+          // pg returns bigint as text. Some Better Auth versions concatenate the window
+          // onto that timestamp. Read the same bucket without changing the limit or its expiry.
+          headers.delete("X-Retry-After");
+          try {
+            const key = createRateLimitKey(getIP(request.headers, auth.options) ?? "no-trusted-ip", "/sign-in/team");
+            const { rows } = await getDatabasePool().query<{ lastRequest: string }>(
+              'SELECT "lastRequest" FROM "rateLimit" WHERE key=$1', [key],
+            );
+            seconds = Math.ceil((Number(rows[0]?.lastRequest) + 60_000 - Date.now()) / 1000);
+          } catch { /* Keep the 429 without a fabricated retry time. */ }
+        }
+        if (Number.isInteger(seconds) && seconds > 0 && seconds <= 60) headers.set("Retry-After", String(seconds));
+        headers.set("Cache-Control", "no-store");
+        return new Response(result.body, {status: 429, headers});
+      }
+      return result;
     } catch { return response("Unable to sign in. Please try again.", 400); }
   }
 

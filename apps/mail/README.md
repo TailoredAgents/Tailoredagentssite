@@ -2,6 +2,18 @@
 
 A separate, private team inbox for `@tailoredagents.com` at https://mail.tailoredagents.com. This application lives beside the existing Next.js website and builds and deploys separately.
 
+## Sign-in help and owner recovery
+
+For a new employee, sign in to [Mail](https://mail.tailoredagents.com/login) first. Complete the temporary password change there, then use the new password for TA and restart any unfinished connector sign-in. Never collect a password in support chat.
+
+- The inbox and dashboard share a 10-attempt account budget in fixed 15-minute windows. Each path retains its own 30-attempt network limit. A correct password refunds just that account attempt, including a correct temporary password on the dashboard. IP limits continue to count every request. The dashboard’s short Better Auth limit remains separate.
+- A 429 includes the remaining wait in seconds. Both sign-in forms show a local countdown. Avoid repeated retries. A separate provider’s limit cannot be cleared from TA.
+- After verifying the requester privately, the signed-in Mail owner can open [Manage team](https://mail.tailoredagents.com/admin), refresh, and select **Unlock sign-in** on a locked, active teammate. Confirm the exact address. This resets only the current account counter, once per teammate per window. It cannot unlock the owner, reset credentials, grant dashboard access, change sessions or clear an IP limit. For a missing button, check expiration, earlier recovery in this window, account status and whether a different system is limiting requests.
+- D1 migration `0042_login_unlocks.sql` adds a generation to the rate counter and records the actor, target, window and time in `login_unlocks`. No passwords, tokens or raw network addresses are recorded. Apply it before the matching Worker, then roll out the web change. Verify the migration and deployed revision, never trigger a production lock to test it. Keep 0042 if rolling the Worker back.
+- Run `npm test` and `npm run check`. Apply all local migrations to an isolated test D1, then run `npm run test:browser -- tests/browser/login-limit.spec.ts` only with the disposable fixture. The browser seed resets its local test counters. For the website, use `lib/dashboard/mail-login.integration.test.ts` with the dedicated local PostgreSQL test database.
+
+## Earlier releases
+
 **December 30, local follow-up.** [Alex’s booking connector](../../docs/ALEX_BOOKING.md#ongoing-access-for-alex) requires D1 migration `0041_sales_booking_identity.sql` before releasing this worker. The existing authenticated dashboard bridge accepts `sales_booking_identity` with no other fields. It returns only the eligible Alex account ID and an opaque change marker. Password, email, administrator, dashboard access, disabled and mandatory password reset changes rotate the marker. It cannot authenticate a user or open a mailbox. Normal dashboard grants and 30-day background grants are unchanged. No production activation is implied.
 
 **Status, October 24, 2026: deployed at the final address, with the shared Sales bridge connected to the dashboard.** [Jeffrey's handoff](../../new%20jeffrey.md) records current deployments, verified delivery and remaining team checks. The production application uses its own Cloudflare database, private file bucket and queues. Resend's production sending/receiving records and signed incoming-mail webhook were verified during launch. The existing website's DNS records are preserved. Staging remains at https://tailored-mail-staging.jeffrey-78e.workers.dev with separate `@mail-test.tailoredagents.com` accounts and storage. Older dated test/deployment sections below are historical evidence.

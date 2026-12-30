@@ -63,6 +63,7 @@ describe.skipIf(!databaseUrl)("Shared mail login with a separate PostgreSQL test
       if (outage) throw new Error("Simulated provider outage");
       const body = JSON.parse(String(init.body));
       if (body.action === "login") {
+        if (body.email.startsWith("limited")) return Response.json({error:"rate_limited"},{status:429,headers:{"Retry-After":"137"}});
         if (body.email.startsWith("denied")) return Response.json({ error: "dashboard_not_approved" }, { status: 403 });
         const user = { id: "mail-" + body.email, email: body.email, name: "Test teammate", isAdmin: body.email === "owner@example.test" };
         const token = randomBytes(32).toString("base64url");
@@ -76,6 +77,25 @@ describe.skipIf(!databaseUrl)("Shared mail login with a separate PostgreSQL test
   });
   afterAll(async () => { await pool?.end(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
+  it("returns the short dashboard throttle in seconds independently of the Mail limit", async()=>{
+    const attempt=()=>{
+      const r=request("denied@example.test");
+      r.headers.set("x-forwarded-for","192.0.2.51");
+      return signIn(r);
+    };
+    for(let i=0;i<10;i++)expect((await attempt()).status).toBe(403);
+    const result=await attempt();
+    expect(result.status).toBe(429);
+    const seconds=Number(result.headers.get("Retry-After"));
+    expect(seconds).toBeGreaterThan(0);
+    expect(seconds).toBeLessThanOrEqual(60);
+  });
+  it("passes the remaining Mail window to the dashboard without creating a session", async()=>{
+    const response=await signIn(request("limited@example.test"));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("137");
+    expect(response.headers.has("set-cookie")).toBe(false);
+  });
   it("creates a real dashboard session using the existing mail credentials without storing a password", async () => {
     expect(resolveDashboardConfiguration().ready).toBe(true);
     const session = await loggedIn();

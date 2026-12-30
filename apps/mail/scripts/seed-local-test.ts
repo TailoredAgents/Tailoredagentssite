@@ -17,6 +17,7 @@ for(const [i,name,subject,text] of [[1,'Jamie Park','Your workspace is ready','W
  db.prepare("INSERT OR IGNORE INTO emails(id,user_id,direction,from_addr,from_name,to_addr,subject,body_text,thread_id,domain_id,address_id,category,import_state) VALUES (?,?,'inbound',?,?,?,?,?,?,'local-domain','local-owner-address','primary','complete')").run('local-message-'+i,'local-owner','sender'+i+'@example.net',name,'local-owner@tailoredagents.com',subject,text,'local-message-'+i);
 }
 db.prepare('DELETE FROM rate_limits').run();
+db.prepare("DELETE FROM login_unlocks WHERE target_id='local-teammate' AND actor_id='local-owner'").run();
 for (const [id,subject,authentication,spam] of [
  ['verified','Verified sender preview',{spf:'pass',dkim:'pass',dmarc:'pass'},false],
  ['unknown','Unknown sender preview',null,false],

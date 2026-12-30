@@ -16,7 +16,15 @@
   {#if error}<p role="alert" class="ta-error">{error}</p>{/if}{#if notice}<p role="status">{notice}</p>{/if}
   <section class="ta-card"><h2>Team members</h2>{#each data.users as user(user.id)}<div class="ta-team-row">
     <div><strong>{user.name}</strong><small>{user.email}{user.is_admin?' · Owner':''}{user.disabled_at?' · Disabled':''}</small><small>Website dashboard: {user.dashboard_access ? 'Approved' : 'Not approved'}</small></div>
-    <div><button onclick={()=>{resetId=user.id;resetPassword='';}}>Reset password</button>
+    <div>
+    {#if data.loginLocks[user.id]}
+      <button disabled={busy} onclick={async()=>{
+        if(confirm('Allow '+user.email+' to try signing in again? This clears only the account limit once this window. Their password, network limits and sessions stay unchanged.') &&
+          await change('/api/admin/users/'+user.id,{unlockWindow:data.loginLocks[user.id]}))
+          notice='Account limit cleared. Ask your teammate to retry. Network limits still apply.';
+      }}>Unlock sign-in</button>
+    {/if}
+    <button onclick={()=>{resetId=user.id;resetPassword='';}}>Reset password</button>
     {#if !user.is_admin}<button disabled={busy || !!user.disabled_at} onclick={()=>change(`/api/admin/users/${user.id}`,{dashboardAccess:!user.dashboard_access})}>{user.dashboard_access?'Remove dashboard access':'Allow dashboard access'}</button><button disabled={busy} onclick={()=>change(`/api/admin/users/${user.id}`,{disabled:!user.disabled_at})}>{user.disabled_at?'Enable access':'Disable access'}</button>{/if}</div>
   </div>{/each}</section>
   <details class="ta-card ta-add-account"><summary>Add a team account</summary><form class="ta-form-grid" onsubmit={add}>

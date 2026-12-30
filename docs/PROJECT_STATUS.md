@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 30, 2026 · Sign-in recovery** — [Mail owner recovery and rollout](../apps/mail/README.md#sign-in-help-and-owner-recovery) covers D1 0042, one audited unlock per teammate per window, and the Mail and website countdowns. Verified passwords no longer spend the account failure budget. Network limits, dashboard approval, mandatory setup and normal session verification still apply. The Mail deployment must precede the web release. Local tests use only disposable accounts.
+
 **December 30, 2026 · Timed Social Opportunities observations** — [Operating limits and closeout](SOCIAL_ROLLOUT.md#timed-observations) cover migration 0123. This adds a bounded, review-only path for ten primary sources under a shared collection and AI ceiling. No activation, grant or historical price adjustment at migration time. The earlier 30-minute pilots remain closed. See the separate observation evidence for actual live coverage and costs.
 
 **December 30, 2026 · Discovery host training** — [Host assignment and calendar checks](ALEX_BOOKING.md#discovery-host-training) cover the agreed Austin and Jeffrey split for new calls from Alex’s link. Migration 0122 starts with Alex primary and leaves existing bookings intact. Only an owner can enable the split after Jeffrey confirms TA calendar coverage and Austin’s EDITH availability bridge is configured. Alex retains the lead and gets an internal calendar invitation. No new provider connection or outbound delivery.

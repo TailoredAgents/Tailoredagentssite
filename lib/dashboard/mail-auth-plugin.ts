@@ -36,7 +36,7 @@ export function mailAuthPlugin() {
           if (grant) await revokeMailGrant(grant).catch(() => undefined);
           const code = error instanceof MailIdentityError ? error.code : "unavailable";
           const status = error instanceof MailIdentityError ? error.status : 503;
-          throw new APIError(status === 429 ? "TOO_MANY_REQUESTS" : status === 401 ? "UNAUTHORIZED" : status === 403 ? "FORBIDDEN" : "SERVICE_UNAVAILABLE", { code, message: code });
+          throw new APIError(status === 429 ? "TOO_MANY_REQUESTS" : status === 401 ? "UNAUTHORIZED" : status === 403 ? "FORBIDDEN" : "SERVICE_UNAVAILABLE", { code, message: code }, error instanceof MailIdentityError && error.retryAfter ? { "Retry-After": String(error.retryAfter), "Cache-Control":"no-store" } : undefined);
         }
       }),
     },

@@ -1,6 +1,7 @@
 import type { D1Database } from '@cloudflare/workers-types';
 import { timingSafeEqual } from 'node:crypto';
-import { checkRateLimit, getUserByEmail } from './auth';
+import { reserveLogin,creditVerifiedLogin } from './login-limit';
+import { getUserByEmail } from './auth';
 import { createSessionToken, hashToken, verifyPassword } from './crypto';
 import { BodyLimitError, readLimitedText } from './request-body';
 import { backgroundGrantRequest } from './background-grants';
@@ -48,13 +49,11 @@ export async function handleDashboardAuth(request: Request, db: D1Database, secr
     if (typeof body.email !== 'string' || body.email.length > 254 || typeof body.password !== 'string' || body.password.length > 128 || !body.password.length) return reply({ error: 'invalid_credentials' }, 401);
     const email = body.email.trim().toLowerCase();
     const clientIp = typeof body.clientIp === 'string' ? body.clientIp.slice(0, 128) : 'unknown';
-    const limits = await Promise.all([
-      checkRateLimit(db, 'login-account:' + await hashToken(email), 10, 900),
-      checkRateLimit(db, 'dashboard-login-ip:' + await hashToken(clientIp), 30, 900)
-    ]);
-    if (limits.some(allowed => !allowed)) return reply({ error: 'rate_limited' }, 429);
+    const limit=await reserveLogin(db,email,clientIp,'dashboard');
+    if(!limit.allowed)return Response.json({error:'rate_limited'},{status:429,headers:{...headers,'Retry-After':limit.retry}});
     const user = await getUserByEmail(db, email);
     if (!user || user.disabled_at || !await verifyPassword(body.password, user.password_hash)) return reply({ error: 'invalid_credentials' }, 401);
+    await creditVerifiedLogin(db,limit.reservation);
     if (user.must_change_password) return reply({ error: 'password_change_required' }, 403);
     if (!user.dashboard_access) return reply({ error: 'dashboard_not_approved' }, 403);
     const token = createSessionToken().replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''), sessionId = crypto.randomUUID();

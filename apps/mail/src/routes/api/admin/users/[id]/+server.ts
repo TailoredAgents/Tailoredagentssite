@@ -1,4 +1,5 @@
 import { json, type RequestHandler } from '@sveltejs/kit';
+import { unlockLogin } from '$lib/server/login-limit';
 import { setUserPassword } from '$lib/server/auth';
 import { setDashboardAccess } from '$lib/server/dashboard-auth';
 export const PATCH: RequestHandler = async ({ params, request, locals, platform }) => {
@@ -6,6 +7,12 @@ export const PATCH: RequestHandler = async ({ params, request, locals, platform 
   const db = platform.env.DB;
   const body = await request.json();
   try {
+    if (body.unlockWindow !== undefined) {
+      if (locals.authMethod!=='session' || !locals.currentSessionId || !params.id || Object.keys(body).length!==1 || !Number.isSafeInteger(body.unlockWindow)) return json({error:'Choose one active account lock.'},{status:400});
+      if(!await unlockLogin(db,locals.user.id,locals.currentSessionId,params.id,body.unlockWindow))
+        return json({error:'No eligible account lock. Refresh to see the latest status.'},{status:409});
+      return json({ok:true});
+    }
     if (body.isAdmin !== undefined) throw new Error('This mail service has one owner.');
     if (typeof body.disabled === 'boolean') {
       if (params.id === locals.user.id) throw new Error('You cannot disable your own account.');

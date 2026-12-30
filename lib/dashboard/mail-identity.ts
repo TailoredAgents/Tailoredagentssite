@@ -13,7 +13,7 @@ const identitySchema = z.object({
 });
 export type MailIdentity = z.infer<typeof identitySchema>;
 export class MailIdentityError extends Error {
-  constructor(public code: string, public status: number) { super(code); }
+  constructor(public code: string, public status: number, public retryAfter?: number) { super(code); }
 }
 
 export async function readSmallJson(body: ReadableStream<Uint8Array> | null, limit = 8192): Promise<unknown> {
@@ -45,7 +45,9 @@ async function identityRequest(body: Record<string, unknown>) {
     if (!response.ok) {
       const code = typeof data === "object" && data && "error" in data ? data.error : "unavailable";
       const safe = ["invalid_credentials", "password_change_required", "dashboard_not_approved", "session_expired", "rate_limited"];
-      throw new MailIdentityError(typeof code === "string" && safe.includes(code) ? code : "unavailable", safe.includes(String(code)) ? response.status : 503);
+      const seconds=Number(response.headers.get("Retry-After"));
+      const retryAfter=response.status===429 && Number.isInteger(seconds) && seconds>0 && seconds<=900 ? seconds : undefined;
+      throw new MailIdentityError(typeof code === "string" && safe.includes(code) ? code : "unavailable", safe.includes(String(code)) ? response.status : 503, retryAfter);
     }
     return data;
   } catch (error) {
