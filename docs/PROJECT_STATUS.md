@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 30, 2026 · Social Opportunities settlement** — The [price reconciliation notes](SOCIAL_ROLLOUT.md#collection-price-reconciliation) describe eight observed starts and one $0.0015 undercount. Collection was paused with zero grants. Migration 0120 and the repair helper are local proposals. Neither a historical correction nor another activation has been authorized.
+
 **December 30, 2026 · Ongoing Grok booking permission** — [Owner approval and Alex’s connection instructions](ALEX_BOOKING.md#ongoing-access-for-alex) cover a local, disabled follow-up. PostgreSQL 0119 and Mail D1 0041 introduce revocable booking-only access that can renew beyond sign-out. No change to normal Operations or Mail background lifetimes. Release both services and verify the provider callback before separately enabling the connector. No real grant, provider connection, booking or delivery was tested.
 
 **December 30, 2026 · Alex’s discovery calendar** — [Sales booking and EDITH contract](ALEX_BOOKING.md) adds migration 0118 after prospecting migration 0117. Alex’s approved public schedule is Monday through Saturday, 9 AM–5 PM Eastern, with 30-minute calls and two hours’ notice. Only the public page and Smart Card are approved. Grok booking, outcome access, EDITH and Apple copying remain disabled.

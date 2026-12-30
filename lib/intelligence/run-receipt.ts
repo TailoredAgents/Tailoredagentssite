@@ -5,6 +5,8 @@ type Run = {
   error: string | null;
   cost: number | null;
   held: number;
+  adjustment?: number;
+  conservative?: boolean;
 };
 
 // Historic absences and definitive POST rejections settled locally. Neither
@@ -18,6 +20,8 @@ export function runReceipt(run: Run) {
     : run.status === 'unknown' ? 'Unconfirmed start' + (http ? ' (HTTP ' + http + ')' : '')
     : run.receipt?.replaceAll('_',' ') || (run.status === 'starting' ? 'Starting' : 'Historical attempt');
   const amount = run.cost === null ? '$' + run.held.toFixed(4) + ' pending reservation'
+    : run.adjustment ? '$' + run.cost.toFixed(4) + ' including $' + run.adjustment.toFixed(4) + ' adjustment'
+    : run.conservative ? '$' + run.cost.toFixed(4) + ' higher confirmed amount · provider figures differ'
     : '$' + run.cost.toFixed(4) + (run.provider && !absent ? ' provider-reported cost' : ' recorded cost');
   return {start, amount};
 }

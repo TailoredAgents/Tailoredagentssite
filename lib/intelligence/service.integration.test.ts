@@ -1,4 +1,6 @@
 import * as cadence from './adaptive';
+import {reconcileUndercharge} from './price-adjustment';
+const paid=(amount:number)=>({usageTotalUsd:amount,chargedEventCounts:{start:1},eventUsage:{start:{eventTotalUsd:amount}}});
 import {cohort} from './cohort';
 import {qualification} from './contract';
 import {replaceCore} from './core-import';
@@ -56,7 +58,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query('UPDATE intelligence_settings SET monthly_limit_micros=1510000');
   expect(await transaction(d=>reserve(d,ws,'ai',10000))).toBeNull();
  });
- it('uses one provider POST under concurrent workers, then imports and qualifies',async()=>{await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);expect(fixture.start).toHaveBeenCalledTimes(1);fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.02}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset([raw]));await runIntelligenceWorker();await runIntelligenceWorker();const o=(await workspace(owner)).items[0];expect(o.qualification?.title).toBe(q.title);expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).used).toBe(.022);});
+ it('uses one provider POST under concurrent workers, then imports and qualifies',async()=>{await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);expect(fixture.start).toHaveBeenCalledTimes(1);fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),...paid(.02)}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset([raw]));await runIntelligenceWorker();await runIntelligenceWorker();const o=(await workspace(owner)).items[0];expect(o.qualification?.title).toBe(q.title);expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).used).toBe(.022);});
  it('accepts the daytime schedule and makes an interval change due without altering alert limits',async()=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
   await saveSettings(owner,{...defaults,enabled:true,interval_minutes:30});
@@ -65,7 +67,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  });
  const dataset=(rows:unknown[],total=rows.length,offset=0)=>({rows,total,count:rows.length,offset});
  async function completeRun(rows:unknown[],cost=.02){
-  await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:cost}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset(rows));await runIntelligenceWorker();
+  await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),...paid(cost)}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset(rows));await runIntelligenceWorker();
  }
  async function startNextRun(){
   fixture.start.mockResolvedValue({id:'run67890',defaultDatasetId:'dataset67890'});await db.query('UPDATE intelligence_settings SET next_run_at=now()');
@@ -78,7 +80,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect((await workspace(owner)).runs[0]).toMatchObject({new_posts:1,duplicate_posts:0,lookback_hours:48});
   await startNextRun();
   expect(fixture.start.mock.calls[1][1]).toBe(2);
-  fixture.apify.mockResolvedValueOnce({data:{id:'run67890',defaultDatasetId:'dataset67890',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.01}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset([raw]));await runIntelligenceWorker();await runIntelligenceWorker();
+  fixture.apify.mockResolvedValueOnce({data:{id:'run67890',defaultDatasetId:'dataset67890',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),...paid(.01)}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset([raw]));await runIntelligenceWorker();await runIntelligenceWorker();
   expect(fixture.qualify).toHaveBeenCalledTimes(1);expect((await workspace(owner)).runs[0]).toMatchObject({new_posts:0,duplicate_posts:1});
  });
  it('records group-level scan evidence without inventing results for empty groups',async()=>{
@@ -95,7 +97,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  });
  it('rolls back posts and counters together when page accounting fails',async()=>{
   await runIntelligenceWorker();
-  fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.02}});await runIntelligenceWorker();
+  fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),...paid(.02)}});await runIntelligenceWorker();
   await db.query("CREATE FUNCTION synthetic_intel_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic counter failure'; END $$");
   await db.query('CREATE TRIGGER synthetic_intel_failure BEFORE UPDATE ON intelligence_run_sources FOR EACH ROW EXECUTE FUNCTION synthetic_intel_failure()');
   try{
@@ -646,13 +648,114 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   });
  });
  async function scan(rows:unknown[],i=1,overrides:Record<string,unknown>={}){
+  const amount=Number(overrides.usageTotalUsd??.02);
+  const fee=rows.length?amount/2:amount;
   const receipt={id:'run1000'+i,defaultDatasetId:'dataset1000'+i,status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',
+   eventUsage:{'actor-start':{eventTotalUsd:fee},...(rows.length?{post:{eventTotalUsd:amount-fee}}:{})},
    startedAt:new Date(Date.now()-24000).toISOString(),finishedAt:new Date(Date.now()-11000).toISOString(),usageTotalUsd:.02,
    chargedEventCounts:{'actor-start':1,post:rows.length},buildId:'build1234',...overrides};
   fixture.start.mockResolvedValueOnce(receipt);
   fixture.apify.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce(dataset(rows));
   await runIntelligenceWorker();
  }
+ describe('collection price receipts',()=>{
+   const counts={'apify-actor-start':1,'apify-default-dataset-item':1,'additional-data':0};
+   const report=(total=.0095)=>({actId:'k2EGGSGLdqsrWoS6q',id:'run12345',defaultDatasetId:'dataset12345',
+     status:'SUCCEEDED',startedAt:new Date(Date.now()-95000).toISOString(),finishedAt:new Date(Date.now()-80000).toISOString(),
+     chargedEventCounts:counts,accountedChargedEventCounts:counts,usageTotalUsd:total,
+     eventUsage:{'apify-actor-start':{eventTotalUsd:.008},'apify-default-dataset-item':{eventTotalUsd:.0015}}});
+   const advance=()=>db.query("UPDATE intelligence_runs SET lease_until=now()-interval '1 second'");
+   async function begin(){
+     await adaptive();
+     await runIntelligenceWorker();
+     return (await workspace(owner)).health.runs[0].id;
+   }
+   it.each([.0095,.008])('rechecks a positive preliminary price and books one final charge on total %d',async total=>{
+     const id=await begin();
+     fixture.apify.mockResolvedValueOnce({data:report(.008)});
+     expect((await runIntelligenceWorker(id)).receipt).toBe(id);
+     const h=(await workspace(owner)).health;
+     expect(h.runs[0]).toMatchObject({status:'running',cost:null,held:.047});
+     expect(h.groups[0].checkpoint).toBeNull();
+     await runIntelligenceWorker();
+     expect(fixture.apify).toHaveBeenCalledTimes(1);
+     await advance();
+     fixture.apify.mockResolvedValueOnce({data:report(total)}).mockResolvedValueOnce(dataset([story()]));
+     await runIntelligenceWorker(id);
+     await runIntelligenceWorker(id);
+     expect((await workspace(owner)).health.runs[0]).toMatchObject({
+       status:'completed',cost:.0095,held:.0095,conservative:total===.008});
+     expect(fixture.apify.mock.calls.slice(0,2).map(x=>x[0])).toEqual(['actor-runs/run12345','actor-runs/run12345']);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.qualify).toHaveBeenCalledTimes(1);
+     expect((await db.query("SELECT price_probe->'first' AS proof FROM intelligence_runs")).rows[0].proof)
+       .toMatchObject({total:8000,itemized:9500});
+   });
+   it('limits fast reads and retains the full hold when accounting is incomplete',async()=>{
+     const id=await begin();
+     for(let i=0;i<4;i++){
+       await advance();
+       fixture.apify.mockResolvedValueOnce({data:{...report(.008),accountedChargedEventCounts:{'apify-actor-start':1}}});
+       expect((await runIntelligenceWorker(id)).receipt).toBe(i<3?id:undefined);
+     }
+     expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'running',cost:null,held:.047});
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.qualify).not.toHaveBeenCalled();
+   });
+   it('enforces the actor cap against stable accounted events even if the summary is lower',async()=>{
+     const id=await begin();
+     const bill=report(.008);
+     bill.eventUsage['apify-default-dataset-item'].eventTotalUsd=.04;
+     for(let i=0;i<2;i++){
+       await advance();
+       fixture.apify.mockResolvedValueOnce({data:bill});
+       await runIntelligenceWorker(id);
+     }
+     const view=await workspace(owner);
+     expect(view.settings).toMatchObject({enabled:false,provider_block:'provider_over_cap'});
+     expect(view.health.runs[0]).toMatchObject({status:'failed',cost:.048});
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+   it('adds the reviewed historical difference exactly once without changing the original spend or run',async()=>{
+     const id=await begin();
+     fixture.apify.mockResolvedValueOnce({data:report()}).mockResolvedValueOnce(dataset([story()]));
+     await runIntelligenceWorker(id);
+     // Recreate the prior recorder's observed value only in this isolated fixture.
+     await db.query("UPDATE intelligence_spend SET reserved_micros=8000,actual_micros=8000 WHERE kind='collection'");
+     const repair=(c=owner)=>reconcileUndercharge(c,'run12345',8000,9500);
+     await expect(repair()).rejects.toThrow('unavailable_receipt');
+     await db.query('UPDATE intelligence_settings SET enabled=false');
+     await expect(repair(viewer)).rejects.toThrow();
+     await expect(repair(other)).rejects.toThrow('unavailable_receipt');
+     fixture.apify.mockResolvedValueOnce({data:{...report(),defaultDatasetId:'otherdataset'}});
+     await expect(repair()).rejects.toThrow('invalid_receipt');
+     fixture.apify.mockResolvedValueOnce({data:report(.008)});
+     await expect(repair()).rejects.toThrow('unsettled_price');
+     const before=await workspace(owner);
+     const original=await db.query("SELECT * FROM intelligence_runs");
+     fixture.apify.mockResolvedValue({data:report()});
+     expect((await Promise.all([repair(),repair()])).sort()).toEqual([0,1500]);
+     const after=await workspace(owner);
+     expect(after.used-before.used).toBeCloseTo(.0015);
+     expect(after.dailyUsed-before.dailyUsed).toBeCloseTo(.0015);
+     expect(after.health.runs[0]).toMatchObject({cost:.0095,adjustment:.0015});
+     expect((await db.query('SELECT * FROM intelligence_runs')).rows).toEqual(original.rows);
+     expect((await db.query("SELECT actual_micros FROM intelligence_spend WHERE kind='collection' ORDER BY actual_micros")).rows)
+       .toEqual([{actual_micros:'1500'},{actual_micros:'8000'}]);
+     expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.price_adjusted'")).rowCount).toBe(1);
+     // A subsequent AI reservation that would have fitted before correction must be refused.
+     await db.query('UPDATE intelligence_settings SET enabled=true,monthly_limit_micros=$1 WHERE workspace_id=$2',
+       [Math.round(before.used*1e6)+10000,ws]);
+     expect(await transaction(tx=>reserve(tx,ws,'ai',10000))).toBeNull();
+     await db.query('UPDATE intelligence_settings SET monthly_limit_micros=50000000 WHERE workspace_id=$1',[ws]);
+     await db.query(`INSERT INTO intelligence_spend(id,workspace_id,kind,month,reserved_micros,actual_micros)
+       VALUES($1,$2,'ai',date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$3)`,
+       [randomUUID(),ws,1490000-Math.round(before.dailyUsed*1e6)]);
+     expect(await transaction(tx=>reserve(tx,ws,'ai',10000))).toBeNull();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+ });
  it('limits a delayed receipt to one acknowledged run, including stale continuations',async()=>{
    await adaptive();
    await runIntelligenceWorker();
@@ -660,7 +763,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
    const data={id:'run12345',defaultDatasetId:'dataset12345',actId:'k2EGGSGLdqsrWoS6q',status:'RUNNING'};
    fixture.apify.mockResolvedValueOnce({data});
    expect((await runIntelligenceWorker(receipt)).receipt).toBe(receipt);
-   fixture.apify.mockResolvedValueOnce({data:{...data,status:'SUCCEEDED',usageTotalUsd:.023,startedAt:new Date(Date.now()-102000).toISOString(),finishedAt:new Date(Date.now()-12000).toISOString()}})
+   fixture.apify.mockResolvedValueOnce({data:{...data,status:'SUCCEEDED',...paid(.023),startedAt:new Date(Date.now()-102000).toISOString(),finishedAt:new Date(Date.now()-12000).toISOString()}})
      .mockResolvedValueOnce(dataset([story()]));
    await runIntelligenceWorker(receipt);
    expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'completed',cost:.023});
@@ -680,7 +783,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await adaptive();
   const run={id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q'};
   fixture.start.mockResolvedValueOnce({...run,status:'RUNNING'});
-  fixture.apify.mockResolvedValueOnce({data:{...run,status:'SUCCEEDED',usageTotalUsd:.019,
+  fixture.apify.mockResolvedValueOnce({data:{...run,status:'SUCCEEDED',...paid(.019),
    startedAt:new Date(Date.now()-22000).toISOString(),finishedAt:new Date(Date.now()-11000).toISOString()}})
    .mockResolvedValueOnce(dataset([story()]));
   await runIntelligenceWorker();
@@ -697,7 +800,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   fixture.apify.mockResolvedValueOnce({data:active}).mockImplementationOnce(async()=>{
    const terminal={...run,status:'SUCCEEDED',startedAt:new Date(Date.now()-24000).toISOString(),
     finishedAt:new Date(Date.now()-2000).toISOString()};
-   fixture.apify.mockResolvedValueOnce({data:{...terminal,usageTotalUsd:.0095}}).mockResolvedValueOnce(dataset([story()]));
+   fixture.apify.mockResolvedValueOnce({data:{...terminal,...paid(.0095)}}).mockResolvedValueOnce(dataset([story()]));
    return {data:{...terminal,usageTotalUsd:0}};
   });
   await runIntelligenceWorker();
@@ -819,7 +922,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect(h.groups[0].checkpoint).toBeNull();expect(fixture.start).toHaveBeenCalledTimes(1);
   expect(h.runs[0].error).toBe('provider_cost_unknown');
   await db.query('UPDATE intelligence_runs SET lease_until=NULL');
-  fixture.apify.mockReset().mockResolvedValueOnce({data:{id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q',status:'SUCCEEDED',usageTotalUsd:.012,startedAt:new Date(Date.now()-30000).toISOString(),finishedAt:new Date(Date.now()-14000).toISOString()}}).mockResolvedValueOnce(dataset([story()]));
+  fixture.apify.mockReset().mockResolvedValueOnce({data:{id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q',status:'SUCCEEDED',...paid(.012),startedAt:new Date(Date.now()-30000).toISOString(),finishedAt:new Date(Date.now()-14000).toISOString()}}).mockResolvedValueOnce(dataset([story()]));
   await runIntelligenceWorker();
   expect((await workspace(owner)).health.runs[0]).toMatchObject({cost:.012,status:'completed'});
   expect(fixture.start).toHaveBeenCalledTimes(1);
@@ -1085,7 +1188,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
 
  it('rejects a short page even when the actor marks the run successful',async()=>{
    await adaptive();await runIntelligenceWorker();
-   const data={actId:'k2EGGSGLdqsrWoS6q',id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',startedAt:new Date(Date.now()-18000).toISOString(),finishedAt:new Date(Date.now()-12000).toISOString(),usageTotalUsd:.015};
+   const data={actId:'k2EGGSGLdqsrWoS6q',id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',startedAt:new Date(Date.now()-18000).toISOString(),finishedAt:new Date(Date.now()-12000).toISOString(),...paid(.015)};
    fixture.apify.mockResolvedValueOnce({data}).mockResolvedValueOnce(dataset([story()],2));
    await runIntelligenceWorker();
    const h=(await workspace(owner)).health;

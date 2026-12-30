@@ -1,5 +1,9 @@
 # Social Opportunities
 
+## Local billing change
+
+See [collection price reconciliation](SOCIAL_ROLLOUT.md#collection-price-reconciliation) before applying migration 0120. Keep unresolved reservations and use the same accepted identity for price reads. An explicit historical correction is a separate admin operation. No migration replays runs, revises history or activates monitoring.
+
 ## Source-level receipt review
 
 See [Source receipts and continuation](SOCIAL_ROLLOUT.md#source-receipts-and-continuation) for migration 0117 and the measured six-group closeout. Quiet confirmations are manual, tied to a source and provider run, and leave the checkpoint unchanged. Older textless overlap is reported separately. The native receipt-only request has a 90-second timeout within the existing 210-second outer deadline. A medium-confidence label supports human review without relaxing outbound gates. No previous authorization is extended.

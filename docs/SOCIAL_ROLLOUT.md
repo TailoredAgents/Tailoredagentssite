@@ -1,5 +1,20 @@
 # Social Opportunities pilot preparation
 
+## Collection price reconciliation
+
+### Observed on December 30, 2026
+
+Under `bd39368` the six primary grants ran from 14:39 to 15:13 Eastern. At closeout all six were revoked. Eight starts covered 11 of 13 group windows. Two empty sources remained unverified while others continued. Of 50 returned rows, 30 repeated. One internal discovery candidate appeared within 13 minutes 30 seconds of posting. No delivery or outreach. Observed fast-source gaps had a 14 minute 32 second median and 18 minute 54 second maximum.
+
+The final one-row receipt saved $0.008 despite one start and one item. The provider displayed $0.0095. All eight itemized bills totalled $0.1390, against $0.1375 in CRM collection spend. With AI the observation cost approximately $0.1503. Those prices describe this observation only.
+
+### Local proposal with migration 0120
+
+- Compare the authenticated [Apify run](https://docs.apify.com/api/v2/actor-run-get) total with charged counts, accounted counts when present and per-event totals. Use flat rates from that run only if available. Never guess a tier, multiply billed totals by counts, or price imported rows.
+- Incomplete or conflicting evidence keeps the original hold and blocks a new start. Adaptive scans request up to three rapid follow-ups on the same ID with at least 15 seconds between billing probes, within the existing worker deadline. Unknown totals or exhausted rapid checks use five-minute backoff. If a fully itemized bill remains stable on two reads while the summary differs, use the higher supported value and label the discrepancy. Keep the first observation and final comparison. Unresolved prices stay reserved. A verified overage pauses collection.
+- A migration never changes existing prices. With separate approval and the workspace paused, an internal admin may call `reconcileUndercharge(context, providerRunId, originalMicros, correctedMicros)` from a trusted server maintenance context. This is not an exposed API. Use the audited ID from the private observation report. The proposed values are 8000 and 9500. The authenticated run, dataset, actor, counts, completed state and agreed total must match. A 1500 microdollar adjustment links to the original spend on its original accounting date with an audit record. A duplicate returns zero. Check the receipt and aggregate difference before any future activation. Never submit new collection to resolve a charge.
+- Verify the actor actually returns sufficient current billing fields before rollout. Synthetic tests cannot establish that. Retain the independent group coverage checks, existing Eastern day and month limits and all outbound restrictions.
+
 ## Source receipts and continuation
 
 **December 30, 2026 · migration 0117.** The six-source trial on `8d99b24` ended early after lifetime start 10. All grants were revoked. The deployed trial cannot be reopened by the new option. Do not reset counters or release the ongoing provider hold to simulate a new bounded trial.

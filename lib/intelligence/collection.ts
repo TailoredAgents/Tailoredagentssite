@@ -2,6 +2,7 @@ import 'server-only';
 import { getDatabasePool } from '@/lib/dashboard/db';
 import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
+import { collectionPrice } from './collection-price';
 import { apify, startCollection } from './provider';
 import { ApifyError } from './apify-error';
 import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime } from './contract';
@@ -137,30 +138,23 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
     if(job.requested_since && (r.status==='RUNNING'||r.status==='READY'||(!active&&recent&&Number.isFinite(finished)))) pending?.(job.id);
     return false;
   }
-  const cost =
-    typeof r.usageTotalUsd === 'number' && Number.isFinite(r.usageTotalUsd) && r.usageTotalUsd >= 0
-      ? Math.ceil(r.usageTotalUsd * 1e6)
-      : null;
-  const events =
-    r.chargedEventCounts && typeof r.chargedEventCounts === 'object'
-      ? Object.fromEntries(
-          Object.entries(r.chargedEventCounts)
-            .filter(
-              ([k, v]) =>
-                /^[\w.-]{1,100}$/.test(k) && typeof v === 'number' && Number.isSafeInteger(v) && v >= 0,
-            )
-            .slice(0, 100),
-        )
-      : null;
+  const price = collectionPrice(r, job.price_probe);
+  const { cost, events } = price;
   const ok = r.status === 'SUCCEEDED';
-  // A missing price is a reason to read the same run later. Nothing is
-  // settled and the active identity continues to prevent another paid start.
-  if (cost === null || (ok && cost === 0)) {
-    await getDatabasePool().query(
+  if (cost === null) {
+    // Keep the original hold. Only the existing accepted identity may be read.
+    // Allow up to three rapid follow-ups, then use the ordinary backoff.
+    const reads = (job.price_probe?.reads ?? 0) + 1;
+    const fast = reads <= 3 && !!job.requested_since && price.total !== null;
+    const probe = { reads, signature: price.signature, total: price.total, itemized: price.itemized };
+    const held = await getDatabasePool().query(
       `UPDATE intelligence_runs SET provider_status=$3,error_code='provider_cost_unknown',
-      lease_until=now()+interval '5 minutes',updated_at=now() WHERE id=$1 AND lease_token=$2 AND status='running'`,
-      [job.id, job.token, r.status],
+        price_probe=$4::jsonb || jsonb_build_object('first',coalesce(price_probe->'first',$4::jsonb)),
+        lease_until=clock_timestamp()+CASE WHEN $5 THEN interval '15 seconds' ELSE interval '5 minutes' END,
+        updated_at=now() WHERE id=$1 AND lease_token=$2 AND status='running'`,
+      [job.id, job.token, r.status, JSON.stringify(probe), fast],
     );
+    if (held.rowCount && fast) pending?.(job.id);
     return false;
   }
   const over = cost > job.hold_micros;
@@ -183,7 +177,8 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
     await lockSettings(db, job.workspace_id);
     const updated = await db.query(
       `UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now(),
-   provider_status=$5,build_ref=$6,billed_events=$7::jsonb,read_failures=0
+   provider_status=$5,build_ref=$6,billed_events=$7::jsonb,read_failures=0,
+   price_probe=CASE WHEN price_probe IS NOT NULL THEN price_probe || $8::jsonb END
    WHERE id=$1 AND lease_token=$2 AND status='running'`,
       [
         job.id,
@@ -193,6 +188,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
         r.status,
         providerId(r.buildId) ? r.buildId : null,
         JSON.stringify(events),
+        JSON.stringify({finalTotal:price.total,finalItems:price.itemized,conservative:price.total!==price.itemized}),
       ],
     );
     if (!updated.rowCount) return false;

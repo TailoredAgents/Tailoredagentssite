@@ -24,6 +24,7 @@ export type Job = {
   hold_micros: number;
   error_code: string | null;
   read_failures: number;
+  price_probe: { signature?: string; reads: number } | null;
 };
 export function windowFor(job: Job) {
   return job.requested_since
@@ -150,9 +151,11 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
    sum(x.new_posts) FILTER(WHERE x.coverage='covered') fresh,
    max(x.returned) FILTER(WHERE r.created_at>=now()-interval '24 hours') peak,
    bool_or(x.coverage='limited' AND r.created_at>=now()-interval '6 hours') clipped,
-   sum(sp.actual_micros/greatest(1,jsonb_array_length(r.source_snapshot))) micros
+   sum((sp.actual_micros+coalesce(delta.actual_micros,0))/greatest(1,jsonb_array_length(r.source_snapshot))) micros
    FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
-   JOIN intelligence_spend sp ON r.spend_id=sp.id WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id AND r.created_at>=now()-interval '7 days'
+   JOIN intelligence_spend sp ON r.spend_id=sp.id
+   LEFT JOIN intelligence_spend delta ON delta.adjusts_spend_id=sp.id
+   WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id AND r.created_at>=now()-interval '7 days'
  ) m ON true LEFT JOIN LATERAL (
    SELECT count(*) FILTER(WHERE o.score>=$3 AND o.qualification_status='completed' AND o.status<>'dismissed'
     AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request')) useful,

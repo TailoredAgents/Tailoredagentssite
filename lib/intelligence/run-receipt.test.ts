@@ -11,6 +11,11 @@ it('separates explicit rejection from an uncertain HTTP response',()=>{
   expect(runReceipt({...historical,status:'unknown',error:'apify_uncertain',receipt:'http_500',cost:null,held:.047}))
     .toEqual({start:'Unconfirmed start (HTTP 500)',amount:'$0.0470 pending reservation'});
 });
+it('distinguishes an adjustment and a conservative settlement from a matching price',()=>{
+  const receipt={...historical,status:'completed',error:null,provider:'SUCCEEDED',receipt:'accepted',cost:.0095};
+  expect(runReceipt({...receipt,adjustment:.0015}).amount).toBe('$0.0095 including $0.0015 adjustment');
+  expect(runReceipt({...receipt,conservative:true}).amount).toContain('provider figures differ');
+});
 it('still shows a real final provider price for a failed run',()=>{
   expect(runReceipt({...historical,error:'provider_run_failed',receipt:'accepted',provider:'FAILED',cost:.009}).amount)
     .toBe('$0.0090 provider-reported cost');

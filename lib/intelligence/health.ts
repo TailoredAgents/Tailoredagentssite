@@ -205,9 +205,14 @@ export async function readHealth(
   const runs = (
     await db.query(
       `SELECT r.id,r.status,r.created_at,r.updated_at,r.error_code,r.imported,r.new_posts,r.duplicate_posts,
- sp.actual_micros,sp.reserved_micros,r.depth,r.start_receipt,r.provider_status,r.build_ref,r.billed_events,r.requested_since,r.history_checked_at,r.hold_micros,
+ sp.actual_micros+coalesce(delta.actual_micros,0) actual_micros,
+ coalesce(delta.actual_micros,0) adjustment_micros,r.price_probe->>'conservative' conservative,
+ sp.reserved_micros+coalesce(delta.reserved_micros,0) reserved_micros,
+ r.depth,r.start_receipt,r.provider_status,r.build_ref,r.billed_events,r.requested_since,r.history_checked_at,r.hold_micros,
  (SELECT jsonb_agg(jsonb_build_object('name',g.name,'sourceId',g.id,'held',coalesce(g.coverage_hold=x.run_id AND g.enabled AND g.approved_until>now(),false),'quiet',x.quiet_verified_at IS NOT NULL,'outside',x.outside_textless,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
- FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id WHERE r.workspace_id=$1 ORDER BY r.created_at DESC,r.id LIMIT 12`,
+ FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
+ LEFT JOIN intelligence_spend delta ON delta.adjusts_spend_id=sp.id
+ WHERE r.workspace_id=$1 ORDER BY r.created_at DESC,r.id LIMIT 12`,
       [ws],
     )
   ).rows.map((r) => ({
@@ -228,6 +233,8 @@ export async function readHealth(
     newPosts: r.new_posts as number | null,
     duplicates: r.duplicate_posts as number | null,
     cost: r.actual_micros === null ? null : Number(r.actual_micros) / 1e6,
+    adjustment: Number(r.adjustment_micros) / 1e6,
+    conservative: r.conservative === 'true',
     held: Number(r.reserved_micros) / 1e6,
     groups: (r.groups ?? []) as {
       name: string;
