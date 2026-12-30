@@ -1,5 +1,9 @@
 # Social Opportunities
 
+## Source-level receipt review
+
+See [Source receipts and continuation](SOCIAL_ROLLOUT.md#source-receipts-and-continuation) for migration 0117 and the measured six-group closeout. Quiet confirmations are manual, tied to a source and provider run, and leave the checkpoint unchanged. Older textless overlap is reported separately. The native receipt-only request has a 90-second timeout within the existing 210-second outer deadline. A medium-confidence label supports human review without relaxing outbound gates. No previous authorization is extended.
+
 ## Local six-group follow-up
 
 See [Six-group validation](SOCIAL_ROLLOUT.md#six-group-validation) for migration 0116, exact identities, evidence, spending, stop conditions and the private review payload. The completed pair used 85 and 15 minutes. The local six-group option starts at 75 with age bands, verified requester evidence and a fresh check of the exact draft. SMS and automatic sending remain separate and disabled for the trial. Reporting can recheck one accepted run within its existing deadline. No new collection authority follows from a status check. Missing authored text leaves coverage incomplete even when a link preview exists.

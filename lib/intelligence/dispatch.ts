@@ -59,7 +59,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   const s = (
     await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active'
  WHERE s.enabled AND s.provider_block IS NULL AND (s.adaptive OR s.next_run_at<=now())
- AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled
+ AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND g.coverage_hold IS NULL
    AND g.approval_ref IS NOT NULL AND g.approved_until>now() AND (NOT s.adaptive OR g.next_due_at<=now()))
  AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown'))
  ORDER BY s.collection_checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
@@ -88,7 +88,8 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     await block('batch_pair_not_ready');
     return;
   }
-  if(cohort && Object.values(s.cohort_controls).some(control=>Date.parse((control as {minute:string}).minute)<now.getTime()-59*60000)) {
+  const independent=cohort && s.independent_sources;
+  if(cohort && !independent && Object.values(s.cohort_controls).some(control=>Date.parse((control as {minute:string}).minute)<now.getTime()-59*60000)) {
     await block('batch_receipt_review');
     return;
   }
@@ -112,16 +113,22 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
       return;
     }
     if (pair) {
-      // Every source must be covered before another joint start.
+      // A partial batch is allowed only after the complete initial dispatch.
+      // Settlement and unattributable failures remain group-wide gates.
       const unsafe = await db.query(`SELECT 1 WHERE EXISTS (
         SELECT 1 FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= $2
           AND actual_micros IS NULL AND reserved_micros>0
       ) OR EXISTS (
         SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=$1 AND r.created_at >= $2
-          AND (r.status<>'completed' OR r.error_code IS NOT NULL OR
-            (SELECT count(*) FROM intelligence_run_sources x WHERE x.run_id=r.id
-              AND x.source_id=ANY($3::uuid[]) AND x.coverage='covered')<>cardinality($3::uuid[]))
-      )`,[ws,s.batch_started_at,pair]);
+          AND (r.status<>'completed' OR
+            CASE WHEN $4 THEN
+              coalesce(r.error_code,'') NOT IN ('','some_rows_rejected','collection_coverage_uncertain')
+              OR (SELECT count(*) FROM intelligence_run_sources x WHERE x.run_id=r.id
+                  AND x.source_id=ANY($3::uuid[]) AND x.coverage IS NOT NULL)<>jsonb_array_length(r.source_snapshot)
+            ELSE r.error_code IS NOT NULL OR
+              (SELECT count(*) FROM intelligence_run_sources x WHERE x.run_id=r.id
+                AND x.source_id=ANY($3::uuid[]) AND x.coverage='covered')<>cardinality($3::uuid[]) END)
+      )`,[ws,s.batch_started_at,pair,independent]);
       if (unsafe.rowCount) {
         await block('batch_receipt_review');
         return;
@@ -133,6 +140,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     await db.query(
       `WITH due AS MATERIALIZED (
    SELECT g.* FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
+   AND coverage_hold IS NULL
    AND (NOT $2 OR next_due_at<=now()) ORDER BY CASE WHEN $2 THEN next_due_at END,last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,id
    LIMIT 100 FOR UPDATE
  ) SELECT g.*,m.*,q.* FROM due g
@@ -155,7 +163,13 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     )
   ).rows;
   const boundary=new Date(now.getTime()-30*60000);
-  const plans = due.map((g) => ({
+  const subsequent=independent && (await db.query(
+    'SELECT 1 FROM intelligence_runs WHERE workspace_id=$1 AND created_at>=$2 LIMIT 1',
+    [ws,s.batch_started_at])).rowCount===1;
+  const plans = due.filter(g=>{
+    const control=independent && s.cohort_controls[g.id];
+    return !control || Date.parse(control.minute)>=now.getTime()-59*60000;
+  }).map((g) => ({
     id: String(g.id),
     url: String(g.url),
     checkpoint: g.checkpoint_at as Date | null,
@@ -197,7 +211,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     }
   }
   const selected = s.adaptive ? batch(plans.filter((p) => !p.invalid)) : plans.slice(0, 25);
-  if (pair && (!s.adaptive || selected.length!==pair.length || !selected.every(g=>pair.includes(g.id)))) {
+  if (pair && (!s.adaptive || (subsequent ? !selected.length : selected.length!==pair.length) || !selected.every(g=>pair.includes(g.id)))) {
     await block('batch_pair_not_ready');
     return;
   }

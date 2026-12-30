@@ -17,7 +17,7 @@ import {connectionStatus,reviewPreviews,type reviewPacket} from './grok-handoff'
 
 export const defaults={enabled:false,alerts_enabled:false,monthly_limit_micros:50_000_000,minimum_score:80,interval_minutes:360,recipient_user_id:'',recipient_phone:'',focus:'Custom AI agents, business automation, connected software, integrations, websites and referral or white-label partnerships.'};
 export type Settings=typeof defaults & {adaptive?:boolean;provider_block?:string|null;
- cohort_controls?:Record<string,{id:string;minute:string}>;previous_pair?:{started:string;until:string;sources:string[]}|null;alex_minimum_score?:number;pilot_reviewed_at?:Date|null;batch_started_at?:Date|null;batch_until?:Date|null;batch_sources?:string[]|null;batch_test_id?:string|null};
+ independent_sources?:boolean;cohort_controls?:Record<string,{id:string;minute:string}>;previous_pair?:{started:string;until:string;sources:string[]}|null;alex_minimum_score?:number;pilot_reviewed_at?:Date|null;batch_started_at?:Date|null;batch_until?:Date|null;batch_sources?:string[]|null;batch_test_id?:string|null};
 export const boundedPair=(s:Settings)=>!!s.batch_started_at&&!s.pilot_reviewed_at;
 export type Opportunity={
  alexPreview?:ReturnType<typeof reviewPacket>;
@@ -150,6 +150,34 @@ export async function source(c:DashboardContext,input:unknown){const v=z.object(
  else if(!found)await db.query('INSERT INTO intelligence_sources(id,workspace_id,url,name,enabled) VALUES($1,$2,$3,$4,$5)',[randomUUID(),c.workspace.id,url,v.name,v.enabled]);
  await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'intelligence.source_added',targetType:'intelligence_source'});
  });}
+// Human corroboration only. Never equate zero dataset rows with verified coverage.
+export async function confirmQuiet(c:DashboardContext,input:unknown) {
+ const v=z.object({runId:z.uuid(),sourceId:z.uuid(),providerId:z.string().regex(/^[a-zA-Z0-9]{5,40}$/),
+   newest:z.iso.datetime(),inspected:z.number().int().positive().max(100000),verified:z.literal(true)}).parse(input);
+ const ws=c.workspace.id;
+ return transaction(async db=>{
+   await access(db,c,'admin');
+   const s=await lockSettings(db,ws);
+   const fail=()=>new AssistantError('quiet_evidence','Check the active grant, exact provider run, feed evidence and latest publication time.',409);
+   if(!s.enabled||!s.adaptive||s.provider_block||(!s.independent_sources&&!s.pilot_reviewed_at))throw fail();
+   const result=await db.query(`UPDATE intelligence_sources g SET coverage_hold=NULL,
+       next_due_at=greatest(g.next_due_at,now()+greatest(10,coalesce(g.cadence_minutes,60))*interval '1 minute')
+     FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+     JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
+     WHERE g.workspace_id=$1 AND g.id=$2 AND g.coverage_hold=$3 AND x.source_id=g.id
+       AND r.workspace_id=g.workspace_id AND r.id=g.coverage_hold AND r.created_at=g.last_dispatch_at
+       AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>clock_timestamp()
+       AND r.provider_id=$4 AND r.status='completed' AND r.provider_status='SUCCEEDED' AND sp.actual_micros>0
+       AND x.coverage='empty' AND x.returned=0 AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL
+       AND $5::timestamptz < least(x.since_at,r.created_at-r.lookback_hours*interval '1 hour')
+     RETURNING g.next_due_at`,[ws,v.sourceId,v.runId,v.providerId,v.newest]);
+   if(!result.rowCount)throw fail();
+   await db.query('UPDATE intelligence_run_sources SET quiet_verified_at=now() WHERE run_id=$1 AND source_id=$2',[v.runId,v.sourceId]);
+   await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.quiet_verified',
+     targetType:'intelligence_source',targetId:v.sourceId,metadata:{...v,nextDue:result.rows[0].next_due_at}});
+ });
+}
+
 const permissionSchema=z.object({
  id:z.uuid(),url:z.string().max(300),tier:z.enum(['fast','standard','slow']),
  reference:z.string().trim().min(3).max(240),until:z.iso.datetime({offset:true}),
@@ -163,7 +191,7 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
    const settings=await lockSettings(db,ws);
    if(boundedPair(settings))throw new AssistantError('pilot_limits','The reviewed pair cannot be changed or renewed.',409);
    const result=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$4,approval_ref=$5,
-     approved_until=$6,next_due_at=now(),
+     approved_until=$6,next_due_at=now(),coverage_hold=NULL,
      checkpoint_at=CASE WHEN approved_until>now() AND enabled THEN checkpoint_at END,
      first_window_at=CASE WHEN approved_until>now() AND enabled THEN first_window_at END,
      restart_since=CASE WHEN approved_until>now() AND enabled THEN restart_since END,

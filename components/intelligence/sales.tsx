@@ -102,7 +102,7 @@ export function CohortPilot({groups,busy,action,testId}:Controls & {groups:Group
   const ready=rows.every(Boolean)&&groups.every(g=>!g.enabled&&!g.authorized);
   return <section className={'intel-panel '+styles.group}>
     <h2>Review the six-group trial</h2>
-    <p>Starts 10–12 only. Three shared scans in 30 staffed minutes, up to $0.75 including AI. No backfill across gaps. Enter known public posts under 30 minutes old. Bookkeepers and Tax Pro Support require controls. For the other groups, leave both control fields blank only if none is known. Empty feeds are unverified. Missing controls or incomplete coverage stop further starts.</p>
+    <p>Starts 10–12 only. Three shared scans in 30 staffed minutes, up to $0.75 including AI. No backfill across gaps. Enter known public posts under 30 minutes old. Bookkeepers and Tax Pro Support require controls. For the other groups, leave both control fields blank only if none is known. Empty feeds are unverified. By default, incomplete coverage stops the batch.</p>
     {!ready&&<p>Check the six saved primary identities and revoke any active approvals first.</p>}
     <form onSubmit={event=>{
       event.preventDefault();
@@ -111,7 +111,7 @@ export function CohortPilot({groups,busy,action,testId}:Controls & {groups:Group
       void action({operation:'startCohort',groups:rows.map((r,i)=>({id:r!.id,url:r!.url,reference:d.get('ref'+i),
         control:d.get('post'+i)||undefined,minute:d.get('time'+i)?localISO(d.get('time'+i)):undefined,permitted:d.has('allow'+i)})),
         evidence:d.get('evidence'),reviewed:d.has('reviewed'),approvePaidCohort:d.has('paid'),
-        minimumScore:Number(d.get('minimum')), ...(testId&&d.has('manual')?{reviewTestId:testId,privateReviewOnly:true}:{})});
+        minimumScore:Number(d.get('minimum')), ...(d.has('independent')?{independent:true}:{}), ...(testId&&d.has('manual')?{reviewTestId:testId,privateReviewOnly:true}:{})});
     }}>
       {cohort.map(([key,,name],i)=><fieldset style={{minWidth:0}} key={key}>
         <legend style={{overflowWrap:'anywhere'}}>{key} · {name}</legend>
@@ -127,6 +127,7 @@ export function CohortPilot({groups,busy,action,testId}:Controls & {groups:Group
       <p>Priority within 30 minutes. Check unresolved needs up to six hours. Through 24 hours require fit 90+ and buying intent 80+. Older posts require a new verified independent request.</p>
       <label className={styles.assertion}><input type="checkbox" name="reviewed" required/>I reviewed nine starts, including incomplete coverage, and verified budget and staffing.</label>
       {testId&&<label className={styles.assertion}><input type="checkbox" name="manual"/>Optional. I verified Alex received test {testId}, his private routine is review-only, and one administrator-reviewed draft is authorized.</label>}
+      <label className={styles.assertion}><input type="checkbox" name="independent"/>Allow later scans of healthy groups only if a source is incomplete. Hold each affected source until reviewed. Keep the same expiry, shared starts and total budget.</label>
       <label className={styles.assertion}><input type="checkbox" name="paid" required/>I authorize up to three joint starts and $0.75 total for this window only. Automatic messages stay off.</label>
       <button disabled={busy||!ready}>Start the paid six-group trial</button>
     </form>

@@ -25,7 +25,7 @@ export type ThreadComment={id:string;text:string;author:string;url:string;author
 // supplies only inline comments, which may be incomplete or out of order.
 export const maxReturnedComments=200;
 export type Post={key:string;url:string;text:string;authorName:string;authorId:string;postedAt:string|null;timeVerified:boolean;comments:ThreadComment[];candidateCommentIds?:string[];postContactDeclined?:boolean;declinedCommentIds?:string[]};
-function publicationTime(value?:string|null) {
+export function publicationTime(value?:string|null) {
  // Require an explicit time zone. A date-only guess can incorrectly page someone.
  if (!value || !/(?:Z| UTC|[+-]\d\d:?\d\d)$/i.test(value) || !Number.isFinite(Date.parse(value))) return null;
  return new Date(value).toISOString();
@@ -50,8 +50,7 @@ function selectObservation(rows:ThreadComment[]):ThreadComment|undefined {
  const times=new Set(rows.filter(r=>r.timeVerified).map(r=>r.postedAt));
  return times.size>1?{...selected,postedAt:null,timeVerified:false}:selected;
 }
-export function normalizePost(raw:unknown,sourceUrl:string):Post{
- const r=z.object({url:z.string(),text:z.string().min(1),inputUrl:z.string().optional(),facebookId:z.string().optional(),legacyId:z.string().optional(),time:z.string().nullable().optional(),timeSource:z.string().optional(),user:z.object({id:z.string().optional(),name:z.string().optional()}).optional(),topComments:z.array(z.unknown()).optional()}).passthrough().parse(raw);
+export function postIdentity(r:{url:string;inputUrl?:string;facebookId?:string},sourceUrl:string){
  const url=facebookUrl(r.url),source=facebookUrl(sourceUrl,true);
  // Apify may resolve a group slug to its numeric Facebook ID. Require both the
  // original configured input and the returned group ID for that alias case.
@@ -59,6 +58,11 @@ export function normalizePost(raw:unknown,sourceUrl:string):Post{
    ? 'https://www.facebook.com/groups/'+r.facebookId+'/' : null;
  if(!url.startsWith(source)&&!(alias&&url.startsWith(alias)))throw Error('Post does not belong to this source.');
  const key=url.split('?')[0];if(!/\/posts\//.test(key))throw Error('A direct post URL is required.');
+ return {key,source,alias};
+}
+export function normalizePost(raw:unknown,sourceUrl:string):Post{
+ const r=z.object({url:z.string(),text:z.string().min(1),inputUrl:z.string().optional(),facebookId:z.string().optional(),legacyId:z.string().optional(),time:z.string().nullable().optional(),timeSource:z.string().optional(),user:z.object({id:z.string().optional(),name:z.string().optional()}).optional(),topComments:z.array(z.unknown()).optional()}).passthrough().parse(raw);
+ const {key,source,alias}=postIdentity(r,sourceUrl);
  const byId=new Map<string,ThreadComment[]>();
  const parentUrls=new Set([key]);
  // The actor can use a verified group's slug for one URL and its number

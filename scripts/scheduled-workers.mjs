@@ -30,13 +30,15 @@ export async function runScheduledWorkers(env, { fetcher = fetch, now = Date.now
       if (delay) await sleep(delay + 50);
     }
     // Reconcile only the acknowledged run. Keep the reporting lane's
-    // original deadline, leave room for the full HTTP request on each read.
+    // original deadline. This narrower route does not run the other workers.
+    // 29s initial pass + four 18s waits can exceed the normal 100s launch cutoff.
+    const receiptTimeout=90_000;
     for (let n=0; n<4 && typeof receipt==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt); n++) {
-      if (now()+18000+timeout>deadline) break;
+      if (now()+18000+receiptTimeout>deadline) break;
       await sleep(18000);
-      if(now()+timeout>deadline) break;
+      if(now()+receiptTimeout>deadline) break;
       const response=await fetcher(url,{method:"POST",redirect:"manual",headers:{
-        Authorization:`Bearer ${secret}`,"x-ta-intelligence-receipt":receipt},signal:AbortSignal.timeout(timeout)});
+        Authorization:`Bearer ${secret}`,"x-ta-intelligence-receipt":receipt},signal:AbortSignal.timeout(receiptTimeout)});
       if(!response.ok) throw new Error("Intelligence receipt check failed.");
       const read=await response.json();
       if(!read.ok||!read.intelligence||read.intelligence.failed) throw new Error("Check intelligence receipt.");

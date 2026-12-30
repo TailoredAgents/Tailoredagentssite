@@ -906,6 +906,82 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     expect((await workspace(owner)).health.authorizedGroups).toBe(0);
     expect((await sendPair(p)).ok).toBe(false);
   },30000);
+  it('isolates sources, audits an older preview and verifies quiet without claiming coverage or changing the cap',async()=>{
+    const p=await prepareSix();
+    const groups=p.groups.map((g,i)=>[0,2,5].includes(i)?g:{...g,control:undefined,minute:undefined});
+    expect((await sendPair({...p,groups,independent:true})).status).toBe(200);
+    const rows=sixRows(p);
+    const older={...rows[0],url:rows[0].inputUrl+'posts/62001/',time:new Date(Date.now()-56*60000).toISOString(),text:undefined};
+    const checkpoint=async (i:number)=>(await db.query('SELECT checkpoint_at FROM intelligence_sources WHERE id=$1',[groups[i].id])).rows[0].checkpoint_at;
+    const before=await checkpoint(1);
+    fixture.qualify.mockClear();
+    await scan([older,rows[0],rows[2],rows[5]],10,{usageTotalUsd:.038});
+    const h=(await workspace(owner)).health,run=h.runs[0];
+    expect(run.status).toBe('completed');
+    expect(run.groups.find(g=>g.sourceId===groups[0].id)).toMatchObject({coverage:'covered',outside:1,returned:2,new:1,held:false});
+    expect(run.groups.filter(g=>g.coverage==='empty'&&g.held)).toHaveLength(3);
+    expect(await checkpoint(1)).toEqual(before);
+    expect(await checkpoint(0)).not.toEqual(before);
+    expect(run.cost).toBe(.038);
+    expect(run.cap).toBe(.448);
+    expect(h.pairCommitted).toBeCloseTo(.044);
+    expect(fixture.qualify).toHaveBeenCalledTimes(3);
+    const verify={operation:'confirmQuiet',runId:run.id,sourceId:groups[1].id,providerId:'run100010',
+      newest:new Date(Date.now()-2*3600000).toISOString(),inspected:15,verified:true};
+    fixture.context=member;
+    expect((await sendPair(verify)).status).toBe(403);
+    fixture.context=owner;
+    for(const change of [{providerId:'wrongRun'},{sourceId:groups[0].id},{newest:new Date().toISOString()},{verified:false},{inspected:0}]){
+      expect((await sendPair({...verify,...change})).ok).toBe(false);
+    }
+    expect((await sendPair(verify)).status).toBe(200);
+    expect((await sendPair(verify)).status).toBe(409);
+    expect(await checkpoint(1)).toEqual(before);
+    const quiet=(await workspace(owner)).health;
+    expect(quiet.runs[0].groups.find(g=>g.sourceId===groups[1].id)).toMatchObject({quiet:true,held:false,coverage:'empty'});
+    expect(Date.parse(quiet.groups.find(g=>g.id===groups[1].id)!.due!)).toBeGreaterThan(Date.now()+9*60000);
+    // The three healthy sources proceed alone. A control goes missing on one.
+    await db.query('UPDATE intelligence_sources SET next_due_at=now() WHERE id<>$1',[groups[1].id]);
+    const second={...rows[2],url:rows[2].inputUrl+'posts/62002/'};
+    const protectedTime=await checkpoint(2);
+    await scan([older,rows[0],second,rows[5]],11);
+    expect(fixture.start.mock.calls.at(-1)?.[0].sort()).toEqual([0,2,5].map(i=>groups[i].url).sort());
+    expect(fixture.start.mock.calls.at(-1)?.[1].holdMicros).toBe(229000);
+    expect(await checkpoint(2)).toEqual(protectedTime);
+    expect((await workspace(owner)).health.runs[0].groups.find(g=>g.sourceId===groups[2].id)).toMatchObject({coverage:'uncertain',held:true});
+    await adaptive();
+    const originalTime=await checkpoint(0);
+    const reply={commentId:'201',profileId:'89',text:'How can we stop entering invoice details twice?',timeSource:'comment',time:new Date().toISOString(),commentUrl:rows[0].url+'?comment_id=201'};
+    await scan([{...rows[0],text:undefined,topComments:[reply]},rows[1],{...rows[5],text:'Please stop contacting us.'}],12);
+    const old=(await db.query('SELECT original_text FROM intelligence_opportunities WHERE source_id=$1',[groups[0].id])).rows[0];
+    expect(old.original_text).toBe(raw.text);
+    expect(await checkpoint(0)).toEqual(originalTime);
+    expect((await workspace(owner)).health.runs[0].groups.find(g=>g.sourceId===groups[0].id)).toMatchObject({held:true,missingText:1});
+    expect(fixture.start.mock.calls.at(-1)?.[0].sort()).toEqual([0,1,5].map(i=>groups[i].url).sort());
+    expect(fixture.qualify).toHaveBeenCalledTimes(7);
+    expect((await db.query('SELECT post_contact_declined FROM intelligence_opportunities WHERE source_id=$1',[groups[5].id])).rows[0].post_contact_declined).toBe(true);
+    expect((await db.query('SELECT comments FROM intelligence_opportunities WHERE source_id=$1',[groups[0].id])).rows[0].comments[0].id).toBe('201');
+    await adaptive();await runIntelligenceWorker();
+    expect(fixture.start).toHaveBeenCalledTimes(12);
+    expect(fixture.sms).not.toHaveBeenCalled();
+  },30000);
+  it('holds missing facts and uncertain identity, including old threads with returned comments',async()=>{
+    const p=await prepareSix();
+    expect((await sendPair({...p,independent:true})).status).toBe(200);
+    const rows=sixRows(p),old=new Date(Date.now()-48*60000).toISOString();
+    const bad=rows.slice(0,5).map(r=>({...r,text:'',time:old,url:r.inputUrl+'posts/80008/'}));
+    await scan([...rows,{...bad[0],time:null},{...bad[1],timeSource:'unknown'},
+      {...bad[2],url:bad[1].url},{...bad[3],topComments:[{text:'Need help'}]},
+      {...bad[4],time:new Date().toISOString()}],10);
+    const h=(await workspace(owner)).health;
+    expect(h.runs[0].groups.filter(g=>g.held&&g.missingText===1)).toHaveLength(5);
+    await adaptive();
+    await scan([rows[5],{...rows[0],inputUrl:group}],11);
+    expect(fixture.start.mock.calls.at(-1)?.[0]).toEqual([p.groups[5].url]);
+    expect((await workspace(owner)).health.runs[0].groups[0]).toMatchObject({coverage:'uncertain',held:true});
+    await adaptive();await runIntelligenceWorker();
+    expect(fixture.start).toHaveBeenCalledTimes(11);
+  },30000);
   it('allows the two reference controls with all six permissions but no inferred coverage for a silent source',async()=>{
     const p=await prepareSix();
     const groups=p.groups.map((g,i)=>i===0||i===2?g:{...g,control:undefined,minute:undefined});

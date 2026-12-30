@@ -134,7 +134,7 @@ export async function readHealth(
   ).rows[0];
   const groups = (
     await db.query(
-      `SELECT g.id,g.name,g.enabled,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
+      `SELECT g.id,g.name,g.enabled,g.coverage_hold,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
  g.first_window_at,g.restart_since,latest.gaps,latest.last_gap_at,latest.gap_from,latest.gap_to,
  latest.last_attempt,latest.last_completed,latest.coverage,latest.covered_at,sc.covered,
  COALESCE(sc.scans,0) measured_scans,COALESCE(sc.returned,0) returned,COALESCE(sc.new_posts,0) new_posts,COALESCE(sc.duplicates,0) duplicates,
@@ -170,6 +170,7 @@ export async function readHealth(
     due: iso(r.next_due_at),
     depth: r.scan_depth as number | null,
     cadence: r.cadence_minutes as number | null,
+    held: !!r.coverage_hold,
     coverage: r.coverage as string | null,
     covered: Number(r.covered),
     lastCovered: iso(r.covered_at),
@@ -205,7 +206,7 @@ export async function readHealth(
     await db.query(
       `SELECT r.id,r.status,r.created_at,r.updated_at,r.error_code,r.imported,r.new_posts,r.duplicate_posts,
  sp.actual_micros,sp.reserved_micros,r.depth,r.start_receipt,r.provider_status,r.build_ref,r.billed_events,r.requested_since,r.history_checked_at,r.hold_micros,
- (SELECT jsonb_agg(jsonb_build_object('name',g.name,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
+ (SELECT jsonb_agg(jsonb_build_object('name',g.name,'sourceId',g.id,'held',coalesce(g.coverage_hold=x.run_id AND g.enabled AND g.approved_until>now(),false),'quiet',x.quiet_verified_at IS NOT NULL,'outside',x.outside_textless,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
  FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id WHERE r.workspace_id=$1 ORDER BY r.created_at DESC,r.id LIMIT 12`,
       [ws],
     )
@@ -234,6 +235,10 @@ export async function readHealth(
       returned: number;
       new: number;
       duplicates: number;
+      sourceId: string;
+      held: boolean;
+      quiet: boolean;
+      outside: number;
       controlMatched: boolean|null;
       missingText: number;
       rejected: number;
@@ -261,13 +266,14 @@ export async function readHealth(
       .flatMap((g) => (g.lastCovered ? [g.lastCovered] : []))
       .sort()
       .at(-1) ?? null;
-  const nextDue = authorized.flatMap((g) => (g.due ? [g.due] : [])).sort()[0] ?? null;
+  const schedulable = authorized.filter(g=>!g.held);
+  const nextDue = schedulable.flatMap((g) => (g.due ? [g.due] : [])).sort()[0] ?? null;
   return {
     alertGate,
     public: {
       outcomes,
       grok: await grokStatus(db, ws),
-      capacity: collectionCapacity(authorized, allowance, runs, new Date(), groups.filter(g=>g.core).length || undefined),
+      capacity: collectionCapacity(schedulable, allowance, runs, new Date(), groups.filter(g=>g.core).length || undefined),
       adaptive,
       authorizedGroups: authorized.length,
       lastCoveredAt,
@@ -294,6 +300,8 @@ export async function readHealth(
                 ? 'Provider hold · ' + String(saved.provider_block).replaceAll('_', ' ')
                 : !enabledSources.length
                   ? 'No groups have current public collection approval'
+                  : !schedulable.length
+                  ? 'All approved sources are held for coverage review'
                   : !pairUntil && !saved?.pilot_reviewed_at && enabledSources.length > 3
                     ? 'Pilot limited to three authorized groups'
                     : pairUntil && saved?.collection_block_reason === 'batch_receipt_review'

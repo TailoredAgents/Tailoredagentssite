@@ -1,5 +1,46 @@
 # Social Opportunities pilot preparation
 
+## Source receipts and continuation
+
+**December 30, 2026 · migration 0117.** The six-source trial on `8d99b24` ended early after lifetime start 10. All grants were revoked. The deployed trial cannot be reopened by the new option. Do not reset counters or release the ongoing provider hold to simulate a new bounded trial.
+
+### Measured result
+
+One provider start at 13:55:41 Eastern returned 20 billed rows for $0.038. Two of six windows were covered and all three controls matched. Three public feeds had only older posts in both the independent view and the provider log. The fourth incomplete source returned a textless post from 12:58:21 already billed in the prior pair. This was outside the requested 13:25 boundary. The valid control with its own caption was a different post. The original checkpoint stayed put. There were 19 new imports, 17 rejections and two discovery items scored 74 and 70. Neither was an explicit open buying request. Combined spend was $0.0481. All rows predated activation. No phone delivery or time to conversation was measured.
+
+### Operating rules
+
+- For a new six-source approval the independent continuation checkbox defaults off. The first batch still needs all six. If explicitly selected, later shared starts can contain just compatible, due, unheld members. The same grants, shared count, expiry, budget and pre-start reservation checks apply. The original pair and strict trials retain their stop rules. Separately approved ongoing adaptive service also isolates source holds.
+- Only a covered source moves to its own dispatch time. Invalid, missing-control, unverifiable, exhausted-depth and empty receipts hold the source. A clipped page with depth remaining can use the existing deeper retry. An unattributable failure or truncated batch compromises the whole batch. An unknown start or unsettled collection receipt blocks another paid start. No status check initiates a new provider run.
+- In **Performance & health**, expand the exact receipt. For an empty held source, verify the provider run ID, public group identity or numeric alias, completed pagination, filter, number examined, newest publication time and independent public feed. **Verify a quiet feed** requires an administrator to attest to that evidence while the source grant and trial are still active. This is human corroboration. The server matches the stored provider ID, last dispatch and empty receipt and checks the time against both boundaries. It cannot independently read the provider log. Quiet confirmation records a separate audit event and defers the next due time by at least one cadence. It never converts empty into covered, advances the checkpoint, renews authorization or starts a scan. Uncertain sources stay held. Resolve other holds by reviewing evidence and obtaining a new authorization outside the bounded window.
+- A blank post can be counted as older overlap only with a verified story time inside the provider lookback but strictly before that source's requested interval, a matching canonical group and post, no known prior opportunity, no returned replies and no matching control. An older preview alone cannot prove coverage. Record excluded rows separately from AI imports and duplicates. Known parents with missing text remain incomplete. Their linked replies can still update the saved conversation without rewriting the parent. No link title becomes a lead. Preserve requester opt-outs.
+- New manual review labels surface medium-confidence owner or referral needs in the existing CRM queue. Keep the 75 threshold, age tiers, evidence, privacy and approval checks. No increase in send eligibility. No automatic outreach.
+- The observed 82-second actor ended two seconds after the third fast poll. The old full reporting timeout prevented a fourth read. The narrower authenticated receipt route now reserves 90 seconds per request, allowing a fourth read around 102 seconds after launch in the reproduced case. The original 210-second scheduler deadline and four-read ceiling remain. Live latency still needs measurement.
+
+### Proposed staffed observation, no activation authority
+
+Use a separate reviewed phase, preserving the ten historical starts. This is a proposal. The current release does not implement another paid window, new research pool import or additional permissions.
+
+|Priority|Source and candidate|Pass 69 posts per month|Reason for observation|
+|---|---|---:|---|
+|1|E0002 Bookkeepers Helping Bookkeepers|1,426|Incomplete books and manual entry. Repeat the preview check.|
+|2|G0152 CPAs & Accountants Helping Small Business Owners|2,018|Two recent discovery items. Measure educational content and promotions separately.|
+|3|G0127 Tax Pro Support|608|Multi-preparer intake and a known control. No solicitation or DMs.|
+|4|G0787 Salon Owners Support Network|4,489|Busy operator feed. Small prior sample and substantial noise risk.|
+|5|E0004 Small business owners/entrepreneurs|103|Cross-industry owner sample. Strict promotion restrictions.|
+|6|E0010 Lawn Care Business Owners (with Mike Andes)|45|Low volume, two needs in nine sampled cards. Contractor workflows.|
+|7|G1123 Small owned HVAC company’s in DFW|356|Secondary. Maintenance agreements and field operations. Check local eligibility.|
+|8|E0005 Property Management – AppFolio and Yardi Advice|54|Secondary. Portfolio document storage and connected software. Exclude brokerage.|
+|9|G1638 TOLEDO Networking and Small Business|2,114|Secondary. Missed calls among many promotions. Check regional fit.|
+
+Never import the secondary list into the primary directory. These last three are separately disabled comparisons. Their inclusion would need explicit source selection, eligibility checks and a separate additive authorization path. Before any start verify public status, group rules and Meta/Memo23 permission for each exact source, permitted AI use and internal sharing. No participation or customer contact follows.
+
+Proposed schedule for seven staffed days, 10 AM–1 PM Eastern, with an explicit review before any extension to 14 days. Take the first three together every ten minutes. Offset the comparison batch of six by five minutes and check it hourly. That is 21 starts in 36 five-minute slots per day, at most 147 starts over seven days. The slower group will not deliver ten-minute coverage. Evaluate promotions, qualified yield and delay before moving productive sources into the fast set. Do not catch up missed starts by running parallel actors.
+
+- At depth 32 the three-source hold is $0.229 and six-source hold is $0.448, sequentially. Recheck real depth, pagination and compatibility on every start. Never reduce a required depth to fit a price. A $0.85 combined daily trial ceiling would allow a $0.448 reservation only while earlier spend and holds are at or below $0.402. Preserve $1.50 per Eastern day and $50 per month including AI. Reconcile uncertain costs before continuing.
+- Model only. A uniform 30-day month gives 5.63 and 9.95 posts per hour respectively. Eighteen one-hour fast reads, one first-hour comparison and two two-hour comparisons (overlap plus startup allowance) imply about 151 billed rows/day. At $0.008/start and $0.0015/row this is about $0.395. About 52 unique reviews at $0.00055 add $0.029. Estimate $0.42/day or $2.96/week against $5.95 maximum combined. A missed slot, variable traffic, extra rows, paid comment events and actual reservations change both yield and price. Last prepaid balance was $18.53, not a funding guarantee. Recheck before approval.
+- Log exact source controls, coverage and holds, paid repeats versus AI reviews, actual cost, occupancy, edits, opt-outs and missed scans. Sample medium-confidence and rejected items daily. Report count, median and worst verified delays for publication → discovery → review → verified private receipt → acknowledgment. Record genuine two-way exchanges, booked calls, meetings and conversions separately. Divide all spend by genuine exchanges and by booked meetings, keeping zero denominators unmeasured. Internal-only operation measures discovery and quality. Conversation outcomes require separately authorized human participation and CRM records. Never infer receipt from HTTP acceptance.
+
 ## Six-group validation
 
 **Local proposal · December 30, 2026 · requires migration 0116 and new approval.** The deployed pair on `34d1717` is closed. At closeout the CRM was paused with zero authorized sources, nine lifetime starts, SMS and live Grok off. In three joint runs on E0002 and G0127, 33 paid rows yielded 12 imports, 20 repeats and one invalid share. The two fresh readable posts were promotions. Total spend including AI was $0.0808. No genuine opportunity, live handoff or phone latency was established.

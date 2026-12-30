@@ -97,7 +97,27 @@ function CollectionCapacity({ data }: { data: Workspace['health']['capacity'] })
   );
 }
 
-export function IntelligenceHealth({ data, review }: { data: Workspace; review: (filter: string) => void }) {
+type QuietAction=(value:Record<string,unknown>)=>Promise<unknown>;
+
+function QuietReview({runId,sourceId,action}:{runId:string;sourceId:string;action:QuietAction}) {
+  return <details>
+    <summary>Verify a quiet feed</summary>
+    <form onSubmit={event=>{
+      event.preventDefault();
+      const f=new FormData(event.currentTarget);
+      void action({operation:'confirmQuiet',runId,sourceId,providerId:f.get('provider'),
+        newest:new Date(String(f.get('latest'))).toISOString(),inspected:Number(f.get('count')),verified:f.has('verified')});
+    }}>
+      <label>Provider run ID<input name="provider" required pattern="[a-zA-Z0-9]{5,40}"/></label>
+      <label>Posts inspected before filtering<input name="count" required type="number" min="1" max="100000"/></label>
+      <label>Newest inspected post (local time)<input name="latest" required type="datetime-local" step="1"/></label>
+      <label><input type="checkbox" name="verified" required/>I matched this group and run to the provider log and public feed. Pagination completed and only older posts were filtered out. Resume within the existing approval and spend limits.</label>
+      <button>Verify quiet and reschedule without moving the checkpoint</button>
+    </form>
+  </details>;
+}
+
+export function IntelligenceHealth({ data, review, action }: { data: Workspace; action:QuietAction; review: (filter: string) => void }) {
   const h = data.health,
     [group, setGroup] = useState('');
   const m = h.outcomes;
@@ -308,6 +328,7 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
                   measured scan attempts
                 </span>
                 <p>
+                  {g.held && <strong>Held for source review · </strong>}
                   {g.covered} covered · latest {g.coverage?.replaceAll('_', ' ') || 'unmeasured'}
                   <br />
                   Last covered {date(g.lastCovered)}
@@ -420,13 +441,16 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
                       <strong>{g.name}</strong> · {g.coverage || 'unverified'} · {g.returned} returned · {g.new}{' '}
                       new · {g.duplicates} repeated{g.rejected ? ` · ${g.rejected} invalid` : ''}
                       {g.controlMatched===true?' · control verified':g.controlMatched===false?' · control missing or time mismatch':''}
+                      {g.outside ? ` · ${g.outside} older textless rows outside this window, excluded from AI` : ''}
                       {g.missingText ? ` · ${g.missingText} missing post text, checkpoint held` : ''}
                       {g.skipped ? ` · ${g.skipped} skipped` : ''}
                       {g.returned >= r.depth
                         ? ' · reached the group result cap; coverage may be incomplete'
                         : g.returned === 0
-                          ? ' · no returned rows; coverage unknown'
+                          ? g.quiet ? ' · quiet verified by administrator, checkpoint unchanged' : ' · no returned rows, coverage unknown'
                           : ''}
+                      {data.admin && data.settings.enabled && g.held && g.coverage==='empty' && !g.quiet &&
+                        <QuietReview runId={r.id} sourceId={g.sourceId} action={action}/>}
                     </li>
                   ))}
                 </ul>
