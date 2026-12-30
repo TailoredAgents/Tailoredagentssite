@@ -4,7 +4,7 @@ import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
 import { apify, startCollection } from './provider';
 import { ApifyError } from './apify-error';
-import { normalizePost, facebookUrl } from './contract';
+import { normalizePost, facebookUrl, canonicalPostId } from './contract';
 import { importPost } from './ingest';
 import { lease, windowFor, type Job, type Source } from './dispatch';
 
@@ -104,7 +104,7 @@ async function failure(job: Job, error: unknown) {
   });
 }
 
-async function poll(job: Job, settleBy = 0, recheckRunning = false): Promise<boolean> {
+async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (id:string)=>void): Promise<boolean> {
   const r = (await apify('actor-runs/' + job.provider_id)).data;
   if (r?.actId !== MEMO_ACTOR_ID || r.id !== job.provider_id || r?.defaultDatasetId !== job.dataset_id)
     throw Error('invalid_provider_identity');
@@ -118,7 +118,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false): Promise<boo
   // Returning through lease() here could select a different batch.
   if (recheckRunning && r.status === 'RUNNING' && Date.now() + 12000 + 10100 < settleBy) {
     await new Promise((resolve) => setTimeout(resolve, 12000));
-    return poll(job, settleBy);
+    return poll(job, settleBy, false, pending);
   }
   const recent = !Number.isFinite(finished) || Date.now() - finished < 10000;
   // A terminal response can still have preliminary charges. Re-read only
@@ -126,7 +126,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false): Promise<boo
   const settleDelay = finished + 10100 - Date.now();
   if (!active && recent && settleDelay > 0 && settleDelay <= 10100 && Date.now() + settleDelay < settleBy) {
     await new Promise((resolve) => setTimeout(resolve, settleDelay));
-    return poll(job);
+    return poll(job, 0, false, pending);
   }
   if (active || recent) {
     await getDatabasePool().query(
@@ -134,6 +134,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false): Promise<boo
     WHERE id=$1 AND lease_token=$2`,
       [job.id, job.token, r.status, active ? null : 'awaiting_final_receipt'],
     );
+    if(job.requested_since && (r.status==='RUNNING'||r.status==='READY'||(!active&&recent&&Number.isFinite(finished)))) pending?.(job.id);
     return false;
   }
   const cost =
@@ -259,6 +260,9 @@ async function page(job: Job) {
       added: 0,
       duplicates: 0,
       invalid: 0,
+      missingText: 0,
+      control: settings.previous_pair && !settings.pilot_reviewed_at ? settings.cohort_controls?.[source.id] : null,
+      matched: false,
       skipped: 0,
       uncertain: false,
     }));
@@ -299,8 +303,18 @@ async function page(job: Job) {
         c.invalid++;
         continue;
       }
+      // A share preview is not authored evidence. Preserve the gap even
+      // when the row has an otherwise valid URL and publication time.
+      if (typeof raw.text !== 'string' || !raw.text.trim()) {
+        c.invalid++;
+        c.missingText++;
+        continue;
+      }
       try {
         const p = normalizePost(raw, source.url);
+        if (c.control && canonicalPostId(p.url)===c.control.id && p.timeVerified && p.postedAt &&
+            Math.floor(Date.parse(p.postedAt)/60000)===Math.floor(Date.parse(c.control.minute)/60000))
+          c.matched=true;
         if (
           !p.timeVerified ||
           !p.postedAt ||
@@ -321,9 +335,9 @@ async function page(job: Job) {
     for (const c of counters) {
       await db.query(
         `UPDATE intelligence_run_sources SET returned=returned+$3,new_posts=new_posts+$4,duplicate_posts=duplicate_posts+$5,
-   rejected=rejected+$6,skipped=skipped+$7,coverage=CASE WHEN $8 THEN 'uncertain' ELSE coverage END
+   rejected=rejected+$6,missing_text=missing_text+$9,control_matched=CASE WHEN $10::boolean IS NULL THEN NULL ELSE coalesce(control_matched,false) OR $10 END,skipped=skipped+$7,coverage=CASE WHEN $8 THEN 'uncertain' ELSE coverage END
    WHERE run_id=$1 AND source_id=$2`,
-        [job.id, c.source.id, c.returned, c.added, c.duplicates, c.invalid, c.skipped, c.uncertain],
+        [job.id, c.source.id, c.returned, c.added, c.duplicates, c.invalid, c.skipped, c.uncertain, c.missingText, c.control ? c.matched : null],
       );
     }
     // Unattributable failures compromise the whole batch, even on earlier pages.
@@ -338,7 +352,7 @@ async function page(job: Job) {
         `UPDATE intelligence_run_sources SET coverage=CASE
      WHEN skipped>0 OR NOT(source_id=ANY($2::uuid[])) THEN 'paused'
      WHEN rejected>0 THEN 'invalid' WHEN returned>=$3 THEN 'limited'
-     WHEN $4 OR coverage='uncertain' THEN 'uncertain' WHEN returned=0 THEN 'empty' ELSE 'covered' END
+     WHEN $4 OR control_matched IS FALSE OR coverage='uncertain' THEN 'uncertain' WHEN returned=0 THEN 'empty' ELSE 'covered' END
      WHERE run_id=$1 RETURNING source_id,coverage`,
         [job.id, [...authorized], job.depth, partial],
       );
@@ -386,9 +400,8 @@ async function page(job: Job) {
   });
 }
 
-export async function collect() {
-  await reconcile();
-  let resume: string | undefined;
+export async function collect(resume?:string,pending?:(id:string)=>void) {
+  if (!resume) await reconcile();
   let until = Date.now() + 30000;
   let recheckRunning = false;
   for (let step = 0; step < 7; step++) {
@@ -427,7 +440,7 @@ export async function collect() {
           throw Error('invalid_provider_identity');
         if (
           !(job.status === 'running'
-            ? await poll(job, resume && job.requested_since ? until : 0, recheckRunning)
+            ? await poll(job, resume && job.requested_since ? until : 0, recheckRunning, pending)
             : await page(job))
         )
           return true;

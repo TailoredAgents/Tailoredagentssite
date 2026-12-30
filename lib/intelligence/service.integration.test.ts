@@ -1,3 +1,5 @@
+import * as cadence from './adaptive';
+import {cohort} from './cohort';
 import {qualification} from './contract';
 import {replaceCore} from './core-import';
 import {prepareGrokHandoffs} from './grok-handoff';
@@ -380,6 +382,67 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     return {kind:'reviewedPair',revision:connection.revision,testId,opportunityId:o.id,
       opportunityRevision:o.revision,reviewedAt:o.reviewed_at,approved:true};
   }
+  async function cohortDraft(){
+    const send=await manualPair();
+    await db.query(`UPDATE intelligence_settings SET previous_pair='{}',batch_sources=batch_sources||$1::uuid[],
+      minimum_score=90,alex_minimum_score=75`,[Array.from({length:4},()=>randomUUID())]);
+    await db.query(`UPDATE intelligence_opportunities SET score=75,
+      qualification=jsonb_set(qualification,'{assessment,buyingIntent}','40')`);
+    return send;
+  }
+  it('uses the exact private preview and requires a human open-need check even when SMS threshold is higher',async()=>{
+    const send=await cohortDraft();
+    await db.query("UPDATE intelligence_opportunities SET event_at=now()-interval '3 hours',posted_at=now()-interval '3 hours'");
+    const preview=(await workspace(owner)).items[0].alexPreview;
+    // Re-stage changed evidence exactly as a worker review would.
+    expect(preview).toBeUndefined();
+    await db.query('UPDATE intelligence_opportunities SET evidence_version=evidence_version+1');
+    await prepareGrokHandoffs(db);
+    const {payload,digest}=(await workspace(owner)).items[0].alexPreview!;
+    expect(payload).toMatchObject({review_only:true,score:75,signal:'post',potential_solution:q.assessment.possibleHelp});
+    expect((await workspace(member)).items[0].alexPreview).toBeUndefined();
+    await expect(manageGrok(owner,{...send,digest})).rejects.toThrow();
+    await expect(manageGrok(owner,{...send,digest:'b'.repeat(64),verifiedOpen:true})).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await manageGrok(owner,{...send,digest,verifiedOpen:true});
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(payload);
+    await expect(manageGrok(owner,{...send,digest,verifiedOpen:true})).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('enforces buyer, verified identity, score and age bands without allowing old edits to renew a post',async()=>{
+    await cohortDraft();
+    for(const [minutes,score,intent,allowed] of [
+      [1,74,99,false],[29,75,10,true],[31,75,10,true],[359,75,1,true],[361,89,98,false],[361,90,79,false],
+      [1439,90,80,true],[1441,100,100,false],[1,90,0,false],[-2,99,90,false],
+    ] as const){
+      await db.query(`UPDATE intelligence_opportunities SET event_at=now()-$1*interval '1 minute',posted_at=now()-$1*interval '1 minute',
+        score=$2,evidence_version=evidence_version+1,qualification=jsonb_set(qualification,'{assessment,buyingIntent}',to_jsonb($3::int))`,[minutes,score,intent]);
+      await prepareGrokHandoffs(db);
+      expect(!!(await workspace(owner)).items[0].alexPreview,'age '+minutes+' fit '+score).toBe(allowed);
+    }
+    for(const part of ["time_verified=false","post_contact_declined=true",`qualification=jsonb_set(qualification,'{assessment,postPurpose}','"vendor_promotion"')`,`qualification=jsonb_set(qualification,'{assessment,confidence}','"medium"')`,"score=74","draft=''"]){
+      await db.query(`UPDATE intelligence_opportunities SET time_verified=true,post_contact_declined=false,score=95,draft=$1,
+        qualification=$2,event_at=now()-interval '1 minute',posted_at=now()-interval '1 minute',evidence_version=evidence_version+1`,
+        [q.suggestedComment,JSON.stringify({...q,assessment:{...q.assessment,buyingIntent:85}})]);
+      await db.query('UPDATE intelligence_opportunities SET '+part);
+      await prepareGrokHandoffs(db);
+      expect((await workspace(owner,1,'all')).items[0].alexPreview).toBeUndefined();
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('requires an independently verified new commenter on a day-old thread',async()=>{
+    await cohortDraft();
+    const at=new Date(Date.now()-30000).toISOString();
+    for(const [authorId,timeVerified,allowed] of [['42',true,false],['',true,false],['77',false,false],['77',true,true]] as const){
+      const comment={id:'21',url:group+'posts/4301/?comment_id=21',text:raw.text,authorId,timeVerified,postedAt:at,firstSeenAt:new Date().toISOString()};
+      await db.query(`UPDATE intelligence_opportunities SET posted_at=now()-interval '2 days',event_at=$1,
+        qualification=jsonb_set(qualification,'{assessment,sourceCommentId}',to_jsonb('21'::text)),comments=$2,evidence_version=evidence_version+1`,[at,JSON.stringify([comment])]);
+      await prepareGrokHandoffs(db);
+      const preview=(await workspace(owner)).items[0].alexPreview;
+      expect(!!preview).toBe(allowed);
+      if(allowed)expect(preview?.payload.source_url).toBe(comment.url);
+    }
+  });
   it('requires one explicit admin-approved current draft without arming the live sender',async()=>{
     const send=await manualPair();
     await expect(manageGrok(member,send)).rejects.toThrow();
@@ -590,6 +653,29 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   fixture.apify.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce(dataset(rows));
   await runIntelligenceWorker();
  }
+ it('limits a delayed receipt to one acknowledged run, including stale continuations',async()=>{
+   await adaptive();
+   await runIntelligenceWorker();
+   const receipt=(await workspace(owner)).health.runs[0].id;
+   const data={id:'run12345',defaultDatasetId:'dataset12345',actId:'k2EGGSGLdqsrWoS6q',status:'RUNNING'};
+   fixture.apify.mockResolvedValueOnce({data});
+   expect((await runIntelligenceWorker(receipt)).receipt).toBe(receipt);
+   fixture.apify.mockResolvedValueOnce({data:{...data,status:'SUCCEEDED',usageTotalUsd:.023,startedAt:new Date(Date.now()-102000).toISOString(),finishedAt:new Date(Date.now()-12000).toISOString()}})
+     .mockResolvedValueOnce(dataset([story()]));
+   await runIntelligenceWorker(receipt);
+   expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'completed',cost:.023});
+   await adaptive();
+   // An unrelated later revision on this same source belongs to normal processing.
+   await db.query("UPDATE intelligence_opportunities SET qualification_status='pending',evidence_discovered_at=clock_timestamp() WHERE workspace_id=$1",[ws]);
+   await runIntelligenceWorker(receipt);
+   await runIntelligenceWorker(randomUUID());
+   expect((await db.query("SELECT 1 FROM intelligence_opportunities WHERE workspace_id=$1 AND qualification_status='pending'",[ws])).rowCount).toBe(1);
+   await expect(runIntelligenceWorker('')).rejects.toThrow();
+   expect(fixture.start).toHaveBeenCalledTimes(1);
+   expect(fixture.qualify).toHaveBeenCalledTimes(1);
+   expect(fixture.apify.mock.calls.map(x=>x[0]).slice(0,2)).toEqual(Array(2).fill('actor-runs/run12345'));
+   expect(fixture.sms).not.toHaveBeenCalled();
+ });
  it('checks an acknowledged running scan without paying for a second start',async()=>{
   await adaptive();
   const run={id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q'};
@@ -761,6 +847,96 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   }
   const sendPair=(data:unknown)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
    headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify(data)}));
+  async function prepareSix(){
+    const pair=await preparePair();
+    expect((await sendPair(pair)).status).toBe(200);
+    for(let i=7;i<=9;i++){
+      await adaptive();
+      await scan([second,third].map((url,j)=>({...story(),inputUrl:url,url:url+'posts/88'+j+'/'})),i);
+    }
+    await saveSettings(owner,{...defaults,adaptive:true,enabled:false});
+    await db.query("UPDATE intelligence_sources SET research_rank=NULL");
+    const groups=[];
+    for(const [key,rank,name,slug] of cohort){
+      const url='https://www.facebook.com/groups/'+slug+'/';
+      const id=randomUUID();
+      await db.query(`INSERT INTO intelligence_sources(id,workspace_id,url,name,research_key,research_rank,research_pass,enabled,checkpoint_at)
+        VALUES($1,$2,$3,$4,$5,$6,68,false,now()-interval '10 hours')`,[id,ws,url,name,key,rank]);
+      groups.push({id,url,reference:'Fictional test permission',permitted:true,minute:new Date(Date.now()-120000).toISOString(),control:String(77000+rank)});
+    }
+    vi.spyOn(cadence,'staffed').mockReturnValue(true);
+    return {operation:'startCohort',reviewed:true,approvePaidCohort:true,minimumScore:75,evidence:'Fictional review',groups};
+  }
+  afterEach(()=>vi.restoreAllMocks());
+  function sixRows(p:Awaited<ReturnType<typeof prepareSix>>){
+    return p.groups.map(g=>({...story(),inputUrl:g.url,url:g.url+'posts/'+g.control+'/',time:g.minute}));
+  }
+  it('pins all six exact core identities through the admin route, keeps history and never starts a thirteenth scan',async()=>{
+    const p=await prepareSix(),history=(await workspace(owner)).health.runs.map(r=>r.id);
+    fixture.context=member;
+    expect((await sendPair(p)).status).toBe(403);
+    fixture.context=owner;
+    for(const change of [{url:group},{permitted:false},{control:p.groups[1].control},{minute:new Date(Date.now()-3600000).toISOString()}]){
+      expect((await sendPair({...p,groups:[{...p.groups[0],...change},...p.groups.slice(1)]})).ok).toBe(false);
+    }
+    expect((await sendPair({...p,reviewTestId:randomUUID()})).ok).toBe(false);
+    expect((await workspace(owner)).health.authorizedGroups).toBe(0);
+    const controls=p.groups.map((g,i)=>i===0?{...g,control:undefined,minute:undefined}:g);
+    expect((await sendPair({...p,groups:controls})).status).toBe(409);
+    const result=await Promise.all([sendPair(p),sendPair(p)]);
+    expect(result.map(r=>r.status).sort()).toEqual([200,409]);
+    const view=await workspace(owner);
+    expect(view.health.authorizedGroups).toBe(6);
+    expect(view.settings.previous_pair?.sources).toHaveLength(2);
+    expect(view.settings.alex_minimum_score).toBe(75);
+    expect(view.health.runs.map(r=>r.id)).toEqual(history);
+    const rows=sixRows(p);
+    fixture.qualify.mockClear();
+    for(let i=10;i<=12;i++){
+      await adaptive();await scan(rows,i);
+      expect(fixture.start.mock.calls.at(-1)?.[0].sort()).toEqual(p.groups.map(g=>g.url).sort());
+      expect(fixture.start.mock.calls.at(-1)?.[1]).toMatchObject({hours:1,depth:32,holdMicros:448000});
+      expect((await workspace(owner)).health.runs[0].groups.every(g=>g.coverage==='covered'&&g.controlMatched)).toBe(true);
+    }
+    await adaptive();await runIntelligenceWorker();
+    expect(fixture.qualify).toHaveBeenCalledTimes(6);
+    expect(fixture.start).toHaveBeenCalledTimes(12);
+    expect(fixture.sms).not.toHaveBeenCalled();
+    await saveSettings(owner,{...defaults,enabled:false,adaptive:true});
+    expect((await workspace(owner)).health.authorizedGroups).toBe(0);
+    expect((await sendPair(p)).ok).toBe(false);
+  },30000);
+  it('allows the two reference controls with all six permissions but no inferred coverage for a silent source',async()=>{
+    const p=await prepareSix();
+    const groups=p.groups.map((g,i)=>i===0||i===2?g:{...g,control:undefined,minute:undefined});
+    expect((await sendPair({...p,groups})).status).toBe(200);
+    await scan(sixRows(p).slice(0,5),10);
+    await adaptive();await runIntelligenceWorker();
+    const h=(await workspace(owner)).health;
+    expect(h.runs[0].groups.filter(g=>g.controlMatched===true)).toHaveLength(2);
+    expect(h.runs[0].groups.filter(g=>g.coverage==='empty')).toHaveLength(1);
+    expect(h.lastCollectionBlock).toBe('batch_receipt_review');
+    expect(fixture.start).toHaveBeenCalledTimes(10);
+  },30000);
+  it('keeps uncertain checkpoints on a missing control, wrong minute or textless share even with a valid sibling row',async()=>{
+    const p=await prepareSix();
+    expect((await sendPair(p)).status).toBe(200);
+    const rows=sixRows(p);
+    const before=(await db.query('SELECT id,checkpoint_at FROM intelligence_sources WHERE enabled')).rows;
+    await scan([...rows.slice(1),{...rows[0],url:rows[0].inputUrl+'posts/60001/'},
+      {...rows[1],url:rows[1].inputUrl+'posts/60002/',text:undefined,attachments:[{title:'An offer'}]},
+      {...rows[2],url:rows[2].inputUrl+'posts/60003/',text:'   '}].map(r=>r===rows[3]?{...r,time:new Date(Date.now()-600000).toISOString()}:r),10);
+    const run=(await workspace(owner)).health.runs[0];
+    expect(run.groups.filter(g=>g.controlMatched===false)).toHaveLength(2);
+    expect(run.groups.filter(g=>g.coverage==='invalid'&&g.missingText===1)).toHaveLength(2);
+    expect(run.groups.filter(g=>g.coverage==='covered')).toHaveLength(2);
+    for(const g of p.groups.slice(0,4)){
+      expect((await db.query('SELECT checkpoint_at FROM intelligence_sources WHERE id=$1',[g.id])).rows[0].checkpoint_at).toEqual(before.find(r=>r.id===g.id).checkpoint_at);
+    }
+    await adaptive();await runIntelligenceWorker();
+    expect(fixture.start).toHaveBeenCalledTimes(10);
+    expect((await workspace(owner)).health.lastCollectionBlock).toBe('batch_receipt_review');
+  },30000);
   it('starts only the exact reviewed pair once, preserves six receipts and blocks the tenth start',async()=>{
    const payload=await preparePair();
    fixture.context=member;

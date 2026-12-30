@@ -1,5 +1,9 @@
 # Social Opportunities
 
+## Local six-group follow-up
+
+See [Six-group validation](SOCIAL_ROLLOUT.md#six-group-validation) for migration 0116, exact identities, evidence, spending, stop conditions and the private review payload. The completed pair used 85 and 15 minutes. The local six-group option starts at 75 with age bands, verified requester evidence and a fresh check of the exact draft. SMS and automatic sending remain separate and disabled for the trial. Reporting can recheck one accepted run within its existing deadline. No new collection authority follows from a status check. Missing authored text leaves coverage incomplete even when a link preview exists.
+
 ## Accepted run timing
 
 The December 30 pilot on `6f5a2a5` recorded a 22.181-second provider run and 288.205 seconds from claim through import. The first status read came before completion. A local change allows an acknowledged adaptive start still running on that read one more status GET after 12 seconds on the same lease. It reserves time for the existing 10.1-second billing check. The scheduling window for this case rises from 30 to 38 seconds. This window limits when the worker begins another step. A network call can finish later.

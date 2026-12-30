@@ -7,7 +7,7 @@ import { insertAuditLog } from '@/lib/dashboard/db';
 import { AssistantError } from '@/lib/assistant/config';
 import { access, boundedPair, lockSettings, transaction } from './service';
 import { actionablePurposes, urgentMinutes } from './freshness';
-import { eligible, todayAttempts } from './grok-handoff';
+import { eligible, todayAttempts, reviewPacket } from './grok-handoff';
 import {
   grokWorkspace,
   openRoutine,
@@ -27,6 +27,7 @@ const action = z.discriminatedUnion('kind', [
   z.object({
     kind:z.literal('reviewedPair'),revision,testId:z.uuid(),opportunityId:z.uuid(),
     opportunityRevision:z.number().int(),reviewedAt:z.iso.datetime(),approved:z.literal(true),
+    digest:z.string().length(64).optional(),verifiedOpen:z.literal(true).optional(),
   }).strict(),
   z
     .object({
@@ -135,8 +136,8 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
           JOIN intelligence_settings s ON s.workspace_id=h.workspace_id
           WHERE o.id=$4 AND o.revision=$5 AND date_trunc('milliseconds',o.reviewed_at)=$6::timestamptz
             AND o.source_id=ANY(s.batch_sources) AND clock_timestamp()<s.batch_until
-            AND h.event_at>=s.batch_started_at AND o.event_discovered_at>=s.batch_started_at
-            AND o.score>=85 AND o.qualification->'assessment'->>'confidence'='high'
+            AND (s.previous_pair IS NOT NULL OR (h.event_at>=s.batch_started_at AND o.event_discovered_at>=s.batch_started_at
+              AND o.score>=85)) AND o.qualification->'assessment'->>'confidence'='high'
             AND length(trim(o.qualification->'assessment'->>'problem'))>0
             AND o.draft=o.qualification->>'suggestedComment'
             AND NOT EXISTS (SELECT 1 FROM intelligence_grok_receipts WHERE handoff_id=h.id)
@@ -145,7 +146,10 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
           FOR UPDATE OF h`,[ws,15,actionablePurposes,v.opportunityId,v.opportunityRevision,v.reviewedAt])).rows[0];
         if(!row)conflict('This draft is no longer eligible. Refresh and check its source.');
         const credentials=openRoutine(ws,id,saved.credentials);
-        const payload=opportunityPayload(row,true);
+        const packet=reviewPacket(row);
+        if(settings.previous_pair && (!v.verifiedOpen||v.digest!==packet.digest))
+          conflict('Review the exact current payload and confirm the need is still open.');
+        const payload=settings.previous_pair?packet.payload:opportunityPayload(row,true);
         const attempt=(await db.query(`INSERT INTO intelligence_grok_attempts(workspace_id,connection_id,handoff_id,evidence_version)
           VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,[ws,id,row.id,row.evidence_version])).rows[0];
         if(!attempt)conflict('This handoff already has an attempt. Check its receipt.');
@@ -197,7 +201,9 @@ export async function runGrokDelivery() {
         `SELECT c.* FROM intelligence_grok_connections c
       JOIN workspace_memberships m ON m.workspace_id=c.workspace_id AND m.user_id=c.approved_by
         AND m.status='active' AND m.role IN ('owner','admin')
-      WHERE c.workspace_id=$1 AND c.activated_at IS NOT NULL FOR UPDATE OF c SKIP LOCKED`,
+      WHERE c.workspace_id=$1 AND c.activated_at IS NOT NULL AND NOT EXISTS
+        (SELECT 1 FROM intelligence_settings s WHERE s.workspace_id=c.workspace_id AND s.batch_started_at IS NOT NULL AND s.pilot_reviewed_at IS NULL)
+        FOR UPDATE OF c SKIP LOCKED`,
         [ws],
       )
     ).rows[0];

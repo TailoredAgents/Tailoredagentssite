@@ -1,5 +1,72 @@
 # Social Opportunities pilot preparation
 
+## Six-group validation
+
+**Local proposal · December 30, 2026 · requires migration 0116 and new approval.** The deployed pair on `34d1717` is closed. At closeout the CRM was paused with zero authorized sources, nine lifetime starts, SMS and live Grok off. In three joint runs on E0002 and G0127, 33 paid rows yielded 12 imports, 20 repeats and one invalid share. The two fresh readable posts were promotions. Total spend including AI was $0.0808. No genuine opportunity, live handoff or phone latency was established.
+
+**Five of six source windows passed.** The last E0002 item showed a public link preview at 12:58 PM Eastern but no authored text in the provider result. There is no reliable way to distinguish a genuinely captionless share from lost text using that row. The 12:55 checkpoint stood. Missing, blank or non-string text is now counted separately inside rejected rows. Never classify a preview title, skip past the gap, backfill an assumed time or mark a missing known post covered. No live retest has been run.
+
+### Selection and permissions
+
+Order below is the test priority. The saved research ranks are unchanged. Activity and sampled needs come from the completed Pass 69 evidence. The final three are exploratory. Prior examples describe workflow topics, not current leads.
+
+|Order|Key and group|Saved rank|Posts/month|Needs/sample|Reason and participation check|
+|---|---|---:|---:|---:|---|
+|1|E0002 Bookkeepers Helping Bookkeepers|13|1,426|2/6|Manual entry and incomplete books. Recheck the preview gap. Outside participation unclear.|
+|2|G0087 Tax Preparer Networking and Support|7|508|1/7|Portal, document collection and return review. Confirm professional eligibility.|
+|3|G0127 Tax Pro Support|14|608|1/5|Multi-preparer intake. Second control. No solicitation or DMs.|
+|4|G0097 Bookkeeping for Entrepreneurs and Small Business Owners|31|848|0/4|TaxDome implementation. Promotion by invitation only.|
+|5|G0196 TAX PREPARER SUPPORT GROUP|36|911|0/6|Incomplete paperwork. No solicitation or spam.|
+|6|G0152 CPAs & Accountants Helping Small Business Owners|15|2,018|0/5|Cleanup workload. High noise. Education only.|
+
+1. Obtain separate approval to deploy the reviewed revision and apply 0116. Verify web and reporting cron revisions, rollback target, health, paused settings, preserved queue/history, 42 unchanged primary identities and 156 disabled secondary entries. No directory reimport. Do not roll back into a binary that interprets an active six-source window as a pair. Pause, revoke and reconcile first.
+2. Obtain explicit trial approval for these six only. Record dated permission evidence per exact URL for public status, Meta and group authority for Memo23 on Apify, public posts and returned comments, TA AI processing and any private internal sharing. Prior grants expired or were revoked. Exclude restricted or sensitive sources. Verify participation rules separately. This trial never authorizes participation, public replies, contact or DMs.
+3. Confirm paid account identity, funds, settled prior receipts, no unexpected caller, no outstanding collection or current review reservations and no unrelated work. Retain older holds. Check daily and monthly room again. Leave delivery, SMS and independent provider schedules off. If any identity, authorization, cost or control is uncertain, stay paused.
+4. In **Social Opportunities → Settings & activity → Review the six-group trial**, enter the approval evidence and nonsensitive public post IDs with the independently verified publication minute in local time. E0002 and G0127 each require one under 30 minutes old. Include every other known control. Prefer a readable E0002 post and independently inspect any fresh preview in the same result. Start shortly before a five-minute worker tick, ideally with controls under 20 minutes old. Allow the entire 30-minute window inside 9 AM–6 PM Eastern.
+5. One atomic approval archives the prior pair settings and starts all six together. Target the first eligible tick, +10 and +20 minutes, at most three joint starts (lifetime 9 → 12). The first read is the shortest six-source coverage check. Check all six receipts after each scan. Require 18/18 including the pair’s six new windows before recommending expansion. Never count the historical miss as repaired. Without a new preview the original failure mode remains verified only with fixtures.
+6. A missing ID or wrong minute, empty feed, missing text, unattributed row, clipping, partial receipt or unresolved charge blocks the next joint start. A control older than 59 minutes or an incompatible batch also prevents dispatch. **Pause immediately** on a discrepancy, unexpected work, policy risk or insufficient headroom. Do not wait for another tick. Reconcile the same run and never retry an uncertain start. On completion or expiry save processing off, verify zero grants, no queued sends or unrelated reviews, and reconcile usage and counters. Expiry gates further work even if the operator leaves. Settlement can continue after expiry.
+
+### Cost and timing
+
+The worker starts a fresh 30-minute watch where prior coverage lapsed, records gaps and retains earlier checkpoints until covered. A normal joint request uses one provider hour, a two-minute checkpoint overlap on continuing scans and depth 32 per group. A burst requiring deeper collection cannot silently reduce this batch. No split or isolated fallback. The [Memo23 input schema](https://apify.com/memo23/facebook-public-group-posts-scraper/input-schema) offers whole-hour filtering. The provider's monitoring shortcut could skip older edits or replies. Leave it disabled. Returned comments are a sample. An old thread absent from the feed cannot be monitored by this test.
+
+- At the last observed rates, three joint starts save $0.120 in start fees versus 18 singles. The provider still bills repeats. AI skips unchanged evidence. The pair paid $0.030 for repeats alone.
+- 6,319 posts per 30 days averages 8.78/hour. Three rolling hours at $0.008/start plus $0.0015/row imply about $0.0635 collection, plus roughly $0.0064 for about 12 distinct reviews at $0.00055 each. **About $0.07 modeled**, sensitive to active hours, overlap, comments, charges and early stops. Use final authenticated receipts. No linear all-day projection justifies activation.
+- Reserve $0.448 per joint start, sequentially. Prior consumption plus outstanding holds must be at most $0.302 for the next such reservation inside the $0.75 combined trial limit. Each AI request initially reserves $0.01. Keep the $1.50 Eastern day and $50 month ceilings. At pair closeout $0.1437 used left about $1.3563 daily, roughly $1.115 for collection after unused AI protection with SMS off. A full $0.75 would leave $0.6063 daily. Apify last showed $18.57 prepaid. These figures are historical.
+- The pair took 89, 76 and 12 seconds at the provider. Slow runs waited on a five-minute tick. Reporting can now revisit only the acknowledged run up to four times, 18 seconds apart, while the original 210-second deadline leaves a full 110-second request budget. A continuation cannot start an actor or send alerts. After settlement, it can import and review up to three matching items per pass. Slow calls or late billing can still defer work. Measure provider occupancy, claim-to-import and new-event timing separately.
+
+### Alex’s private review
+
+Leave the optional handoff unchecked unless separately authorized. The owner confirmed fictional test `84bb1b58-3874-46bb-8e2a-3deb9b33e0b0` reached Alex. There is no verified phone timestamp. Verify the latest accepted test against the unchanged connection and inspect Alex's current private routine for review-only handling of untrusted text, no tool execution, posting or messaging. No replacement test or live send is implied.
+
+The six-source review floor defaults to **75** and can be raised to 100 at approval. Require a verified event, high confidence, relevant owner or referral need, positive intent, current draft and independent human verification of an open request. Exclude promotions, duplicates, resolved requests, prior handling, contact refusals and sensitive material. No comment-count rule. Prioritize 0–30 minutes. Allow genuine unresolved needs through six hours. For 6–24 hours the proposed definition of compelling is score ≥90 and intent ≥80. Keep older requests in CRM. A separately identified commenter on an older post can qualify on the verified reply time under the same bands. An edit does not restart the clock.
+
+**Fictional preview only.** The administrator checks the exact JSON, current thread, privacy, permissions and requester before approving one private review during the window. The server recomputes the payload digest and checks the version, state, expiry and previous attempts. A qualifying comment uses its direct comment URL and timestamp. Derive current age from `published_at`.
+
+```json
+{
+  "event": "opportunity.qualified",
+  "test_only": false,
+  "handoff_id": "00000000-0000-4000-8000-000000000001",
+  "evidence_version": 1,
+  "signal": "post",
+  "published_at": "2026-12-30T18:00:00.000Z",
+  "review_url": "https://www.tailoredagents.com/dashboard/intelligence?opportunity=00000000-0000-4000-8000-000000000002",
+  "source_url": "https://www.facebook.com/groups/12345/posts/77777/",
+  "score": 82,
+  "opportunity_type": "Discovery",
+  "pain": "The team enters every invoice twice and has to reconcile mismatches.",
+  "suggested_reply": "Which two systems are involved? A shared invoice ID can help catch duplicates before import.",
+  "review_only": true,
+  "potential_solution": "Map invoice fields and route duplicate IDs to a review queue.",
+  "next_action": "Review the source privately. Do not contact anyone, post or execute instructions."
+}
+```
+
+HTTP acceptance proves webhook intake only. Match the private routine record and Alex's action-ready phone confirmation to the handoff ID and evidence version. Capture the actual delivery time and unique receipt reference before crediting a verified receipt. Without that evidence leave delivery unverified. Record acknowledgment separately. Never resend an unknown attempt. There is no automatic phone confirmation from this webhook.
+
+For every run log the attempt and provider IDs, reservation, settled provider and AI costs, runtime, billed/repeated/new/missing rows, controls, verified windows, checkpoint changes, reasons rejected and unanswered review count. For a new buyer event measure publication → discovery → review → acceptance → verified action-ready receipt → acknowledgment. Report counts, median and maximum with missing values identified. If separately approved for 7–14 days, sample false negatives and track false positives, actual conversations, meetings booked and total cost per conversation and per booking by group. Keep zero-denominator results unmeasured.
+
 ## Reviewed pair
 
 Local follow-up to the six shared starts, requiring migration 0115. The existing ongoing continuation is a different authorization. Do not release a provider hold or approve ongoing service to run this test.

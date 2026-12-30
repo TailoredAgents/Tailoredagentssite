@@ -1,3 +1,4 @@
+import {cohort} from '../../lib/intelligence/cohort';
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import pg from 'pg';
@@ -167,5 +168,53 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await expect(pair.getByRole('button',{name:'Start the paid two-group test'})).toBeEnabled();
  await expect(pair.getByRole('checkbox').first()).not.toBeChecked();
  await expect(pair.getByRole('checkbox').last()).not.toBeChecked();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+
+ // Mirror the stopped pair at nine starts. The server has no live credentials.
+ await pool.query(`UPDATE intelligence_settings SET batch_started_at=now()-interval '40 minutes',
+   batch_until=now()-interval '10 minutes',batch_sources=ARRAY(SELECT id FROM intelligence_sources WHERE enabled ORDER BY id LIMIT 2),
+   provider_block='pilot_review'`);
+ await pool.query("UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL,research_key=NULL");
+ for(const [key,rank,name,slug] of cohort) await pool.query(
+   'UPDATE intelligence_sources SET research_key=$1,name=$2,url=$3 WHERE research_rank=$4',
+   [key,name,'https://www.facebook.com/groups/'+slug+'/',rank]);
+ await pool.query(`WITH ledger AS (
+   INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,actual_micros)
+   SELECT gen_random_uuid(),$1,current_date,'collection',8000,8000 FROM generate_series(1,3) RETURNING id
+ ), scans AS (
+   INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,status)
+   SELECT gen_random_uuid(),$1,id,'[]','completed' FROM ledger RETURNING id
+ ) INSERT INTO intelligence_run_sources(run_id,source_id,since_at)
+   SELECT id,$2,now() FROM scans`,[ws,src]);
+ await page.reload();
+ await page.getByRole('button',{name:'Settings & activity',exact:true}).click();
+ const six=page.getByRole('heading',{name:'Review the six-group trial'}).locator('..');
+ await expect(six.getByRole('group')).toHaveCount(6);
+ await expect(six.getByRole('spinbutton')).toHaveValue('75');
+ await expect(six.getByRole('button',{name:'Start the paid six-group trial'})).toBeEnabled();
+ await expect(six.locator('input:checked')).toHaveCount(0);
+ const priorCohort=await snapshot();
+ await six.getByRole('button',{name:'Start the paid six-group trial'}).click();
+ expect(await snapshot()).toEqual(priorCohort);
+ expect(posts).toEqual([]);
+ for(const [i,[key]] of cohort.entries()){
+   await six.getByLabel('Permission reference for '+key).fill('Fictional approval');
+   if(key==='E0002'||key==='G0127'){
+     await six.getByLabel('Public control post ID for '+key).fill(String(77001+i));
+     await six.getByLabel('Publication minute for '+key).fill('2026-12-30T12:00');
+   }
+ }
+ await six.getByLabel('Prior receipts and approval reference').fill('Fictional prior receipts');
+ for(const box of await six.getByRole('checkbox').all())await box.press('Space');
+ const response=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().includes('/api/intelligence'));
+ await six.getByRole('button',{name:'Start the paid six-group trial'}).click();
+ const rejected=await response;
+ expect(rejected.status()).toBe(409);
+ const submitted=rejected.request().postDataJSON();
+ expect(submitted.operation).toBe('startCohort');
+ expect(submitted.groups).toHaveLength(6);
+ expect(submitted.minimumScore).toBe(75);
+ expect(submitted.reviewTestId).toBeUndefined();
+ expect(await snapshot()).toEqual(priorCohort);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });

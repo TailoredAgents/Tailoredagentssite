@@ -55,3 +55,23 @@ it("records a healthy idle assistant without starting extra requests",async()=>{
  expect(await runScheduledWorkers({...env,SEO_WORKER_URL:''},{fetcher,log})).toBe(true);
  expect(fetcher).toHaveBeenCalledTimes(1);expect(log).toHaveBeenCalledWith('Assistant: 0 checked; 0 need review.');
 });
+
+it("rechecks only the accepted run in the existing reporting lane, even on repeated RUNNING responses",async()=>{
+ const receipt="ad1d8a3b-9d13-40ee-b30c-cb154d23d339";
+ let elapsed=0;
+ const fetcher=vi.fn(async(_url:URL,options:RequestInit)=>{
+   elapsed+=new Headers(options.headers).has('x-ta-intelligence-receipt')?1000:23000;
+   return Response.json({ok:true,more:false,intelligence:{checked:1,receipt}});
+ });
+ expect(await runScheduledWorkers({...env,SEO_WORKER_URL:''},{fetcher,now:()=>elapsed,sleep:async(ms:number)=>{elapsed+=ms;},log:()=>{}})).toBe(true);
+ expect(fetcher.mock.calls.map(c=>new Headers(c[1].headers).get('x-ta-intelligence-receipt'))).toEqual([null,receipt,receipt,receipt,receipt]);
+ expect(elapsed).toBeLessThanOrEqual(100000);
+});
+it("stops on a changed receipt or a failed status request without reissuing a dispatch",async()=>{
+ for(const failed of [false,true]){
+   const fetcher=vi.fn().mockResolvedValueOnce(Response.json({ok:true,intelligence:{receipt:"ad1d8a3b-9d13-40ee-b30c-cb154d23d339"}}))
+     .mockResolvedValueOnce(Response.json({ok:true,intelligence:{receipt:"ad1d8a3b-9d13-40ee-b30c-cb154d23d330"}},{status:failed?500:200}));
+   expect(await runScheduledWorkers({...env,SEO_WORKER_URL:''},{fetcher,sleep:async()=>{},log:()=>{}})).toBe(!failed);
+   expect(fetcher).toHaveBeenCalledTimes(2);
+ }
+});

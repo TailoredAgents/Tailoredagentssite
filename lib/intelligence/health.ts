@@ -205,7 +205,7 @@ export async function readHealth(
     await db.query(
       `SELECT r.id,r.status,r.created_at,r.updated_at,r.error_code,r.imported,r.new_posts,r.duplicate_posts,
  sp.actual_micros,sp.reserved_micros,r.depth,r.start_receipt,r.provider_status,r.build_ref,r.billed_events,r.requested_since,r.history_checked_at,r.hold_micros,
- (SELECT jsonb_agg(jsonb_build_object('name',g.name,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
+ (SELECT jsonb_agg(jsonb_build_object('name',g.name,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
  FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id WHERE r.workspace_id=$1 ORDER BY r.created_at DESC,r.id LIMIT 12`,
       [ws],
     )
@@ -234,6 +234,8 @@ export async function readHealth(
       returned: number;
       new: number;
       duplicates: number;
+      controlMatched: boolean|null;
+      missingText: number;
       rejected: number;
       skipped: number;
     }[],
@@ -272,6 +274,7 @@ export async function readHealth(
       pilot: !saved?.pilot_reviewed_at,
       pairUntil,
       pairCommitted,
+      cohort: !!saved?.previous_pair,
       asOf: new Date().toISOString(),
       lastWorkerAt: iso(saved?.last_worker_at),
       lastCollectionCheck: iso(saved?.collection_checked_at),
@@ -291,14 +294,14 @@ export async function readHealth(
                 ? 'Provider hold · ' + String(saved.provider_block).replaceAll('_', ' ')
                 : !enabledSources.length
                   ? 'No groups have current public collection approval'
-                  : !saved?.pilot_reviewed_at && enabledSources.length > 3
+                  : !pairUntil && !saved?.pilot_reviewed_at && enabledSources.length > 3
                     ? 'Pilot limited to three authorized groups'
                     : pairUntil && saved?.collection_block_reason === 'batch_receipt_review'
                       ? 'Check the previous batch for missing coverage or unsettled costs'
                     : pairUntil && saved?.collection_block_reason === 'allowance'
                       ? 'Check the $0.75 test ceiling and remaining daily and monthly allowance'
                     : pairUntil && saved?.collection_block_reason === 'batch_pair_not_ready'
-                      ? 'Waiting for both approved groups with compatible depth and lookback'
+                      ? 'Waiting for the complete approved batch with compatible depth and lookback'
                     : saved?.collection_block_reason === 'pilot_group_limit'
                       ? 'Pilot limited to three groups across all attempts'
                       : adaptive && saved?.collection_block_reason === 'invalid_checkpoint_time'

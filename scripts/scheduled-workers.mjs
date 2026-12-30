@@ -6,6 +6,7 @@ export async function runScheduledWorkers(env, { fetcher = fetch, now = Date.now
     if (url.origin !== "https://www.tailoredagents.com" || url.pathname !== path || url.search || url.hash || url.username || url.password)
       throw new Error(`${name}: must call https://www.tailoredagents.com directly with the exact worker path.`);
     let failed = false;
+    let receipt;
     while (now() <= deadline - timeout) {
       const response = await fetcher(url, { method: "POST", redirect: "manual", headers: { Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(Math.min(timeout, deadline-now())) });
       if (response.status >= 300 && response.status < 400) throw new Error(`${name}: hosting redirects are refused. Review the primary domain.`);
@@ -21,11 +22,26 @@ export async function runScheduledWorkers(env, { fetcher = fetch, now = Date.now
       for (const [key, title] of [["voice", "Voicemail retention"], ["callRecordings", "Call recordings"], ["speech", "Outreach speech"], ["coaching", "Private coaching"], ["metaLeads", "Meta leads"], ["metaConversions", "Meta conversions"], ["introductions", "Lead introductions"], ["intelligence", "Lead Intelligence"]]) {
         if (result[key]?.checked || result[key]?.failed) log(`${title}: ${result[key].checked ?? 0} checked; ${result[key].failed ?? 0} need review.`);
       }
+      if (name==="Reporting" && result.intelligence?.receipt) receipt ??= result.intelligence.receipt;
       if (!result.more) break;
       const delay = Number(result.retryAfterMs || 0);
       if (!Number.isFinite(delay) || delay < 0 || delay > 2500) break;
       if (now() + delay + 50 > deadline) break;
       if (delay) await sleep(delay + 50);
+    }
+    // Reconcile only the acknowledged run. Keep the reporting lane's
+    // original deadline, leave room for the full HTTP request on each read.
+    for (let n=0; n<4 && typeof receipt==="string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt); n++) {
+      if (now()+18000+timeout>deadline) break;
+      await sleep(18000);
+      if(now()+timeout>deadline) break;
+      const response=await fetcher(url,{method:"POST",redirect:"manual",headers:{
+        Authorization:`Bearer ${secret}`,"x-ta-intelligence-receipt":receipt},signal:AbortSignal.timeout(timeout)});
+      if(!response.ok) throw new Error("Intelligence receipt check failed.");
+      const read=await response.json();
+      if(!read.ok||!read.intelligence||read.intelligence.failed) throw new Error("Check intelligence receipt.");
+      log(`Lead Intelligence receipt: ${read.intelligence.checked} checked.`);
+      if(read.intelligence.receipt!==receipt) break;
     }
     if (failed) throw new Error(`${name}: some work needs review; see the dashboard.`);
   }

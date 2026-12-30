@@ -13,13 +13,14 @@ import {readHealth,explainAlert} from './health';
 import {facebookUrl,statuses,type Post,type Qualification} from './contract';
 import type {Receipt} from './sales';
 import {salesReceipt,saveSalesEvent} from './sales-actions';
-import {connectionStatus} from './grok-handoff';
+import {connectionStatus,reviewPreviews,type reviewPacket} from './grok-handoff';
 
 export const defaults={enabled:false,alerts_enabled:false,monthly_limit_micros:50_000_000,minimum_score:80,interval_minutes:360,recipient_user_id:'',recipient_phone:'',focus:'Custom AI agents, business automation, connected software, integrations, websites and referral or white-label partnerships.'};
 export type Settings=typeof defaults & {adaptive?:boolean;provider_block?:string|null;
- pilot_reviewed_at?:Date|null;batch_started_at?:Date|null;batch_until?:Date|null;batch_sources?:string[]|null;batch_test_id?:string|null};
+ cohort_controls?:Record<string,{id:string;minute:string}>;previous_pair?:{started:string;until:string;sources:string[]}|null;alex_minimum_score?:number;pilot_reviewed_at?:Date|null;batch_started_at?:Date|null;batch_until?:Date|null;batch_sources?:string[]|null;batch_test_id?:string|null};
 export const boundedPair=(s:Settings)=>!!s.batch_started_at&&!s.pilot_reviewed_at;
 export type Opportunity={
+ alexPreview?:ReturnType<typeof reviewPacket>;
  id:string;source_id:string;post_url:string;original_text:string;author_name:string;author_id:string;
  comments:Post['comments'];posted_at:string|null;time_verified:boolean;qualification_status:string;
  qualification:Qualification|null;score:number|null;error_code:string|null;status:typeof statuses[number];
@@ -82,8 +83,9 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
     ARRAY(SELECT activity_id FROM intelligence_linkedin_discussions l WHERE l.workspace_id=o.workspace_id AND l.opportunity_id=o.id ORDER BY created_at) linkedin_ids
     FROM intelligence_opportunities o JOIN intelligence_sources s ON s.id=o.source_id AND s.workspace_id=o.workspace_id
     LEFT JOIN intelligence_alerts a ON a.opportunity_id=o.id LEFT JOIN intelligence_spend sp ON sp.id=a.spend_id AND sp.workspace_id=o.workspace_id`;
- const order=filter==='active' ? `CASE WHEN o.status IN ('new','reviewing') AND o.event_at BETWEEN now()-interval '15 minutes' AND now() THEN 0
-    WHEN o.status IN ('new','reviewing') AND o.event_at BETWEEN now()-interval '1 hour' AND now() THEN 1 ELSE 2 END,
+ const order=filter==='active' ? `CASE WHEN o.status IN ('new','reviewing') AND o.event_at BETWEEN now()-interval '30 minutes' AND now() THEN 0
+    WHEN o.status IN ('new','reviewing') AND o.event_at BETWEEN now()-interval '6 hours' AND now() THEN 1
+    WHEN o.status IN ('new','reviewing') AND o.event_at BETWEEN now()-interval '24 hours' AND now() AND o.score>=90 THEN 2 ELSE 3 END,
     o.score DESC NULLS LAST,COALESCE(o.event_discovered_at,o.created_at) DESC,o.id` : 'o.score DESC NULLS LAST,o.created_at DESC,o.id';
  const items=(await db.query(`${select} WHERE o.workspace_id=$1 AND ${where} ORDER BY ${order} LIMIT 30 OFFSET $${args.length+1}`,[...args,(page-1)*30])).rows;
  const detail=selected?(await db.query(`${select} WHERE o.workspace_id=$1 AND o.id=$2`,[ws,selected])).rows[0]??null:null;
@@ -100,7 +102,11 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const allowance=await readAllowance(db,ws,settings),dailyUsed=allowance.daily/1e6;
  const health=await readHealth(db,ws,saved,settings,allowance);
  const connection=await connectionStatus(db,ws);
- for(const item of [...items,...(detail?[detail]:[])]){
+ const visible=[...items,...(detail?[detail]:[])];
+ const previews=admin&&settings.previous_pair&&boundedPair(settings)&&settings.enabled&&settings.batch_test_id&&connection?.attempts[0]?.id===settings.batch_test_id
+   ? await reviewPreviews(db,ws,visible.map(o=>o.id)):null;
+ for(const item of visible){
+   if(previews?.has(item.id))item.alexPreview=previews.get(item.id);
    if(item.contact_blocked){
      item.alert_reason='Contact declined or requester identity unverified. Do not contact.';
      item.score=0;item.draft='';

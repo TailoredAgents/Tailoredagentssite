@@ -1,5 +1,6 @@
 'use client';
 
+import {cohort,cohortMembers,needsControl} from '@/lib/intelligence/cohort';
 import {useState} from 'react';
 import Link from 'next/link';
 import {ArrowUpRight} from 'lucide-react';
@@ -66,25 +67,70 @@ export function SalesHistory({item,busy,action,canEdit,dirty}:Controls & {item:O
 export function ReviewedHandoff({item,data,busy,action}:Controls & {item:Opportunity;data:Workspace}) {
   const connection=data.grokAdmin, test=connection?.attempts[0], a=item.qualification?.assessment;
   const age=item.event_at?Date.now()-Date.parse(item.event_at):Infinity;
+  const preview=item.alexPreview;
+  const next=!!data.settings.previous_pair;
   if(!data.admin||!data.settings.enabled||!data.health.pairUntil||Date.parse(data.health.pairUntil)<=Date.now()
     ||!connection?.revision||connection.activeSince||!test?.test||test.status!=='accepted'||test.id!==data.settings.batch_test_id
     ||!data.settings.batch_sources?.includes(item.source_id)||!item.reviewed_at||item.contact_blocked||item.acknowledged_at
-    ||!['new','reviewing'].includes(item.status)||!item.event_at||age<0||age>900000
+    ||!['new','reviewing'].includes(item.status)||!item.event_at||age<0||!Number.isFinite(age)||item.handled_at
+    ||(next?(!preview||age>86400000):(age>900000
     ||Date.parse(item.event_at)<new Date(data.settings.batch_started_at!).getTime()
-    ||(item.score??0)<Math.max(85,data.settings.minimum_score)||a?.confidence!=='high'||!a.problem?.trim()
+    ||(item.score??0)<Math.max(85,data.settings.minimum_score)))||a?.confidence!=='high'||!a.problem?.trim()
     ||item.qualification?.suggestedComment!==item.draft||!item.draft.trim())return null;
   return <form className={styles.group} onSubmit={event=>{
     event.preventDefault();
-    const approved=new FormData(event.currentTarget).has('approve');
+    const form=new FormData(event.currentTarget);
+    const approved=form.has('approve');
     if(approved)void action({operation:'grok',connection:{kind:'reviewedPair',revision:connection.revision,
-      testId:test.id,opportunityId:item.id,opportunityRevision:item.revision,reviewedAt:item.reviewed_at,approved}});
+      testId:test.id,opportunityId:item.id,opportunityRevision:item.revision,reviewedAt:item.reviewed_at,approved,
+      ...(preview?{digest:preview.digest,verifiedOpen:form.has('open')}: {})}});
   }}>
     <h3>One private review for Alex</h3>
     <p>The routine receives the score, publication time, source and CRM links, problem and suggested reply. Verify the source, author and group rules first.</p>
-    <p>{a.problem}</p><blockquote>{item.draft}</blockquote>
+    {preview?<div key={preview.digest}>
+      <strong>{age<=1800000?'Priority · within 30 minutes':age<=21600000?'Open need · within six hours':'Exceptional need · verify again'}</strong>
+      <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(preview.payload,null,2)}</pre>
+      <label className={styles.assertion}><input type="checkbox" name="open" required/>I checked the current thread and requester. This is an unresolved buying need, permitted for private review, with no prior handling or prohibited participation.</label>
+    </div>:<><p>{a.problem}</p><blockquote>{item.draft}</blockquote></>}
     <label className={styles.assertion}><input name="approve" type="checkbox" required/>I checked for refusals and sensitive details and approve this exact internal draft for Alex. No contact with the poster.</label>
     <button disabled={busy}>Send this draft to Alex’s Grok</button>
   </form>;
+}
+
+export function CohortPilot({groups,busy,action,testId}:Controls & {groups:GroupSource[];testId?:string}){
+  const rows=cohortMembers(groups);
+  const ready=rows.every(Boolean)&&groups.every(g=>!g.enabled&&!g.authorized);
+  return <section className={'intel-panel '+styles.group}>
+    <h2>Review the six-group trial</h2>
+    <p>Starts 10–12 only. Three shared scans in 30 staffed minutes, up to $0.75 including AI. No backfill across gaps. Enter known public posts under 30 minutes old. Bookkeepers and Tax Pro Support require controls. For the other groups, leave both control fields blank only if none is known. Empty feeds are unverified. Missing controls or incomplete coverage stop further starts.</p>
+    {!ready&&<p>Check the six saved primary identities and revoke any active approvals first.</p>}
+    <form onSubmit={event=>{
+      event.preventDefault();
+      if(!ready)return;
+      const d=new FormData(event.currentTarget);
+      void action({operation:'startCohort',groups:rows.map((r,i)=>({id:r!.id,url:r!.url,reference:d.get('ref'+i),
+        control:d.get('post'+i)||undefined,minute:d.get('time'+i)?localISO(d.get('time'+i)):undefined,permitted:d.has('allow'+i)})),
+        evidence:d.get('evidence'),reviewed:d.has('reviewed'),approvePaidCohort:d.has('paid'),
+        minimumScore:Number(d.get('minimum')), ...(testId&&d.has('manual')?{reviewTestId:testId,privateReviewOnly:true}:{})});
+    }}>
+      {cohort.map(([key,,name],i)=><fieldset style={{minWidth:0}} key={key}>
+        <legend style={{overflowWrap:'anywhere'}}>{key} · {name}</legend>
+        <p style={{overflowWrap:'anywhere'}}>{rows[i]?.url??'Missing or changed identity'}</p>
+        <p>{rows[i]?.research_rules}</p>
+        <label>Permission reference for {key}<input name={'ref'+i} required minLength={5} maxLength={240}/></label>
+        <label>Public control post ID for {key}<input name={'post'+i} required={needsControl(key)} pattern="[0-9]{5,30}"/></label>
+        <label>Publication minute for {key} (local)<input type="datetime-local" name={'time'+i} required={needsControl(key)}/></label>
+        <label className={styles.assertion}><input type="checkbox" name={'allow'+i} required/>I verified public status, platform and group permission for Memo23 posts and returned comments, AI review and any private sharing for {key}.</label>
+      </fieldset>)}
+      <label>Prior receipts and approval reference<input name="evidence" required minLength={5} maxLength={240}/></label>
+      <label>Alex’s minimum score<input type="number" name="minimum" defaultValue={75} min={75} max={100} required/></label>
+      <p>Priority within 30 minutes. Check unresolved needs up to six hours. Through 24 hours require fit 90+ and buying intent 80+. Older posts require a new verified independent request.</p>
+      <label className={styles.assertion}><input type="checkbox" name="reviewed" required/>I reviewed nine starts, including incomplete coverage, and verified budget and staffing.</label>
+      {testId&&<label className={styles.assertion}><input type="checkbox" name="manual"/>Optional. I verified Alex received test {testId}, his private routine is review-only, and one administrator-reviewed draft is authorized.</label>}
+      <label className={styles.assertion}><input type="checkbox" name="paid" required/>I authorize up to three joint starts and $0.75 total for this window only. Automatic messages stay off.</label>
+      <button disabled={busy||!ready}>Start the paid six-group trial</button>
+    </form>
+  </section>;
 }
 
 export function PairPilot({groups,busy,action,testId}:Controls & {groups:GroupSource[];testId?:string}) {

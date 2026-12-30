@@ -35,6 +35,12 @@ export async function POST(request: Request) {
   )
     return privateJson({ ok: false }, 401);
   try {
+    const receipt=request.headers.get('x-ta-intelligence-receipt');
+    if(receipt!==null){
+      if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt))return privateJson({ok:false},400);
+      const intelligence=await runIntelligenceWorker(receipt);
+      return privateJson({ok:true,intelligence,more:false});
+    }
     // Operational deadlines run even if a reporting or paid-assistant lane is unavailable.
     const clientSuccess=await runClientSuccessWorker().catch(()=>{console.error('client_success_worker_failed');return {checked:0,created:0,held:1,disabled:false};});
     const clientAlerts=clientSuccessRemindersEnabled()?await runEmployeeNotificationWorker().catch(()=>({checked:0,failed:1,more:false})):null;

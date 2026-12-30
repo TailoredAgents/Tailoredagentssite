@@ -204,8 +204,8 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
           per post. The provider may omit replies or skip older posts outside the collection window.
         </p>
         {h.pairUntil ? (
-          <p>Reviewed batch · {m.adaptiveRuns - 6} / 3 additional attempts · {m.adaptiveRuns} lifetime starts.
-            Two groups only. ${h.pairCommitted.toFixed(4)} committed of $0.75 including AI. Ends by {new Date(h.pairUntil).toLocaleString()} local time.
+          <p>Reviewed batch · {m.adaptiveRuns - (h.cohort ? 9 : 6)} / 3 additional attempts · {m.adaptiveRuns} lifetime starts.
+            {h.cohort ? "Six groups" : "Two groups"} only. ${h.pairCommitted.toFixed(4)} committed of $0.75 including AI. Ends by {new Date(h.pairUntil).toLocaleString()} local time.
             Pausing ends this test and revokes both grants.</p>
         ) : h.pilot && (
           <p>
@@ -419,6 +419,8 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
                     <li key={i}>
                       <strong>{g.name}</strong> · {g.coverage || 'unverified'} · {g.returned} returned · {g.new}{' '}
                       new · {g.duplicates} repeated{g.rejected ? ` · ${g.rejected} invalid` : ''}
+                      {g.controlMatched===true?' · control verified':g.controlMatched===false?' · control missing or time mismatch':''}
+                      {g.missingText ? ` · ${g.missingText} missing post text, checkpoint held` : ''}
                       {g.skipped ? ` · ${g.skipped} skipped` : ''}
                       {g.returned >= r.depth
                         ? ' · reached the group result cap; coverage may be incomplete'

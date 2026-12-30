@@ -20,7 +20,7 @@ export async function POST(request:Request){return endpoint(async()=>{checkOrigi
  else if(v.operation==='source')await source(c,v);
  else if(v.operation==='authorizeSource')await authorizeSource(c,v);
  else if(v.operation==='resumeProvider')await resumeProvider(c,v);
- else if(v.operation==='startBatchPilot')await startBatchPilot(c,v);
+ else if(v.operation==='startBatchPilot'||v.operation==='startCohort')await startBatchPilot(c,v);
  else if(v.operation==='salesEvent')return json(await salesEvent(c,v));
  else if(v.operation==='review')await updateOpportunity(c,v);
  else if(v.operation==='prospect')return json({leadId:await prospect(c,v)});

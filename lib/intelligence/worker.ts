@@ -13,10 +13,10 @@ import { runGrokDelivery } from './grok-delivery';
 import { finishReview, reviewOrder } from './ingest';
 export { importPost } from './ingest';
 
-async function qualify() {
+async function qualify(receipt?:string) {
   if (!process.env.OPENAI_API_KEY) return false;
   const pool = getDatabasePool();
-  await pool.query(
+  if (!receipt) await pool.query(
     `UPDATE intelligence_opportunities SET
       qualification_status=CASE WHEN error_code='review_superseded' THEN 'pending' ELSE 'failed' END,
       error_code=CASE WHEN error_code='review_superseded' THEN NULL ELSE 'qualification_unknown' END,
@@ -26,7 +26,8 @@ async function qualify() {
   const job = await transaction(async (db) => {
     const o = (
       await db.query(
-        `SELECT o.*,s.focus,${refusalProjection} FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now() WHERE s.enabled AND o.canonical_post_id IS NOT NULL AND o.qualification_status='pending' AND o.status<>'dismissed' ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF o SKIP LOCKED`,
+        `SELECT o.*,s.focus,${refusalProjection} FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now() WHERE s.enabled AND ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id WHERE r.id=$1 AND r.workspace_id=o.workspace_id AND x.source_id=o.source_id AND r.status='completed'
+          AND g.last_dispatch_at=r.created_at AND o.evidence_discovered_at BETWEEN r.created_at AND r.updated_at)) AND o.canonical_post_id IS NOT NULL AND o.qualification_status='pending' AND o.status<>'dismissed' ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF o SKIP LOCKED`,[receipt??null],
       )
     ).rows[0];
     if (!o) return null;
@@ -85,12 +86,24 @@ async function qualify() {
   return true;
 }
 /** Bounded parallel qualification; the existing cron can drain another batch only after progress. */
-export async function runIntelligenceWorker() {
+export async function runIntelligenceWorker(receipt?:string) {
+  if (receipt!==undefined && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt)) throw Error('invalid receipt');
   if (process.env.LEAD_INTELLIGENCE_ENABLED !== 'true') return { checked: 0, more: false };
+  let waiting:string|undefined;
+  // This continuation cannot lease a new start, run alerts or invoke other integrations.
+  if(receipt) {
+    const touched=await collect(receipt,id=>{waiting=id});
+    if(waiting||!touched) return {checked:Number(touched),failed:0,more:false,receipt:waiting};
+    const results=await Promise.allSettled([qualify(receipt),qualify(receipt),qualify(receipt)]);
+    const reviewed=results.filter(r=>r.status==='fulfilled'&&r.value).length;
+    if (reviewed) await prepareGrokHandoffs(getDatabasePool(),receipt);
+    return {checked:reviewed,failed:results.filter(r=>r.status==='rejected').length,more:false,
+      receipt:reviewed===3?receipt:undefined};
+  }
   await getDatabasePool().query('UPDATE intelligence_settings SET last_worker_at=now() WHERE enabled');
   // Settle existing charges even when the workspace has paused collection/sending.
   await reconcileSmsCosts().catch(() => 0);
-  const scans = await Promise.allSettled([collect()]);
+  const scans = await Promise.allSettled([collect(undefined,id=>{waiting=id})]);
   const results = [...scans, ...(await Promise.allSettled([qualify(), qualify(), qualify()]))];
   // Independent local bookkeeping must not block the SMS lane or undo
   // a completed review or provider charge. A later pass can repair staging.
@@ -101,6 +114,7 @@ export async function runIntelligenceWorker() {
       .catch(() => null),
   ]);
   return {
+    receipt: waiting,
     checked: (grok?.staged ?? 0) + Number(!!grok?.sent) + results.filter((r) => r.status === 'fulfilled' && r.value).length + Number(alert),
     failed: Number(grok === null) + results.filter((r) => r.status === 'rejected').length,
     more: alert || !!grok?.sent || results.slice(1).every((r) => r.status === 'fulfilled' && r.value === true),

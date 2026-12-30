@@ -3,7 +3,7 @@ import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { reserve } from './service';
 import { collectionHours, collectionWindowOpen, nextCollectionAt } from './collection-policy';
-import { adaptiveDecision, batch, collectionHold } from './adaptive';
+import { adaptiveDecision, batch, collectionHold, staffed } from './adaptive';
 
 export type Source = { id: string; url: string };
 export type Job = {
@@ -83,6 +83,15 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   }
   const pilot = !s.pilot_reviewed_at;
   const pair: string[] | null = pilot ? s.batch_sources : null;
+  const cohort=pair?.length===6;
+  if(cohort && (!staffed(now)||now>=s.batch_until||!s.previous_pair||pair.filter(id=>s.cohort_controls?.[id]).length<2)){
+    await block('batch_pair_not_ready');
+    return;
+  }
+  if(cohort && Object.values(s.cohort_controls).some(control=>Date.parse((control as {minute:string}).minute)<now.getTime()-59*60000)) {
+    await block('batch_receipt_review');
+    return;
+  }
   if (pilot) {
     const counts = (
       await db.query(
@@ -94,7 +103,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
         [ws],
       )
     ).rows[0];
-    if (Number(counts.starts) >= (pair ? 9 : 6) || (!pair && Number(counts.groups) > 3 && Number(counts.starts) > 0)) {
+    if (Number(counts.starts) >= (cohort ? 12 : pair ? 9 : 6) || (!pair && Number(counts.groups) > 3 && Number(counts.starts) > 0)) {
       await db.query("UPDATE intelligence_settings SET provider_block='pilot_review' WHERE workspace_id=$1", [ws]);
       return;
     }
@@ -103,7 +112,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
       return;
     }
     if (pair) {
-      // The next start needs settled charges and both previous coverage receipts.
+      // Every source must be covered before another joint start.
       const unsafe = await db.query(`SELECT 1 WHERE EXISTS (
         SELECT 1 FROM intelligence_spend WHERE workspace_id=$1 AND created_at >= $2
           AND actual_micros IS NULL AND reserved_micros>0
@@ -111,7 +120,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
         SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=$1 AND r.created_at >= $2
           AND (r.status<>'completed' OR r.error_code IS NOT NULL OR
             (SELECT count(*) FROM intelligence_run_sources x WHERE x.run_id=r.id
-              AND x.source_id=ANY($3::uuid[]) AND x.coverage='covered')<>2)
+              AND x.source_id=ANY($3::uuid[]) AND x.coverage='covered')<>cardinality($3::uuid[]))
       )`,[ws,s.batch_started_at,pair]);
       if (unsafe.rowCount) {
         await block('batch_receipt_review');
@@ -145,6 +154,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
       [ws, s.adaptive, s.minimum_score],
     )
   ).rows;
+  const boundary=new Date(now.getTime()-30*60000);
   const plans = due.map((g) => ({
     id: String(g.id),
     url: String(g.url),
@@ -163,7 +173,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
         estimatedMicros: Number(g.micros),
         checkpoint: g.checkpoint_at,
         first: g.first_window_at,
-        restart: g.restart_since,
+        restart: cohort && (!g.restart_since || g.restart_since<boundary) ? boundary : g.restart_since,
       },
       now,
     ),
@@ -175,8 +185,19 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
       [invalid.map((p) => p.id)],
     );
   }
+  if(cohort){
+    // A new authorization opens a fresh monitoring window. Mark any gap
+    // explicitly and do not advance the original checkpoint until covered.
+    for (const plan of plans) {
+      if (plan.checkpoint && plan.checkpoint<boundary && plan.since===boundary) {
+        plan.gapFrom=plan.checkpoint;
+        plan.gap=true;
+      }
+      plan.depth=Math.max(32,plan.depth);
+    }
+  }
   const selected = s.adaptive ? batch(plans.filter((p) => !p.invalid)) : plans.slice(0, 25);
-  if (pair && (!s.adaptive || selected.length!==2 || !selected.every(g=>pair.includes(g.id)))) {
+  if (pair && (!s.adaptive || selected.length!==pair.length || !selected.every(g=>pair.includes(g.id)))) {
     await block('batch_pair_not_ready');
     return;
   }
