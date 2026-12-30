@@ -26,6 +26,10 @@ Preview titles, descriptions and images use current published profile details. A
 November 1 preview verification: all three PNGs rendered at 1200 × 630 and were visually inspected; crawler-style requests returned personalized Open Graph and Twitter metadata in the HTML head without JavaScript. Applebot, Twitterbot and WhatsApp user agents were checked, as were the permanent redirect, unchanged homepage metadata and an unknown-profile 404. These are server/image checks, not a guarantee that every recipient’s messaging app displays or refreshes a preview.
 
 
+## Alex discovery calls
+
+[Alex’s local booking review](ALEX_BOOKING.md) uses dedicated hours and explicit publication. The automatic four-profile hours below do not apply to Alex. The staged card has a company email and no phone field. The direct page handles explicit consent, callback number, visitor time zone and status recovery.
+
 ## Shared booking calendar
 
 `/dashboard/calendar` is the internal team calendar, linked from Daily work and Smart Cards. Austin approved automatic **8 AM–7 PM Eastern, seven days a week** for Austin, Devon and Jeffrey. Migration `0040_recurring_booking_hours.sql` saves this repeating schedule; `0044_conner_smart_card.sql` adds Conner to the same hours. Thirty-minute consultations start every half hour, with the last starting at 6:30 PM and ending at 7 PM. No manual publication is needed. Availability is renewed through 90 Eastern calendar dates ahead when the calendar or public availability is read; it is not a one-time batch and needs no separate cron service. Public bookings retain the two-hour notice and 90-day horizon.

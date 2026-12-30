@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 30, 2026 · Alex booking, isolated review** — [Sales booking and EDITH contract](ALEX_BOOKING.md) adds migration 0118, a hidden Smart Card, confirmed discovery hours, assigned-lead OAuth tools and replayable outcomes. No push or activation until the trial ends and rollout is approved. Recheck the combined prospecting migration and main history first.
+
 **December 30, 2026 · Social Opportunities after the pair** — Production `34d1717` completed nine lifetime starts. The pair cost $0.0808 with AI, covered five of six windows and produced no qualified opportunity. At closeout processing was paused, zero groups were authorized and delivery was off. The [six-group validation](SOCIAL_ROLLOUT.md#six-group-validation) and migration 0116 are local only. The proposal preserves prior history, introduces same-run receipt checks, identifies missing text and requires human review for one optional private draft. Release, six permissions, paid collection and any handoff require new approval.
 
 **December 30, 2026 · Two-group test, local only** — [Reviewed pair](SOCIAL_ROLLOUT.md#reviewed-pair) adds a one-time, 30-minute continuation after six shared starts. The existing dispatcher still batches by compatible depth and window. Migration 0115 is required. Three additional starts and $0.75 of combined reservations and settled use are the ceilings. A single manually reviewed internal handoff requires separate permission. No extra paid run, delivery, migration or deployment follows from this source change.

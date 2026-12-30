@@ -1,5 +1,7 @@
 # Operations assistant setup and release notes
 
+For the isolated Alex scheduling change, see [sales-only OAuth and the existing EDITH calendar read](ALEX_BOOKING.md). Keep the scheduling and outcome permissions separate and disabled pending approval. Never use normal Operations authority for Alex’s Grok scheduling connector.
+
 Recommendations 1–5 are implemented and locally verified. See the [release record and partner handoff](OPERATIONS_ASSISTANT_RELEASE.md) for actual production state and the remaining Mail, employee SMS and iPhone acceptance gates. The capability inventory also tracks the broader deferred backlog.
 
 The [employee-assistant plan](OPERATIONS_ASSISTANT_PLAN.md) covers reliable assignments and employee SMS, native iPhone push, documents, shared knowledge, proactive follow-up and complete chat communications. The dated sections below retain the evidence for each increment. External application integrations are deferred.

@@ -30,6 +30,7 @@ export async function changeCardSettings(context:DashboardContext,form:FormData)
   await db.query('BEGIN');try{await cardAccess(context,true,db);}catch{throw new CardSettingsError('Only active owners and administrators can change Smart Cards.');}
   const action=String(form.get('operation'));
   if(action==='profile'){
+   if(form.get('slug')==='alex')throw new CardSettingsError('Use Alex’s dedicated scheduling controls.');
    const data=profileSchema.parse({...Object.fromEntries(form),published:form.get('published')==='on'});
    const current=(await db.query('SELECT updated_at FROM smart_card_profiles WHERE workspace_id=$1 AND slug=$2 FOR UPDATE',[context.workspace.id,data.slug])).rows[0];
    if(!current)throw new CardSettingsError('Profile unavailable.');
@@ -45,6 +46,7 @@ export async function changeCardSettings(context:DashboardContext,form:FormData)
    if(!(await db.query('SELECT 1 FROM smart_card_profiles WHERE workspace_id=$1 AND slug=$2',[context.workspace.id,profile])).rowCount)throw new CardSettingsError('Profile unavailable.');
    const current=(await db.query('SELECT active,profile_slug FROM smart_cards WHERE workspace_id=$1 AND code=$2 FOR UPDATE',[context.workspace.id,code])).rows[0];
    if(!current)throw new CardSettingsError('Card unavailable.');
+   if(code==='alex-personal')throw new CardSettingsError('Use Alex’s dedicated scheduling controls.');
    if((form.has('expectedActive')&&current.active!==(form.get('expectedActive')==='on'))||(form.has('expectedProfile')&&current.profile_slug!==form.get('expectedProfile')))throw new CardSettingsError('This card changed. Read it again before editing.');
    savedCode=code;
    const updated=await db.query('UPDATE smart_cards SET active=$3,profile_slug=$4 WHERE workspace_id=$1 AND code=$2 RETURNING code',[context.workspace.id,code,form.get('active')==='on',profile]);if(!updated.rowCount)throw new CardSettingsError('Card unavailable.');

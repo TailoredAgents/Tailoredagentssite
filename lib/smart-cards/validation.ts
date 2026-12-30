@@ -11,7 +11,7 @@ export const chatSchema=attributionSchema.extend({requestId:z.uuid(),sessionId:z
 export const eventSchema=attributionSchema.extend({id:z.uuid(),sessionId:z.uuid(),event:z.enum(['visit','contact_download','phone_click','email_click','assistant_open','inquiry_open','work_click','demo_open','calculator_use'])});
 export function vcard(profile:{display_name:string;title:string;email:string;phone:string;slug:string}) {
   const escape=(v:string)=>v.replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/;/g,'\\;').replace(/,/g,'\\,');
-  const lines=['BEGIN:VCARD','VERSION:3.0',`FN:${escape(profile.display_name)}`,`N:;${escape(profile.display_name)};;;`,'ORG:Tailored Agents',`TITLE:${escape(profile.title)}`,`EMAIL;TYPE=WORK:${escape(profile.email)}`,`TEL;TYPE=WORK,VOICE:${escape(profile.phone)}`,`URL:https://www.tailoredagents.com/c/${profile.slug}`,'END:VCARD'];
+  const lines=['BEGIN:VCARD','VERSION:3.0',`FN:${escape(profile.display_name)}`,`N:;${escape(profile.display_name)};;;`,'ORG:Tailored Agents',`TITLE:${escape(profile.title)}`,`EMAIL;TYPE=WORK:${escape(profile.email)}`,...(profile.phone?[`TEL;TYPE=WORK,VOICE:${escape(profile.phone)}`]:[]),`URL:https://www.tailoredagents.com/c/${profile.slug}`,'END:VCARD'];
   // Fold by UTF-8 bytes, preserving Unicode code points and the 75-octet limit.
   return lines.map(line=>{let out='',width=0;for(const ch of line){const bytes=new TextEncoder().encode(ch).length;if(width+bytes>75){out+='\r\n ';width=1;}out+=ch;width+=bytes;}return out;}).join('\r\n')+'\r\n';
 }

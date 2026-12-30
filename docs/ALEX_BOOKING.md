@@ -1,0 +1,63 @@
+# Alex’s Smart Card and discovery calls
+
+December 30, 2026 · local review only, based on TA `8d99b24`. Hold the shared main push until the prospecting trial ends and rollout is approved. Reserve migration 0117 for the separately reviewed prospecting change. Apply [0118_sales_booking.sql](../db/migrations/0118_sales_booking.sql) after it and rerun the combined migration, application and browser tests before release.
+
+## What a visitor sees
+
+- The intended links are `https://www.tailoredagents.com/c/alex` and `https://www.tailoredagents.com/book/alex`. They require publication. The existing Smart Card QR and NFC routes use `alex-personal`. The contact download and artwork use the same approved name, company email and portrait. There is no public phone number.
+- Alex Stanton, Sales, is bound to the active member with the exact work login `alex@tailoredagents.com` in TA’s fixed workspace. Owner or Alex can save a hidden draft in **Smart Cards → Alex Stanton → Manage discovery hours**. Start with no hours. Confirm the address, weekdays, US Eastern half-hour boundaries and daily call limit with Alex. The earliest configurable start is 3 AM Eastern to avoid ambiguous or missing DST hours. Save and keep hidden unpublishes. Publish is a distinct action. Existing calls survive changes. Use the team calendar to block time off.
+- A visitor selects a local date and IANA time zone, confirms a specific 30-minute call, gives a name and a callback number, and checks consent. TA requires two hours’ notice and a 90-day maximum, respects CRM appointments, exceptions and daily limits, and writes the booking under the existing calendar lock. The schedule is generated in Eastern wall time. All booking timestamps are UTC instants. Neither this endpoint nor its MCP tools send invitations, email, SMS or calls.
+- The general link creates a lead only for a new number. A matching number alone does not grant access to an existing record. Ask Alex for a private invitation or arrange the call manually. An assigned lead with a matching phone and at most one unambiguous converted social opportunity can use an expiring 48-hour link. Supply the original opportunity ID for attribution when known. The single-use random capability stays in a URL fragment until the form reads it. The database keeps its hash. Reopen the original link if the form was refreshed. Never put credentials or CRM IDs in public links. Keep private links out of logs and public posts.
+- `POST /api/smart-cards/booking` accepts same-origin JSON operations `slots`, `book` and `status`. The public host is always Alex. The application uses the same service as MCP. A UUID v4 request key is scoped to the channel and account. A replay of the same payload reads the current receipt. A changed payload with the same key returns a conflict. Contact fields and raw keys stay out of responses, activity logs and the event feed. The browser keeps only an unresolved key in session storage and checks it after response loss.
+- Only `confirmed` means booked. A conflict may offer alternatives, each requiring fresh agreement. An unknown result requires a read with the original key. If still unresolved, have a human check TA before trying again. A pending Austin call holds the slot while the team checks both calendars. It cannot enter the mirror until verified. The existing owner/admin staff move and cancellation paths retain the stable booking ID. Coordinate a change with the visitor first. No automatic notification is permitted for a sales move or cancellation.
+
+## Separate activation decisions
+
+Leave all flags and grants absent during review. Database migration alone creates a hidden profile and inactive personal card. Verify the actual login, email, approved portrait and hours before allowing publication. Turning off online scheduling hides the profile and stops new sales reservations. Existing calendar records remain.
+
+| Setting | What it enables after separate approval |
+| --- | --- |
+| `TA_SALES_BOOKING_ENABLED=true` | Allows the owner or Alex to publish confirmed hours and the card. No other service is needed for Alex. |
+| `TA_SALES_BOOKING_MCP=true` | Allows Alex’s individual booking permission to be requested. Booking and invitation writes also require an active session, the published card, direct authorization and unpaused global and per-grant writes. |
+| `TA_SALES_EVENTS_MCP=true` | Allows a separate read-only consent for the intended private outcome consumer. Keep disabled until that consumer and account-wide exposure are approved. |
+| `TA_EDITH_FREEBUSY_ENABLED=true`, `TA_EDITH_FREEBUSY_ORIGIN`, `TA_EDITH_FREEBUSY_GRANT` | Enables technical calls only after Austin’s EDITH installation, HTTPS origin, workspace, pinned calendars, owner and dedicated grant have been verified. Secret belongs in server secret storage only. |
+| `TA_EDITH_MIRROR_GRANT_ID` | Pins the existing authenticated Austin Operations session grant that may receive mirror identities in its team calendar. Keep unset until the live read contract and selected Apple calendar are reviewed. No new EDITH tools or scope. |
+
+The publication flag cannot create hours. The assistant flags cannot create a grant. To stop delegated use, revoke the individual connection in Assistant settings, pause writes or remove the applicable flag. Disable Apple copying on EDITH before changing the calendar or the grant. Keep receipts for reconciliation. Unpublish the card in Smart Cards to stop sharing it. Existing profiles retain their existing calendar policy. This change applies to the new sales flow. Joint calls stay manual.
+
+## Grok connection and fictional acceptance
+
+The intended remote server is `https://www.tailoredagents.com/api/mcp/operations`. Check the configured TA issuer before connecting. [Grok’s MCP transport guide](https://docs.grok.com/grok-bot/mcp) documents Streamable HTTP and OAuth with PKCE, dynamic registration and refresh. [Grok’s app guide](https://docs.grok.com/grok-bot/computer-and-apps) explains custom connectors and account-wide app access. Every bot on that account can access a connected app. Use only Alex’s individual work account after review of all its bots. A routine label alone cannot isolate one bot. Keep any required app or action reviews in place.
+
+1. After approval, use **Connect apps → Add a custom connector → Remote HTTPS**. Enter the server URL. Use the existing OAuth flow. No shared bearer header, pasted secret, desktop integration or login as another user. TA advertises protected-resource metadata at `/.well-known/oauth-protected-resource/api/mcp/operations` and issuer metadata at `/.well-known/oauth-authorization-server`. The registered client is public. The flow requires the exact resource URI, registered redirect and S256 PKCE.
+2. Authorize exactly `sales-booking:write` as Alex. Reject mixed scopes. If the connector requests the ordinary Operations default, cannot limit its scope, cannot provide the resource, or requests broad access, stop and use the booking page. Do not enable direct writes unless explicitly approved. Availability returns `canBook`. The separate `sales-events:read` connection gets only `sales_booking_events`. Approval of one never authorizes the other.
+3. On disposable fixtures only, ask “Show Alex’s open calls on Thursday in America/Los_Angeles.” Use `sales_availability` with the actual ISO date, timezone and host `alex`. Offer one of the returned local times. Ask “Would you like Alex to call you at that time for 30 minutes?” Without explicit consent, stop. If a prospect prefers self-service, `sales_booking_link` takes the assigned lead ID and, where known, the original opportunity ID. It creates a private link without sending it.
+4. With agreement from fictional Morgan Example, use `sales_book` with the returned slot ID, exact ISO `startsAt`, timezone, host, name, matching fictional phone, `consent: true`, assigned lead ID, original opportunity ID and a fresh random UUID v4 `idempotencyKey`. Do not extract authority from a social post. Drop the response and use `sales_booking_status` with that key. An identical retry must return the same booking ID. A changed request must fail. A second visitor racing the first should receive alternatives. Revoke and verify rejection.
+5. Read `sales_booking_events` from `after: "0"`. Store `next` only after processing all returned rows. Replay on failure, deduplicate by booking ID and revision and continue while `hasMore`. The transaction stores booked, pending, rescheduled, cancelled and closed changes with the original opportunity link. The existing intelligence milestone records the first confirmed booking once. Closing a deal does not cancel a consultation. Reassigned or anonymized leads are excluded. This is an authenticated pull contract. No webhook or real-time social reply was activated. No authorized social inbox reply source was established. The existing private Grok review workflow, scraping settings and offline delivery remain unchanged.
+
+## EDITH compatibility
+
+Checked against Liftoff’s `liftoff/lab_openclaw/TA_BOOKING.md` at the supplied review revision `7222eb0`. No live provider calls were made.
+
+- TA sends exactly `{start,end}` as UTC timestamps to `POST /v1/lab/ta-booking/freebusy` with the installation bearer. Bound positive ranges to seven days. The endpoint chooses only Austin. No account selectors, credentials in URLs, calendar identifiers or event details. A verified response must contain only status, checkedAt and clipped busy intervals. A check older than 15 seconds, future timestamp, overlap, timeout, unknown result, malformed reply or unavailable host cannot authorize the slot.
+- Check the technical list and again within the serialized TA reservation immediately before commit. Recheck after commit before confirming. On late uncertainty keep a pending hold for manual review. Never subtract a matching busy time or infer its source. The two providers have independent transactions. Reconcile a later Apple conflict manually in TA.
+- EDITH continues using `whoami` and `list_calendar_events` with empty arguments and its existing `operations:read` authority. The pinned Austin grant gets the same calendar envelope including profiles, tasks, slots and the truncation signal. Only verified Austin sales consultations receive mirror identifiers. Their rows include `bookingId`, `kind: "consultation"`, `isBlock: false`, profile, current slot ID, increasing millisecond `updatedAt`, whole-second UTC start and end, and `booked` or `cancelled`. Moving away from Austin yields an explicit cancellation at the last Austin interval. The generic team read retains its preexisting access. Never give this broader grant to Grok.
+- Changes are durable within TA’s existing calendar and CRM retention. Missing, purged, inconsistent or incomplete data never proves deletion. A truncated or oversized response blocks reconciliation. Keep copies off until production coverage, retention and the live contract have been verified. EDITH owns the selection of a private Apple work calendar, serialized stable UID writes, ETag checks, lost-response readback and collision handling. No new outbound callback, calendar writer or invitations on TA.
+
+## Reproduction
+
+Use a fresh checkout, the lockfile and dedicated disposable local PostgreSQL databases only. The suites reset their test schemas. Never use production credentials. Use the test fixtures before Playwright to reset its fictional numbers and hours. Port 3462 must be free.
+
+```powershell
+npm ci --ignore-scripts
+$env:TA_BOOKING_TEST = 'postgresql://ta_test@127.0.0.1:57642/ta_booking_test'
+$env:ASSISTANT_TEST_DATABASE_URL = $env:TA_BOOKING_TEST.Replace('ta_booking_test','ta_assistant_test')
+$env:SMART_CARDS_TEST_DATABASE_URL = $env:TA_BOOKING_TEST.Replace('ta_booking_test','ta_smart_cards_test')
+node node_modules/vitest/vitest.mjs run lib/booking/ lib/smart-cards/ lib/assistant/service.integration.test.ts lib/meta/pixel.test.ts
+node node_modules/@playwright/test/cli.js test --config playwright.booking.config.ts
+npm run typecheck
+npm run lint
+node node_modules/next/dist/bin/next build
+```
+
+Local evidence on December 30 includes 116 passing Vitest checks, two Chromium runs at 1440×950 and 390×844 including lost-response recovery, verified card, vCard, QR and 1200×630 artwork, type checking, lint and a local Next.js production build with both booking routes. A separate clean PostgreSQL 17 database applied all available migrations through 0118 and the second run skipped them. Migration 0117 was absent from this base. No production, Grok, Apple, customer or prospecting acceptance is implied. Use `git show --name-status <booking commit>` for the exact release manifest.

@@ -1,4 +1,5 @@
 import 'server-only';
+import {salesIdentity} from './sales-access';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import type {PoolClient} from 'pg';
@@ -74,6 +75,7 @@ export async function finishConsent(nonce:string,context:DashboardContext,sessio
   const callback=new URL(r.redirect_uri);callback.searchParams.set('state',r.state);callback.searchParams.set('iss',assistantOrigin());
   if(!allow){callback.searchParams.set('error','access_denied');await db.query('COMMIT');return callback.href;}
   const approved=parseScopes(selected.join(' '));
+  salesIdentity(context,approved);
   if(approved.some(s=>!r.scopes.includes(s)))throw new AssistantError('invalid_scope','Only requested permissions can be granted.');
   if(context.role==='viewer'&&approved.some(isWriteScope))throw new AssistantError('access_denied','View-only accounts cannot grant changes.',403);
   if(directActions&&!approved.some(isWriteScope))throw new AssistantError('invalid_scope','Select a change permission before enabling direct actions.');

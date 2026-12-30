@@ -154,7 +154,7 @@ export function BookingCalendar({
         person: s.person,
         title:
           s.title ??
-          (s.status === "booked"
+          (s.status === "pending" ? "Hold · verify with Austin" : s.status === "booked"
             ? `Call · ${s.name ?? "Client"}`
             : s.status === "open"
               ? "Extra availability"
@@ -398,9 +398,9 @@ export function BookingCalendar({
                 <p key={p.slug}>
                   <strong>{p.display_name.split(" ")[0]}</strong> ·{" "}
                   {Math.floor(p.opens_minute! / 60) % 12 || 12}
-                  {p.opens_minute! >= 720 ? " PM" : " AM"}–
+                  {p.opens_minute! % 60 ? ":30" : ""}{p.opens_minute! >= 720 ? " PM" : " AM"}–
                   {Math.floor(p.closes_minute! / 60) % 12 || 12}
-                  {p.closes_minute! >= 720 ? " PM" : " AM"} daily
+                  {p.closes_minute! % 60 ? ":30" : ""}{p.closes_minute! >= 720 ? " PM" : " AM"} {p.sales_days?.map(day=>["","Mon","Tue","Wed","Thu","Fri","Sat","Sun"][day]).join(", ")??"daily"}
                 </p>
               ))}
             <p>
@@ -934,16 +934,16 @@ export function BookingCalendar({
             ) : null}
             {detailSlot &&
             data.canEdit &&
-            ["open", "booked"].includes(detailSlot.status) ? (
+            ["open", "booked", "pending"].includes(detailSlot.status) ? (
               <details>
                 <summary>
-                  {detailSlot.status === "booked"
+                  {detailSlot.status !== "open"
                     ? "Cancel consultation…"
                     : "Remove extra opening…"}
                 </summary>
                 <CalendarForm
                   label={
-                    detailSlot.status === "booked"
+                    detailSlot.status !== "open"
                       ? "Cancel consultation"
                       : "Remove opening"
                   }
@@ -952,7 +952,7 @@ export function BookingCalendar({
                   <input
                     type="hidden"
                     name="operation"
-                    value={detailSlot.status === "booked" ? "cancel" : "close"}
+                    value={detailSlot.status !== "open" ? "cancel" : "close"}
                   />
                   <input type="hidden" name="id" value={detailSlot.id} />
                   <input
@@ -960,7 +960,7 @@ export function BookingCalendar({
                     name="expectedUpdatedAt"
                     value={detailSlot.updatedAt}
                   />
-                  {detailSlot.status === "booked" ? (
+                  {detailSlot.status !== "open" ? (
                     <label className="tc-check">
                       <input name="contacted" type="checkbox" required />I have
                       contacted the client about cancelling. No notification

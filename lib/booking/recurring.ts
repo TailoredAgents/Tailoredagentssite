@@ -11,7 +11,7 @@ export async function fillRecurringSlots(db:PoolClient,workspace:string){
  FROM booking_schedules r
  CROSS JOIN LATERAL generate_series(GREATEST(COALESCE(r.generated_through+1,(now() AT TIME ZONE 'America/New_York')::date),(now() AT TIME ZONE 'America/New_York')::date)::timestamp,((now() AT TIME ZONE 'America/New_York')::date+90)::timestamp,interval '1 day') d(day)
  CROSS JOIN LATERAL generate_series(r.opens_minute,r.closes_minute-r.slot_minutes,r.slot_minutes) m(minute)
- WHERE r.workspace_id=$1
+ WHERE r.workspace_id=$1 AND (r.sales_days IS NULL OR extract(isodow from d.day)::int=ANY(r.sales_days))
  ON CONFLICT(workspace_id,profile_slug,starts_at) WHERE recurring DO NOTHING`,[workspace]);
  await db.query(`UPDATE booking_schedules SET generated_through=(now() AT TIME ZONE 'America/New_York')::date+90 WHERE workspace_id=$1 AND (generated_through IS NULL OR generated_through<(now() AT TIME ZONE 'America/New_York')::date+90)`,[workspace]);
 }

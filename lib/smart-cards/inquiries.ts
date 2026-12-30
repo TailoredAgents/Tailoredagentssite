@@ -13,6 +13,7 @@ import {CardError} from './http';
 export async function saveCardInquiry(raw:unknown){
  const result=inquirySchema.safeParse(raw);if(!result.success)throw new CardError('Please enter your name, a valid email, and permission to contact you.');
  const v=result.data;
+ if(v.profile==='alex'&&v.slotId)throw new CardError('Choose your time at /book/alex.',409);
  if(v.website||Date.now()-v.startedAt<2000||v.startedAt>Date.now())throw new CardError('Please review your details and try again.');
  const profile=await validateCardSource(v.profile,v.card);
  const campaign=campaignDetails(profile.campaign);

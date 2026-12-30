@@ -4,13 +4,16 @@ import type { DashboardContext } from '@/lib/dashboard/data';
 import { CARD_WORKSPACE, type Card, type CardProfile } from './types';
 import { slugSchema,codeSchema } from './validation';
 export const publicColumns='slug,display_name,title,email,phone,intro,published';
+const visibleAlex=` AND (p.slug<>'alex' OR ($3 AND p.login_email='alex@tailoredagents.com' AND EXISTS(
+ SELECT 1 FROM workspace_memberships m JOIN "user" u ON u.id=m.user_id JOIN workspaces w ON w.id=m.workspace_id
+ WHERE w.id=p.workspace_id AND w.status='active' AND m.role='member' AND m.status='active' AND lower(u.email)=p.login_email)))`;
 export async function getCardProfile(slug:string) {
   if(!slugSchema.safeParse(slug).success)return null;
-  return (await getDatabasePool().query<CardProfile>(`SELECT ${publicColumns} FROM smart_card_profiles WHERE workspace_id=$1 AND slug=$2 AND published`,[CARD_WORKSPACE,slug])).rows[0]??null;
+  return (await getDatabasePool().query<CardProfile>(`SELECT ${publicColumns} FROM smart_card_profiles p WHERE workspace_id=$1 AND slug=$2 AND published${visibleAlex}`,[CARD_WORKSPACE,slug,process.env.TA_SALES_BOOKING_ENABLED==='true'])).rows[0]??null;
 }
 export async function resolveCard(code:string) {
   if(!codeSchema.safeParse(code).success)return null;
-  return (await getDatabasePool().query<Card>(`SELECT c.code,c.profile_slug,c.label,c.kind,c.active,c.campaign FROM smart_cards c JOIN smart_card_profiles p ON p.slug=c.profile_slug AND p.workspace_id=c.workspace_id WHERE c.workspace_id=$1 AND c.code=$2 AND c.active AND p.published`,[CARD_WORKSPACE,code])).rows[0]??null;
+  return (await getDatabasePool().query<Card>(`SELECT c.code,c.profile_slug,c.label,c.kind,c.active,c.campaign FROM smart_cards c JOIN smart_card_profiles p ON p.slug=c.profile_slug AND p.workspace_id=c.workspace_id WHERE c.workspace_id=$1 AND c.code=$2 AND c.active AND p.published${visibleAlex}`,[CARD_WORKSPACE,code,process.env.TA_SALES_BOOKING_ENABLED==='true'])).rows[0]??null;
 }
 export async function validateCardSource(profile:string,card?:string) {
   const person=await getCardProfile(profile);

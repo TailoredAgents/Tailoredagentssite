@@ -1,4 +1,6 @@
 import 'server-only';
+import {technicalHost,verifiedTechnicalSlots} from './edith';
+import {verifyAustinReservation} from './sales';
 import {z} from 'zod';
 import type {DashboardContext} from '@/lib/dashboard/data';
 import {getDatabasePool,insertAuditLog} from '@/lib/dashboard/db';
@@ -11,11 +13,11 @@ export type BookingAfterSave=(db:PoolClient,id:string)=>Promise<{notificationId:
 
 const revision=z.iso.datetime({offset:true});
 export const bookConsultationSchema=z.object({leadId:z.uuid(),expectedLeadUpdatedAt:revision,profile:z.enum(['austin','jeffrey','devon','conner']),slotId:z.uuid()});
-export const moveConsultationSchema=z.object({bookingId:z.uuid(),expectedUpdatedAt:revision,profile:z.enum(['austin','jeffrey','devon','conner']),slotId:z.uuid()});
+export const moveConsultationSchema=z.object({bookingId:z.uuid(),expectedUpdatedAt:revision,profile:z.enum(['alex','austin','jeffrey','devon','conner']),slotId:z.uuid()});
 type Entry={event_title:string|null;event_kind:string|null;event_location:string;event_notes:string;all_day:boolean;id:string;profile:string;person:string;status:string;starts_at:Date;ends_at:Date;updated_at:Date;leadId:string|null;name:string|null;phone:string|null;email:string|null};
 export async function getCalendarEntry(context:DashboardContext,id:string){
  await cardAccess(context);z.uuid().parse(id);
- const row=(await getDatabasePool().query<Entry>(`SELECT s.event_title,s.event_kind,s.event_location,s.event_notes,s.all_day,s.id,s.profile_slug profile,p.display_name person,s.status,s.starts_at,s.ends_at,s.updated_at,l.id "leadId",l.name,l.phone,l.email FROM booking_slots s JOIN smart_card_profiles p ON p.workspace_id=s.workspace_id AND p.slug=s.profile_slug LEFT JOIN leads l ON l.id=s.lead_id AND l.workspace_id=s.workspace_id AND l.anonymized_at IS NULL WHERE s.workspace_id=$1 AND s.id=$2`,[context.workspace.id,id])).rows[0];
+ const row=(await getDatabasePool().query<Entry>(`SELECT s.event_title,s.event_kind,s.event_location,s.event_notes,s.all_day,s.id,s.profile_slug profile,p.display_name person,CASE WHEN EXISTS(SELECT 1 FROM sales_bookings sb WHERE sb.slot_id=s.id AND sb.status='pending') THEN 'pending' ELSE s.status END AS status,s.starts_at,s.ends_at,s.updated_at,l.id "leadId",l.name,l.phone,l.email FROM booking_slots s JOIN smart_card_profiles p ON p.workspace_id=s.workspace_id AND p.slug=s.profile_slug LEFT JOIN leads l ON l.id=s.lead_id AND l.workspace_id=s.workspace_id AND l.anonymized_at IS NULL WHERE s.workspace_id=$1 AND s.id=$2`,[context.workspace.id,id])).rows[0];
  if(!row)return null;
  return {title:row.event_title,kind:row.event_kind,location:row.event_location,notes:row.event_notes,allDay:row.all_day,id:row.id,profile:row.profile,person:row.person,status:row.status,startsAt:row.starts_at.toISOString(),endsAt:row.ends_at.toISOString(),updatedAt:row.updated_at.toISOString(),leadId:row.leadId,name:row.name,phone:row.phone,email:row.email};
 }
@@ -27,6 +29,12 @@ export async function bookConsultation(context:DashboardContext,raw:unknown,move
   await db.query('BEGIN');
   const saved=await bookConsultationInTransaction(db,context,raw,move,afterSave);
   await db.query('COMMIT');
+  if(saved.pendingVerification){
+   const hold=await db.query("SELECT id,revision FROM sales_bookings WHERE workspace_id=$1 AND slot_id=$2 AND lead_id=$3 AND status='pending'",[context.workspace.id,saved.id,saved.leadId]);
+   try{if(hold.rowCount)await verifyAustinReservation(saved,hold.rows[0].id,hold.rows[0].revision,db);}catch{/* The held slot stays pending for manual review. */}
+   const result=await db.query('SELECT status FROM sales_bookings WHERE workspace_id=$1 AND slot_id=$2',[context.workspace.id,saved.id]);
+   return {...saved,pendingVerification:result.rows[0]?.status!=='confirmed'};
+  }
   return saved;
  }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
 }
@@ -47,10 +55,15 @@ export async function bookConsultationInTransaction(db:PoolClient,context:Dashbo
   // requireOpenSlot is restricted to the Smart Cards workspace; cardAccess
   // verifies this context is that workspace before any row is modified.
   const slot=await requireOpenSlot(db,input.slotId,input.profile);
+  const sales=!!previousId&&!!(await db.query("SELECT 1 FROM sales_bookings WHERE workspace_id=$1 AND lead_id=$2 FOR UPDATE",[context.workspace.id,leadId])).rowCount;
+  const pendingVerification=sales&&input.profile==='austin';
+  if((sales&&(!['alex','austin'].includes(input.profile)||afterSave||Date.parse(slot.endsAt)-Date.parse(slot.startsAt)!==1800000))||(!sales&&input.profile==='alex'))
+   throw new CardError('Use the agreed 30-minute sales host and a manual move without notifications.',409);
+  if(pendingVerification&&(actionId||!await technicalHost(db)||!(await verifiedTechnicalSlots([slot]))?.length))throw new CardError('Technical availability requires a verified manual move.',409);
   if(previousId)await db.query("UPDATE booking_slots SET lead_id=NULL,status=CASE WHEN status='booked' THEN 'open' ELSE status END,updated_at=now() WHERE workspace_id=$1 AND id=$2",[context.workspace.id,previousId]);
   await db.query("UPDATE booking_slots SET status='booked',lead_id=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2",[context.workspace.id,slot.id,leadId]);
   await db.query("UPDATE leads SET description=COALESCE(description,'')||$3,updated_at=now() WHERE workspace_id=$1 AND id=$2",[context.workspace.id,leadId,`\n\nCalendar update: phone consultation ${move?'rescheduled':'booked'} for ${formatEasternTime(slot.startsAt)} to ${formatEasternTime(slot.endsAt)}. ${afterSave?'Customer text notification queued.':'No visitor notification was sent by this action.'}`]);
   await insertAuditLog(db,{workspaceId:context.workspace.id,actorUserId:context.user.id,action:move?'appointment.rescheduled':'appointment.staff_booked',targetType:'booking_slot',targetId:slot.id,metadata:{...(actionId?{actionId}:{}),leadId,previousSlotId:previousId??null,profile:input.profile,notificationSent:false}});
   const notification=afterSave?await afterSave(db,slot.id):{};
-  return {...slot,leadId,previousSlotId:previousId??null,notificationSent:false,...notification};
+  return {...slot,...(pendingVerification?{pendingVerification:true}:{}),leadId,previousSlotId:previousId??null,notificationSent:false,...notification};
 }

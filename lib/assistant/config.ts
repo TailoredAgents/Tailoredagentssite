@@ -1,6 +1,8 @@
 import {resolveDashboardConfiguration} from '@/lib/dashboard/config';
 
 export const scopeLabels = {
+ 'sales-booking:write':'Book exact agreed calls for Alex’s assigned leads and check their receipts',
+ 'sales-events:read':'Read only sales booking outcomes for Alex’s assigned opportunities',
  'agreements:read': 'Read private agreement text, signers and delivery status with Finance access',
  'agreements:write': 'Create unsigned agreements and link confirmed signing contacts in Finance',
  'agreements:send': 'Send only exact invitations you personally signed and released in Finance',
@@ -22,6 +24,12 @@ export const scopeLabels = {
 export type AssistantScope = keyof typeof scopeLabels;
 export const isWriteScope=(scope:string)=>scope.endsWith(':write')||scope.endsWith(':send');
 export const scopes = Object.keys(scopeLabels) as AssistantScope[];
+export const isSalesScope=(s:string)=>['sales-booking:write','sales-events:read'].includes(s);
+export function supportedScopes(){
+ return scopes.filter(s=>s==='sales-booking:write'?process.env.TA_SALES_BOOKING_MCP==='true'
+ :s==='sales-events:read'?process.env.TA_SALES_EVENTS_MCP==='true'
+ :true);
+}
 export class AssistantError extends Error {
  constructor(public code:string,message:string,public status=400){super(message);}
 }
@@ -38,7 +46,8 @@ export function assistantOrigin(){
 export const resourceUri=()=>`${assistantOrigin()}/api/mcp/operations`;
 export function parseScopes(value:string|undefined){
  const requested=value===undefined?['operations:read']:value.split(/\s+/).filter(Boolean);
- if(!requested.length||requested.some(s=>!scopes.includes(s as AssistantScope)))throw new AssistantError('invalid_scope','Choose supported Operations permissions.');
+ if(!requested.length||requested.some(s=>!supportedScopes().includes(s as AssistantScope)))throw new AssistantError('invalid_scope','Choose supported Operations permissions.');
+ if(requested.some(isSalesScope)&&requested.length!==1)throw new AssistantError('invalid_scope','Request one dedicated scheduling permission per connection.');
  return [...new Set(requested)] as AssistantScope[];
 }
 export function validRedirect(value:string){

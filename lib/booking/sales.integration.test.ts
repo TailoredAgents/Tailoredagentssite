@@ -1,0 +1,561 @@
+import { beforeAll, beforeEach, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
+import { randomUUID, createHash, randomBytes } from 'node:crypto';
+import { readdir, readFile } from 'node:fs/promises';
+import type { Pool } from 'pg';
+import type { DashboardContext } from '@/lib/dashboard/data';
+import { getDatabasePool } from '@/lib/dashboard/db';
+import {
+  registerClient,
+  validateAuthorization,
+  createConsent,
+  finishConsent,
+  exchange,
+} from '@/lib/assistant/oauth';
+import { POST } from '@/app/api/mcp/operations/route';
+import { GET as metadata } from '@/app/.well-known/oauth-protected-resource/api/mcp/operations/route';
+import { GET as issuer } from '@/app/.well-known/oauth-authorization-server/route';
+import { POST as booking } from '@/app/api/smart-cards/booking/route';
+import { getCardProfile, resolveCard } from '@/lib/smart-cards/data';
+import { vcard } from '@/lib/smart-cards/validation';
+import { alexSettings, configureAlex } from './alex';
+import { changeCalendar } from './calendar';
+import { getCalendarEntry, bookConsultation } from './staff';
+import { verifiedTechnicalSlots } from './edith';
+import { salesIdentity } from '@/lib/assistant/sales-access';
+
+vi.mock('server-only', () => ({}));
+const url = process.env.TA_BOOKING_TEST;
+const workspace = '00000000-0000-4000-8000-000000000001';
+const person = (id: string, role: DashboardContext['role']): DashboardContext => ({
+  user: { id, name: id, email: id === 'owner' ? 'owner@example.test' : id + '@tailoredagents.com' },
+  workspace: { id: workspace, name: 'TA', slug: 'tailored-agents' },
+  role,
+});
+const owner = person('owner', 'owner'),
+  alex = person('alex', 'member'),
+  austin = person('austin', 'owner');
+const origin = 'http://localhost:3462',
+  resource = origin + '/api/mcp/operations',
+  callback = 'https://fictional.example/callback';
+const scope = 'sales-booking:write',
+  events = 'sales-events:read',
+  mirror = 'operations:read';
+const timezone = 'America/New_York',
+  day = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
+const listing = { host: 'alex', day, timezone };
+const contact = { name: 'Morgan Example', phone: '+12025550114', consent: true, timezone, host: 'alex' };
+const source = randomUUID(),
+  leadId = randomUUID(),
+  opportunityId = randomUUID(),
+  assigned = { leadId, opportunityId };
+let pool: Pool;
+async function connect(who = alex, permission = scope, direct = permission === scope) {
+  const client = await registerClient({ client_name: 'Fictional connector', redirect_uris: [callback] });
+  const verifier = randomBytes(32).toString('base64url');
+  const request = await validateAuthorization({
+    client_id: client.client_id,
+    redirect_uri: callback,
+    response_type: 'code',
+    resource,
+    scope: permission,
+    state: 'test-state',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    code_challenge_method: 'S256',
+  });
+  const nonce = await createConsent(request, who, who.user.id);
+  const location = new URL(await finishConsent(nonce, who, who.user.id, [permission], true, direct));
+  const tokens = await exchange({
+    grant_type: 'authorization_code',
+    client_id: client.client_id,
+    code: location.searchParams.get('code')!,
+    redirect_uri: callback,
+    code_verifier: verifier,
+    resource,
+  });
+  return tokens.access_token;
+}
+async function rpc(token: string, method: string, params?: unknown) {
+  const response = await POST(
+    new Request(resource, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer ' + token,
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        'mcp-protocol-version': '2025-03-26',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    }),
+  );
+  return response.json();
+}
+async function call(token: string, name: string, args: unknown = {}) {
+  const response = await rpc(token, 'tools/call', { name, arguments: args });
+  expect(response.result?.isError, JSON.stringify(response)).not.toBe(true);
+  expect(response.result?.structuredContent, JSON.stringify(response)).toBeDefined();
+  return response.result.structuredContent.data;
+}
+async function web(input: unknown) {
+  const response = await booking(
+    new Request(origin + '/api/smart-cards/booking', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
+  );
+  return { http: response.status, ...(await response.json()) };
+}
+const choose = (slot: { id: string; startsAt: string }) => ({
+  ...contact,
+  slotId: slot.id,
+  startsAt: slot.startsAt,
+  idempotencyKey: randomUUID(),
+});
+async function hours(operation = 'publish', who = alex, cap = '5') {
+  const f = new FormData();
+  for (const [k, v] of Object.entries({
+    operation,
+    opens: '09:00',
+    closes: '16:00',
+    confirmed: 'on',
+    cap,
+    version: (await alexSettings(owner))!.version,
+  }))
+    f.set(k, v);
+  for (let i = 1; i <= 7; i++) f.append('days', String(i));
+  return configureAlex(who, f);
+}
+async function slots() {
+  return (await web({ operation: 'slots', ...listing })).slots;
+}
+async function pinApple() {
+  const { rows } = await pool.query(
+    "SELECT id FROM assistant_grants WHERE user_id='austin' ORDER BY created_at DESC LIMIT 1",
+  );
+  vi.stubEnv('TA_EDITH_MIRROR_GRANT_ID', rows[0].id);
+}
+function edith() {
+  vi.stubEnv('TA_EDITH_FREEBUSY_ENABLED', 'true');
+  vi.stubEnv('TA_EDITH_FREEBUSY_ORIGIN', 'https://fictional.example');
+  vi.stubEnv('TA_EDITH_FREEBUSY_GRANT', 'x'.repeat(43));
+  const fn = vi.fn(async (_url: URL, _options: RequestInit) =>
+    Response.json({ status: 'verified', checkedAt: new Date().toISOString(), busy: [] }),
+  );
+  vi.stubGlobal('fetch', fn);
+  return fn;
+}
+describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
+  beforeAll(async () => {
+    const target = new URL(url!);
+    if (
+      !['localhost', '127.0.0.1'].includes(target.hostname) ||
+      target.pathname !== '/ta_booking_test' ||
+      target.search ||
+      target.hash
+    )
+      throw Error('Dedicated local ta_booking_test required.');
+    vi.stubEnv('DATABASE_URL', url);
+    vi.stubEnv('BETTER_AUTH_URL', origin);
+    vi.stubEnv('DASHBOARD_AUTH_MODE', 'password');
+    vi.stubEnv(
+      'DASHBOARD_ALLOWED_EMAILS',
+      'owner@example.test,alex@tailoredagents.com,austin@tailoredagents.com',
+    );
+    vi.stubEnv('BETTER_AUTH_SECRET', 'synthetic-assistant-only-secret-at-least32');
+    for (const name of [
+      'TA_SALES_BOOKING_ENABLED',
+      'TA_SALES_BOOKING_MCP',
+      'TA_SALES_EVENTS_MCP',
+      'OPERATIONS_ASSISTANT_ENABLED',
+      'OPERATIONS_ASSISTANT_WRITES_ENABLED',
+      'OPERATIONS_ASSISTANT_DIRECT_ENABLED',
+    ])
+      vi.stubEnv(name, 'true');
+    pool = getDatabasePool();
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+    await pool.query(
+      'CREATE TABLE schema_migrations(filename text PRIMARY KEY,applied_at timestamptz DEFAULT now())',
+    );
+    for (const filename of (await readdir('db/migrations')).filter((x) => x.endsWith('.sql')).sort()) {
+      await pool.query(await readFile('db/migrations/' + filename, 'utf8'));
+      await pool.query('INSERT INTO schema_migrations(filename) VALUES($1)', [filename]);
+    }
+    for (const u of [owner, alex, austin]) {
+      await pool.query('INSERT INTO "user"(id,name,email) VALUES($1,$2,$3)', [
+        u.user.id,
+        u.user.name,
+        u.user.email,
+      ]);
+      await pool.query(
+        "INSERT INTO workspace_memberships(id,workspace_id,user_id,role,status) VALUES($1,$2,$3,$4,'active')",
+        [randomUUID(), workspace, u.user.id, u.role],
+      );
+      await pool.query(
+        `INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES($1,$1,$2,now()+interval '2 days')`,
+        [u.user.id, randomUUID()],
+      );
+    }
+    await pool.query(
+      "INSERT INTO intelligence_sources(id,workspace_id,url,name,enabled) VALUES($1,$2,'https://example.test/group','Fictional',false)",
+      [source, workspace],
+    );
+    expect(await getCardProfile('alex')).toBeNull();
+    expect((await pool.query("SELECT * FROM booking_schedules WHERE profile_slug='alex'")).rowCount).toBe(0);
+  }, 60000);
+  beforeEach(async () => {
+    vi.stubEnv('TA_EDITH_FREEBUSY_ENABLED', 'false');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => {
+        throw Error('Unexpected network call');
+      }),
+    );
+    await pool.query('TRUNCATE leads,request_rate_limits CASCADE');
+    await pool.query('UPDATE booking_schedules SET generated_through=null');
+    await pool.query(
+      `INSERT INTO leads(id,workspace_id,submission_id,name,organization,email,phone,owner_user_id,delivery_status) VALUES($1,$2,'synthetic-1','Morgan Example','Example',NULL,$3,'alex','not_configured')`,
+      [leadId, workspace, contact.phone],
+    );
+    await pool.query(
+      `INSERT INTO intelligence_opportunities(id,workspace_id,source_id,source_key,post_url,original_text,lead_id,status) VALUES($1,$2,$3,'fixture','https://example.test/post','Private note',$4,'converted')`,
+      [opportunityId, workspace, source, leadId],
+    );
+    await hours();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterAll(async () => {
+    await pool?.end();
+    vi.unstubAllEnvs();
+  });
+  it('gates the draft, publication, binding and vCard', async () => {
+    await hours('hide', owner);
+    expect(await resolveCard('alex-personal')).toBeNull();
+    await expect(hours('publish', austin)).resolves.toBeUndefined();
+    await expect(hours('publish', person('stranger', 'admin'))).rejects.toThrow();
+    const profile = await getCardProfile('alex');
+    expect(profile).toMatchObject({ email: alex.user.email, phone: '', display_name: 'Alex Stanton' });
+    expect(vcard(profile!)).not.toContain('TEL;');
+    expect((await resolveCard('alex-personal'))?.profile_slug).toBe('alex');
+    await hours('save');
+    expect(await getCardProfile('alex')).toBeNull();
+    expect((await web({ operation: 'slots', ...listing })).http).toBe(403);
+  });
+  it('discovers Streamable HTTP, limits tools to individual consent and enforces revocation', async () => {
+    expect((await (await metadata()).json()).resource).toBe(resource);
+    expect((await (await issuer()).json()).code_challenge_methods_supported).toEqual(['S256']);
+    await expect(connect(owner)).rejects.toThrow();
+    await expect(connect(alex, scope + ' operations:read')).rejects.toThrow();
+    expect(() =>
+      salesIdentity({ ...alex, workspace: { ...alex.workspace, id: randomUUID() } }, [scope]),
+    ).toThrow();
+    const token = await connect(alex, scope, false);
+    expect(
+      (
+        await rpc(token, 'initialize', {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'synthetic', version: '1' },
+        })
+      ).result.serverInfo.name,
+    ).toContain('Scheduling');
+    expect((await rpc(token, 'tools/list')).result.tools.map((t: { name: string }) => t.name)).toEqual([
+      'sales_availability',
+      'sales_booking_link',
+      'sales_book',
+      'sales_booking_status',
+    ]);
+    expect((await call(token, 'sales_availability', listing)).canBook).toBe(false);
+    expect(
+      (await rpc(token, 'tools/call', { name: 'sales_booking_link', arguments: assigned })).result.isError,
+    ).toBe(true);
+    await pool.query("UPDATE assistant_grants SET revoked_at=now() WHERE user_id='alex'");
+    expect((await rpc(token, 'tools/list')).error).toBe('invalid_token');
+  });
+  it('serializes a real public vs MCP race and rejects stale times with alternatives', async () => {
+    const token = await connect(),
+      available = await call(token, 'sales_availability', listing);
+    const v = choose(available.slots[0]);
+    const [a, b] = await Promise.all([
+      web({ ...v, operation: 'book', phone: '+12025550117' }),
+      call(token, 'sales_book', { ...v, ...assigned }),
+    ]);
+    expect([a.status, b.status].sort()).toEqual(['confirmed', 'conflict']);
+    expect((a.status === 'conflict' ? a : b).alternatives.length).toBeGreaterThan(0);
+    expect((await pool.query("SELECT * FROM booking_slots WHERE status='booked'")).rowCount).toBe(1);
+    expect((await pool.query('SELECT * FROM leads')).rowCount).toBe(a.status === 'confirmed' ? 2 : 1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('reconciles lost acknowledgements and preserves the original opportunity with a scoped link', async () => {
+    const token = await connect(),
+      available = await slots();
+    const made = await call(token, 'sales_booking_link', assigned);
+    expect(made.bookingUrl).not.toContain(leadId);
+    const invite = made.bookingUrl.split('#invite=')[1];
+    const v = { operation: 'book', ...choose(available[0]), invite };
+    expect((await web({ ...v, consent: false })).http).toBe(400);
+    expect((await web({ ...v, leadId })).http).toBe(400);
+    expect((await web({ ...v, host: 'austin' })).http).toBe(400);
+    expect((await web({ ...v, phone: '+12025550112' })).status).toBe('manual_review');
+    expect((await web({ ...v, invite: undefined })).status).toBe('manual_review');
+    await web(v); // drop the response
+    const check = await web({ operation: 'status', idempotencyKey: v.idempotencyKey });
+    expect(check.status).toBe('confirmed');
+    expect((await web(v)).bookingId).toBe(check.bookingId);
+    expect((await web({ ...v, name: 'Someone else' })).status).toBe('key_conflict');
+    expect((await web({ ...v, ...choose(available[1]) })).status).toBe('manual_review');
+    expect((await call(token, 'sales_booking_status', { idempotencyKey: v.idempotencyKey })).status).toBe(
+      'unknown',
+    );
+    expect((await pool.query('SELECT * FROM leads')).rowCount).toBe(1);
+    expect(
+      (
+        await pool.query(
+          "SELECT * FROM intelligence_sales_events WHERE opportunity_id=$1 AND kind='booked'",
+          [opportunityId],
+        )
+      ).rowCount,
+    ).toBe(1);
+  });
+  it('requires the correct owner, exact agreement, original ID and role, including after a transfer', async () => {
+    const token = await connect(),
+      times = await slots(),
+      v = { ...choose(times[0]), ...assigned };
+    expect((await call(token, 'sales_book', { ...v, opportunityId: randomUUID() })).status).toBe(
+      'manual_review',
+    );
+    expect((await call(token, 'sales_book', { ...v, startsAt: times[1].startsAt })).status).toBe('conflict');
+    expect(
+      (await rpc(token, 'tools/call', { name: 'sales_book', arguments: { ...v, consent: false } })).result
+        .isError,
+    ).toBe(true);
+    const first = await call(token, 'sales_book', v);
+    expect(first.status).toBe('confirmed');
+    expect((await call(token, 'sales_book', v)).bookingId).toBe(first.bookingId);
+    expect((await call(token, 'sales_book', { ...v, name: 'Changed' })).status).toBe('key_conflict');
+    await pool.query("UPDATE leads SET owner_user_id='owner'");
+    expect((await call(token, 'sales_booking_status', { idempotencyKey: v.idempotencyKey })).status).toBe(
+      'unknown',
+    );
+    expect((await call(token, 'sales_book', { ...v, ...choose(times[2]) })).status).toBe('manual_review');
+    await pool.query("UPDATE workspace_memberships SET role='viewer' WHERE user_id='alex'");
+    try {
+      expect((await rpc(token, 'tools/list')).error).toBe('access_denied');
+      expect((await web({ operation: 'slots', ...listing })).http).toBe(403);
+    } finally {
+      await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id='alex'");
+    }
+  });
+  it('applies the daily cap and Eastern hours around DST in the visitor zone', async () => {
+    await hours('publish', alex, '1');
+    const times = await slots();
+    expect(times.length).toBe(14);
+    expect((await web({ operation: 'book', ...choose(times[0]), phone: '+12025550113' })).status).toBe(
+      'confirmed',
+    );
+    expect(await slots()).toEqual([]);
+    const converted =
+      await pool.query(`SELECT ((d::date+make_interval(mins=>opens_minute)) AT TIME ZONE 'America/New_York') AS instant
+   FROM booking_schedules CROSS JOIN unnest(ARRAY['2027-03-13','2027-03-14','2027-11-06','2027-11-07']) d WHERE profile_slug='alex' ORDER BY d`);
+    expect(converted.rows.map((r) => r.instant.getUTCHours())).toEqual([14, 13, 13, 14]);
+  });
+  it('fails closed for disabled, stale, malformed, oversized and newly busy technical times', async () => {
+    const token = await connect(),
+      technical = { ...listing, host: 'austin' };
+    expect((await call(token, 'sales_availability', technical)).status).toBe('manual_review');
+    const provider = edith();
+    const available = await call(token, 'sales_availability', technical);
+    const first = available.slots[0];
+    expect(Object.keys(JSON.parse(String(provider.mock.calls[0][1].body)))).toEqual(['start', 'end']);
+    expect(
+      await verifiedTechnicalSlots([
+        { ...first, endsAt: new Date(Date.parse(first.startsAt) + 8 * 86400000).toISOString() },
+      ]),
+    ).toBeNull();
+    expect(provider).toHaveBeenCalledTimes(1);
+    const v = { ...choose(first), ...assigned, host: 'austin' };
+    for (const data of [
+      { status: 'unknown' },
+      { status: 'verified', checkedAt: new Date(Date.now() + 60000).toISOString(), busy: [] },
+      { status: 'verified', checkedAt: new Date(Date.now() - 16000).toISOString(), busy: [] },
+      { status: 'verified', checkedAt: new Date().toISOString(), busy: [], title: 'private' },
+    ]) {
+      provider.mockResolvedValueOnce(Response.json(data));
+      expect((await call(token, 'sales_book', v)).status).toBe('manual_review');
+    }
+    provider.mockResolvedValueOnce(
+      Response.json({
+        status: 'verified',
+        checkedAt: new Date().toISOString(),
+        busy: [{ start: first.startsAt, end: first.endsAt }],
+      }),
+    );
+    expect((await call(token, 'sales_book', v)).status).toBe('conflict');
+    expect((await pool.query('SELECT * FROM sales_bookings')).rowCount).toBe(0);
+    provider
+      .mockResolvedValueOnce(
+        Response.json({ status: 'verified', checkedAt: new Date().toISOString(), busy: [] }),
+      )
+      .mockResolvedValueOnce(Response.json({ status: 'unknown' }));
+    expect((await call(token, 'sales_book', v)).status).toBe('pending');
+    const apple = await connect(austin, mirror);
+    await pinApple();
+    const calendar = await call(apple, 'list_calendar_events');
+    expect(calendar.slots.filter((s: { bookingId?: string }) => s.bookingId)).toEqual([]);
+  });
+  it('keeps a verified Austin booking identity across a move and explicit cancellation', async () => {
+    const provider = edith(),
+      token = await connect(),
+      apple = await connect(austin, mirror);
+    await pinApple();
+    const times = (await call(token, 'sales_availability', { ...listing, host: 'austin' })).slots;
+    const [initial, target] = times;
+    const saved = await call(token, 'sales_book', { ...choose(initial), ...assigned, host: 'austin' });
+    const snapshot = async () =>
+      (await call(apple, 'list_calendar_events')).slots.filter(
+        (s: { bookingId?: string }) => s.bookingId === saved.bookingId,
+      );
+    const [original] = await snapshot();
+    const previous = await getCalendarEntry(owner, initial.id);
+    const move = {
+      bookingId: initial.id,
+      expectedUpdatedAt: previous?.updatedAt,
+      slotId: target.id,
+      profile: 'austin',
+    };
+    provider.mockResolvedValueOnce(Response.json({ status: 'unknown' }));
+    await expect(bookConsultation(owner, move, true)).rejects.toThrow();
+    expect(await snapshot()).toEqual([original]);
+    await bookConsultation(owner, move, true);
+    const [moved] = await snapshot();
+    expect(moved).toMatchObject({ status: 'booked', startsAt: target.startsAt, id: target.id });
+    expect(Date.parse(moved.updatedAt)).toBeGreaterThan(Date.parse(original.updatedAt));
+    await changeCalendar(owner, { operation: 'cancel', id: target.id, contacted: 'on' });
+    const [cancelled] = await snapshot();
+    expect(cancelled).toMatchObject({
+      status: 'cancelled',
+      startsAt: target.startsAt,
+      endsAt: target.endsAt,
+      profile: 'austin',
+    });
+    expect(Date.parse(cancelled.updatedAt)).toBeGreaterThan(Date.parse(moved.updatedAt));
+    expect(await snapshot()).toEqual([cancelled]);
+  });
+  it('removes expired or reassigned links and enforces the real consent boundaries', async () => {
+    const token = await connect();
+    const link = async () =>
+      (await call(token, 'sales_booking_link', assigned)).bookingUrl.split('#invite=')[1];
+    const input = { operation: 'book', ...choose((await slots())[0]), invite: await link() };
+    await pool.query("UPDATE sales_booking_links SET expires_at=now()-interval '1 hour'");
+    expect((await web(input)).status).toBe('manual_review');
+    input.invite = await link();
+    await pool.query("UPDATE leads SET owner_user_id='owner'");
+    expect((await web(input)).status).toBe('manual_review');
+    expect((await pool.query('SELECT * FROM sales_bookings')).rowCount).toBe(0);
+    expect((await web({ ...input, timezone: 'EST' })).http).toBe(400);
+    const response = await booking(
+      new Request(origin + '/api/smart-cards/booking', {
+        method: 'POST',
+        headers: { origin: 'https://untrusted.example', 'content-type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+    );
+    expect(response.status).toBe(403);
+  });
+  it('checks activation, a blocked slot, minimum notice, visitor-local date and actual recurring DST', async () => {
+    const first = (await slots())[0];
+    const blocked = await changeCalendar(owner, {
+      operation: 'publish',
+      mode: 'blocked',
+      profile: 'alex',
+      startsAt: first.startsAt,
+      minutes: 30,
+    });
+    expect(blocked.id).toBeTruthy();
+    expect((await web({ ...choose(first), operation: 'book', phone: '+12025550116' })).status).toBe(
+      'conflict',
+    );
+    const tokyo = await web({ operation: 'slots', ...listing, timezone: 'Asia/Tokyo' });
+    expect(tokyo.slots.length).toBeGreaterThan(0);
+    for (const item of tokyo.slots)
+      expect(
+        new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(new Date(item.startsAt)),
+      ).toBe(day);
+    const today = await web({ operation: 'slots', host: 'alex', timezone });
+    for (const item of today.slots) expect(Date.parse(item.startsAt)).toBeGreaterThan(Date.now() + 7199000);
+    const rows = await pool.query(
+      "SELECT starts_at, ends_at FROM booking_slots WHERE profile_slug='alex' AND recurring ORDER BY starts_at",
+    );
+    expect(rows.rows.length).toBeGreaterThan(1200);
+    for (const item of rows.rows) expect(item.ends_at.getTime() - item.starts_at.getTime()).toBe(1800000);
+    vi.stubEnv('TA_SALES_BOOKING_ENABLED', 'false');
+    try {
+      expect(await getCardProfile('alex')).toBeNull();
+      expect((await web({ operation: 'slots', ...listing })).http).toBe(503);
+    } finally {
+      vi.stubEnv('TA_SALES_BOOKING_ENABLED', 'true');
+    }
+  });
+  it('replays privately with immutable IDs and redacts the new host from mirror cancellations', async () => {
+    edith();
+    const token = await connect(),
+      read = await connect(alex, events),
+      apple = await connect(austin, mirror);
+    const first = (await call(token, 'sales_availability', { ...listing, host: 'austin' })).slots[0];
+    const v = { ...choose(first), ...assigned, host: 'austin' };
+    const saved = await call(token, 'sales_book', v);
+    expect(saved.status).toBe('confirmed');
+    expect((await call(apple, 'whoami')).scopes).toEqual(['operations:read']);
+    expect(JSON.stringify(await call(apple, 'list_calendar_events'))).not.toContain(saved.bookingId);
+    await pinApple();
+    const original = await call(apple, 'list_calendar_events');
+    expect(original.truncated).toBe(false);
+    expect(original.tasks).toEqual([]);
+    expect(original.profiles.filter((s: { slug: string }) => s.slug === 'austin')).toHaveLength(1);
+    const originalCopy = original.slots.find((s: { bookingId?: string }) => s.bookingId === saved.bookingId);
+    expect(originalCopy).toMatchObject({
+      leadId: null,
+      name: null,
+      phone: null,
+      profile: 'austin',
+      kind: 'consultation',
+      status: 'booked',
+      startsAt: first.startsAt,
+      isBlock: false,
+    });
+    const initial = await call(read, 'sales_booking_events');
+    expect(initial.events.map((e: { kind: string }) => e.kind)).toEqual(['pending', 'booked']);
+    expect(await call(read, 'sales_booking_events')).toEqual(initial);
+    const next = (await slots())[2],
+      entry = await getCalendarEntry(owner, first.id);
+    await bookConsultation(
+      owner,
+      { bookingId: first.id, expectedUpdatedAt: entry?.updatedAt, slotId: next.id, profile: 'alex' },
+      true,
+    );
+    await changeCalendar(owner, { operation: 'cancel', id: next.id, contacted: 'on' });
+    await pool.query("UPDATE leads SET status='lost'");
+    const later = await call(read, 'sales_booking_events', { after: initial.next });
+    expect(later.events.map((e: { kind: string }) => e.kind)).toEqual(['rescheduled', 'cancelled', 'closed']);
+    for (const e of later.events) expect(e).toMatchObject({ bookingId: saved.bookingId, opportunityId });
+    const sync = await call(apple, 'list_calendar_events');
+    const changes = sync.slots.filter((s: { bookingId?: string }) => s.bookingId);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]).toMatchObject({
+      startsAt: first.startsAt,
+      endsAt: first.endsAt,
+      bookingId: saved.bookingId,
+      profile: 'austin',
+      status: 'cancelled',
+    });
+    expect(Date.parse(changes[0].updatedAt)).toBeGreaterThan(Date.parse(originalCopy.updatedAt));
+    for (const privateData of [leadId, opportunityId, 'alex', contact.phone, contact.name, 'Private note'])
+      expect(JSON.stringify(changes)).not.toContain(privateData);
+    expect((await call(token, 'sales_booking_status', { idempotencyKey: v.idempotencyKey })).status).toBe(
+      'cancelled',
+    );
+    await pool.query("UPDATE leads SET owner_user_id='owner'");
+    expect((await call(read, 'sales_booking_events')).events).toEqual([]);
+  });
+});
