@@ -8,6 +8,7 @@ import { type Post } from './contract';
 import { runAlert } from './alerts';
 import { reconcileSmsCosts } from './sms-costs';
 import { collect } from './collection';
+import { sweepObservations, withinObservation } from './observation';
 import { prepareGrokHandoffs } from './grok-handoff';
 import { runGrokDelivery } from './grok-delivery';
 import { finishReview, reviewOrder } from './ingest';
@@ -41,6 +42,15 @@ async function qualify(receipt?:string) {
     return { ...o, token, spend };
   });
   if (!job) return false;
+  if(!await withinObservation(pool,job.spend)){
+    await transaction(async db=>{
+      await lockSettings(db,job.workspace_id);
+      await db.query('UPDATE intelligence_spend SET reserved_micros=0,actual_micros=0 WHERE id=$1',[job.spend]);
+      await db.query(`UPDATE intelligence_opportunities SET qualification_status='pending',lease_until=NULL,lease_token=NULL
+        WHERE id=$1 AND lease_token=$2`,[job.id,job.token]);
+    });
+    return false;
+  }
   const p: Post = {
     key: job.source_key,
     url: job.post_url,
@@ -87,8 +97,14 @@ async function qualify(receipt?:string) {
 }
 /** Bounded parallel qualification; the existing cron can drain another batch only after progress. */
 export async function runIntelligenceWorker(receipt?:string) {
+  if(process.env.LEAD_INTELLIGENCE_ENABLED!=='true')return {checked:0,more:false,receipt:undefined,failed:0};
+  await transaction(sweepObservations);
+  try { return await workerPass(receipt); }
+  finally { await transaction(sweepObservations); }
+}
+
+async function workerPass(receipt?:string) {
   if (receipt!==undefined && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt)) throw Error('invalid receipt');
-  if (process.env.LEAD_INTELLIGENCE_ENABLED !== 'true') return { checked: 0, more: false };
   let waiting:string|undefined;
   // This continuation cannot lease a new start, run alerts or invoke other integrations.
   if(receipt) {

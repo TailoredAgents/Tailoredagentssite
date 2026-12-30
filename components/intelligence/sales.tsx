@@ -1,6 +1,7 @@
 'use client';
 
 import {cohort,cohortMembers,needsControl} from '@/lib/intelligence/cohort';
+import {observationGroups,observationPlan} from '@/lib/intelligence/observation-plan';
 import {useState} from 'react';
 import Link from 'next/link';
 import {ArrowUpRight} from 'lucide-react';
@@ -131,6 +132,43 @@ export function CohortPilot({groups,busy,action,testId}:Controls & {groups:Group
       <label className={styles.assertion}><input type="checkbox" name="paid" required/>I authorize up to three joint starts and $0.75 total for this window only. Automatic messages stay off.</label>
       <button disabled={busy||!ready}>Start the paid six-group trial</button>
     </form>
+  </section>;
+}
+
+export function ObservationPanel({data,busy,action}:Controls & {data:Workspace}){
+  const o=data.observation;
+  const groups=observationGroups(data.sources);
+  if(!o&&(!data.settings.pilot_reviewed_at||groups.some(g=>!g)))return null;
+  const ready=!data.settings.enabled&&!data.settings.alerts_enabled&&!data.grokLive&&
+    data.settings.adaptive&&!data.settings.provider_block&&data.settings.minimum_score===75&&
+    !data.sources.some(g=>g.enabled||g.authorized)&&groups.every(Boolean);
+  return <section className={'intel-panel '+styles.group}>
+    <h2>Timed observation</h2>
+    {o&&<div><strong>{o.closed?'Paused · '+o.reason:o.expired?'Expired · awaiting cleanup':'Active'}</strong>
+      <p>{date(o.start)} – {date(o.until)} · ${(o.committed/1e6).toFixed(6)} committed of ${(o.ceiling/1e6).toFixed(2)},
+        including ${(o.pending/1e6).toFixed(6)} reserved. Refresh for the latest receipts.</p>
+      {!o.closed&&<button disabled={busy} onClick={()=>void action({operation:'stopObservation',id:o.id})}>Stop observation and revoke grants</button>}
+    </div>}
+    {(!o||o.closed)&&ready&&<details>
+      <summary>Review ten primary groups for 90 minutes</summary>
+      <p>Maximum $0.75 including AI. Daily and monthly limits still apply. Internal review only, score 75.
+        Existing coverage holds remain in place. Grant expiry blocks new charges. Accepted runs can settle later.</p>
+      <form onSubmit={event=>{
+        event.preventDefault();
+        const d=new FormData(event.currentTarget);
+        void action({operation:'startObservation',previous:o?.id??null,minutes:90,ceilingMicros:750000,
+          evidence:d.get('reference'),paid:d.has('paid'),groups:groups.map((g,i)=>({
+            id:g!.id,url:g!.url,tier:observationPlan[i][3],permitted:d.has('grant'+i)}))});
+      }}>
+        <p>Confirm each public source permits Memo23 collection of posts and returned comments, TA AI review and internal sharing, including required platform permission.</p>
+        {groups.map((g,i)=><label key={g!.id} className={styles.assertion}>
+          <input type="checkbox" name={'grant'+i} required/>{g!.research_key} · {g!.name} · {observationPlan[i][3]} · {g!.url}
+          {g!.coverageHeld&&<strong> · Held for coverage review. No automatic scan.</strong>}</label>)}
+        <label>Permission reference<input name="reference" required minLength={10} maxLength={240}/></label>
+        <label className={styles.assertion}><input type="checkbox" name="paid" required/>I approve up to $0.75 for this staffed observation. No outbound messages.</label>
+        <button disabled={busy}>Start paid 90-minute observation</button>
+      </form>
+    </details>}
   </section>;
 }
 

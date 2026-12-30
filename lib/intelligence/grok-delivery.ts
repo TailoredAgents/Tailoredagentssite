@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { DashboardContext } from '@/lib/dashboard/data';
 import { insertAuditLog } from '@/lib/dashboard/db';
 import { AssistantError } from '@/lib/assistant/config';
+import { requireNoObservation } from './observation';
 import { access, boundedPair, lockSettings, transaction } from './service';
 import { actionablePurposes, urgentMinutes } from './freshness';
 import { eligible, todayAttempts, reviewPacket } from './grok-handoff';
@@ -86,6 +87,7 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
   const job = await transaction(async (db): Promise<Dispatch | null> => {
     await access(db, c, 'admin');
     const settings=await lockSettings(db, ws);
+    await requireNoObservation(db,ws);
     if (boundedPair(settings) && (v.kind === 'activate' || v.kind === 'test'))
       conflict('Grok delivery is off for the reviewed batch pilot.');
     const saved = (

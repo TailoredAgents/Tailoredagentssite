@@ -1,4 +1,5 @@
 import 'server-only';
+import {observation,observationReservation,requireNoObservation} from './observation';
 import { requesterDeclined } from './refusal';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -32,7 +33,7 @@ export type Opportunity={
 export type GroupSource={
  research_key?:string|null;research_pass?:number|null;research_rank?:number|null;
  research_cases?:number|null;research_weeks?:number|null;research_rules?:string|null;
- id:string;url:string;name:string;enabled:boolean;tier:'fast'|'standard'|'slow';
+ id:string;url:string;name:string;enabled:boolean;tier:'fast'|'standard'|'slow';coverageHeld?:boolean;
  approval_ref:string|null;approved_until:string|null;authorized:boolean;next_due_at:string|null;
 };
 export async function transaction<T>(fn:(db:PoolClient)=>Promise<T>){const db=await getDatabasePool().connect();try{await db.query('BEGIN');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}}
@@ -61,7 +62,11 @@ export async function reserve(db:PoolClient,ws:string,kind:'collection'|'ai'|'sm
  const allowance=await readAllowance(db,ws,s);
  if(!s.enabled||allowanceDecision(allowance,kind,micros))return null;
  if(boundedPair(s)&&(kind==='sms'||!await batchRoom(db,ws,micros)))return null;
- const id=randomUUID();await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4)",[id,ws,kind,micros]);return id;
+ const windowId=await observationReservation(db,ws,kind,micros);
+ if(windowId===false)return null;
+ const id=randomUUID();
+ await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,observation_id) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4,$5)",[id,ws,kind,micros,windowId]);
+ return id;
 }
 export async function workspace(c:DashboardContext,page=1,filter='active',selected?:string){return transaction(async db=>{
  const role=await access(db,c),ws=c.workspace.id,admin=['owner','admin'].includes(role);
@@ -90,7 +95,7 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const items=(await db.query(`${select} WHERE o.workspace_id=$1 AND ${where} ORDER BY ${order} LIMIT 30 OFFSET $${args.length+1}`,[...args,(page-1)*30])).rows;
  const detail=selected?(await db.query(`${select} WHERE o.workspace_id=$1 AND o.id=$2`,[ws,selected])).rows[0]??null:null;
  const count=Number((await db.query(`SELECT count(*) n FROM intelligence_opportunities o WHERE o.workspace_id=$1 AND ${where}`,args)).rows[0].n);
- const sources=(await db.query(`SELECT id,url,name,enabled,tier,CASE WHEN $2 THEN approval_ref END approval_ref,
+ const sources=(await db.query(`SELECT id,url,name,enabled,tier,coverage_hold IS NOT NULL AS "coverageHeld",CASE WHEN $2 THEN approval_ref END approval_ref,
      COALESCE(approved_until>now() AND approval_ref IS NOT NULL,false) authorized,
      research_key,research_pass,research_rank,research_cases,research_weeks,research_rules,
      approved_until,next_due_at FROM intelligence_sources WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY research_rank NULLS LAST,created_at,id`,[ws,admin]))
@@ -114,12 +119,13 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
    }else item.alert_reason=explainAlert(item,health.alertGate,settings);
  }
 
- return {grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
+ return {observation:admin?await observation(db,ws):null,grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
 });}
 export type Workspace=Awaited<ReturnType<typeof workspace>>;
 const settingsSchema=z.object({adaptive:z.boolean().optional(),enabled:z.boolean(),alerts_enabled:z.boolean(),monthly_limit_micros:z.number().int().min(0).max(50_000_000),minimum_score:z.number().int().min(0).max(100),interval_minutes:z.number().int().min(30).max(1440),recipient_user_id:z.string().max(200),recipient_phone:z.string().max(30),focus:z.string().trim().min(10).max(1500)});
 export async function saveSettings(c:DashboardContext,input:unknown){const v=settingsSchema.parse(input);if(v.recipient_phone)v.recipient_phone=phoneSchema.parse(v.recipient_phone);return transaction(async db=>{
  await access(db,c,'admin');const current=await lockSettings(db,c.workspace.id);
+ await requireNoObservation(db,c.workspace.id);
  if(boundedPair(current)&&v.enabled&&(v.alerts_enabled||v.adaptive===false||!current.enabled))
    throw new AssistantError('pilot_limits','A paused batch pilot cannot restart or change delivery mode.',409);
  if(boundedPair(current)&&!v.enabled){
@@ -139,6 +145,7 @@ export async function saveSettings(c:DashboardContext,input:unknown){const v=set
  });}
 export async function source(c:DashboardContext,input:unknown){const v=z.object({id:z.uuid().optional(),url:z.string().max(300),name:z.string().trim().min(1).max(100),enabled:z.boolean()}).parse(input);let url:string;try{url=facebookUrl(v.url,true);}catch{throw new AssistantError('source','Enter a direct public Facebook group URL.');}return transaction(async db=>{
  await access(db,c,'admin');await lockSettings(db,c.workspace.id);
+ await requireNoObservation(db,c.workspace.id);
  if(v.id){
    // Source URLs are immutable. Pausing revokes approval and resuming requires a fresh attestation.
    const r=await db.query(`UPDATE intelligence_sources SET name=$3,enabled=$4,
@@ -189,6 +196,7 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
    await access(db,c,'admin');
    const ws=c.workspace.id;
    const settings=await lockSettings(db,ws);
+   await requireNoObservation(db,ws);
    if(boundedPair(settings))throw new AssistantError('pilot_limits','The reviewed pair cannot be changed or renewed.',409);
    const result=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$4,approval_ref=$5,
      approved_until=$6,next_due_at=now(),coverage_hold=NULL,

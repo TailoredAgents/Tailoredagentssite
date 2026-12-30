@@ -2,6 +2,8 @@
 
 ## Local billing change
 
+For a ten-source staffed trial, use [timed observations](SOCIAL_ROLLOUT.md#timed-observations) after migration 0123. The ordinary ongoing switch does not enforce a per-observation ceiling.
+
 See [collection price reconciliation](SOCIAL_ROLLOUT.md#collection-price-reconciliation) for the receipt guard using migration 0120. Keep unresolved reservations and use the same accepted identity for price and dataset checks. Early matching price fields alone cannot establish a final charge. An explicit historical correction is a separate admin operation. No migration replays runs, revises history or activates monitoring.
 
 ## Source-level receipt review

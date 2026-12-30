@@ -251,6 +251,16 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   );
   for (const g of selected) {
     const cadence = s.adaptive ? g.cadence : s.interval_minutes === 30 ? null : s.interval_minutes;
+    // Only the first attempt in this observation opens a gap. Retrying the
+    // same boundary after an incomplete receipt must not create a second one.
+    if(g.checkpoint && g.since>g.checkpoint && !g.gapFrom){
+      const first=await db.query(`SELECT 1 FROM intelligence_spend current_spend
+        WHERE id=$1 AND observation_id IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM intelligence_spend p JOIN intelligence_runs r ON r.spend_id=p.id
+          JOIN intelligence_run_sources x ON x.run_id=r.id
+          WHERE p.observation_id=current_spend.observation_id AND x.source_id=$2)`,[spend,g.id]);
+      if(first.rowCount)g.gapFrom=g.checkpoint;
+    }
     await db.query(
       'INSERT INTO intelligence_run_sources(run_id,source_id,since_at,cadence_minutes,gap_from) VALUES($1,$2,$3,$4,$5)',
       [

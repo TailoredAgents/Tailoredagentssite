@@ -3,6 +3,7 @@ import { getDatabasePool } from '@/lib/dashboard/db';
 import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
 import { collectionPrice } from './collection-price';
+import { withinObservation } from './observation';
 import { apify, startCollection } from './provider';
 import { ApifyError } from './apify-error';
 import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime } from './contract';
@@ -195,6 +196,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
         : null;
   return transaction(async (db) => {
     await lockSettings(db, job.workspace_id);
+    const ended = ok && !over && !await withinObservation(db,job.spend_id);
     const updated = await db.query(
       `UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now(),
    provider_status=$5,build_ref=$6,billed_events=$7::jsonb,read_failures=0,
@@ -204,8 +206,8 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
       [
         job.id,
         job.token,
-        ok && !over ? 'importing' : 'failed',
-        warning,
+        ok && !over && !ended ? 'importing' : 'failed',
+        ended ? 'observation_closed' : warning,
         r.status,
         providerId(r.buildId) ? r.buildId : null,
         JSON.stringify(events),
@@ -224,7 +226,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
         [job.workspace_id],
       );
     }
-    return ok && !over;
+    return ok && !over && !ended;
   });
 }
 
@@ -252,7 +254,7 @@ async function page(job: Job) {
   const done = offset + rows.length >= Math.min(total, 500);
   return transaction(async (db) => {
     const settings = await lockSettings(db, job.workspace_id);
-    if (!settings.enabled) return false;
+    if (!settings.enabled || !await withinObservation(db,job.spend_id)) return false;
     const current = (
       await db.query(
         "SELECT id FROM intelligence_runs WHERE id=$1 AND lease_token=$2 AND item_offset=$3 AND status='importing' FOR UPDATE",
@@ -464,6 +466,15 @@ export async function collect(resume?:string,pending?:(id:string)=>void) {
     if (!job) return !!resume;
     try {
       if (job.status === 'starting') {
+        if (!await withinObservation(getDatabasePool(),job.spend_id)) {
+          await transaction(async db=>{
+            await lockSettings(db,job.workspace_id);
+            const skipped=await db.query(`UPDATE intelligence_runs SET status='failed',error_code='observation_closed',
+              lease_until=NULL WHERE id=$1 AND lease_token=$2 AND status='starting'`,[job.id,job.token]);
+            if(skipped.rowCount)await db.query('UPDATE intelligence_spend SET reserved_micros=0,actual_micros=0 WHERE id=$1',[job.spend_id]);
+          });
+          return true;
+        }
         const r = await startCollection(urls(job), windowFor(job) ?? job.lookback_hours);
         if ((r?.actId && r.actId !== MEMO_ACTOR_ID) || !providerId(r?.id) || !providerId(r?.defaultDatasetId))
           throw Error('invalid_provider_identity');

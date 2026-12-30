@@ -1,3 +1,4 @@
+import {observationPlan} from './observation-plan';
 import * as cadence from './adaptive';
 import {reconcileUndercharge} from './price-adjustment';
 const paid=(amount:number)=>({usageTotalUsd:amount,chargedEventCounts:{start:1},eventUsage:{start:{eventTotalUsd:amount}}});
@@ -658,6 +659,156 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   fixture.apify.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce(dataset(rows));
   await runIntelligenceWorker();
  }
+ describe('timed observation',()=>{
+   afterEach(()=>vi.restoreAllMocks());
+   const send=(input:unknown)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+     headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify(input)}));
+   const charge=(kind:'collection'|'ai'|'sms',amount:number)=>transaction(tx=>reserve(tx,ws,kind,amount));
+   async function setup(){
+     vi.spyOn(cadence,'staffed').mockReturnValue(true);
+     await db.query("UPDATE intelligence_settings SET enabled=false,adaptive=true,pilot_reviewed_at=now(),minimum_score=75");
+     await db.query("UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL");
+     const groups=[];
+     for(const [key,rank,slug,tier] of observationPlan){
+       const id=randomUUID(),url='https://www.facebook.com/groups/'+slug+'/';
+       await db.query(`INSERT INTO intelligence_sources(id,workspace_id,url,name,research_key,research_rank,research_pass,enabled,checkpoint_at)
+         VALUES($1,$2,$3,$4,$4,$5,68,false,now()-interval '5 hours')`,[id,ws,url,key,rank]);
+       groups.push({id,url,tier,permitted:true});
+     }
+     return {operation:'startObservation',groups,previous:null,minutes:90,ceilingMicros:750000,paid:true,evidence:'Fictional public permissions'};
+   }
+   async function start(){
+     const payload=await setup();
+     const res=await send(payload);
+     expect(res.status,await res.text()).toBe(200);
+     return payload;
+   }
+   const expire=()=>db.query("UPDATE intelligence_observations SET started_at=now()-interval '91 minutes',deadline=now()-interval '1 minute'");
+   it('allows exactly one concurrent activation and no stale restart or expanded grants',async()=>{
+     const payload=await setup();
+     const attempts=await Promise.all([send(payload),send(payload)]);
+     expect(attempts.map(r=>r.status).sort()).toEqual([200,409]);
+     const view=await workspace(owner),o=view.observation!;
+     expect(o).toMatchObject({ceiling:750000,committed:0,closed:false});
+     expect(Date.parse(o.until)-Date.parse(o.start)).toBe(5400000);
+     expect(view.health.authorizedGroups).toBe(10);
+     expect(view.sources.filter(s=>s.authorized&&s.tier==='fast').map(s=>s.research_key).sort()).toEqual(['G0152','G0787']);
+     expect(view.sources.filter(s=>s.authorized).every(s=>s.approved_until===o.until)).toBe(true);
+     expect(view.settings).toMatchObject({minimum_score:75,monthly_limit_micros:50000000,alerts_enabled:false});
+     expect(await charge('sms',1000)).toBeNull();
+     await expect(saveSettings(owner,{...defaults,enabled:true})).rejects.toThrow('Stop the observation');
+     await expect(source(owner,{...src,enabled:true})).rejects.toThrow('Stop the observation');
+     expect((await send({operation:'stopObservation',id:o.id})).status).toBe(200);
+     expect((await send(payload)).status).toBe(409);
+     const end=await workspace(owner);
+     expect(end.settings.enabled).toBe(false);
+     expect(end.health.authorizedGroups).toBe(0);
+     expect(end.observation?.reason).toBe('manual');
+     expect(fixture.start).not.toHaveBeenCalled();
+   });
+   it('refuses wrong identity, scope, owner, hours, delivery, excess limits and old work',async()=>{
+     const payload=await setup();
+     const groups=payload.groups;
+     for(const change of [{groups:groups.slice(1)},{groups:[groups[1],...groups.slice(1)]},
+         {groups:[{...groups[0],tier:'standard'},...groups.slice(1)]},{groups:[{...groups[0],permitted:false},...groups.slice(1)]},
+         {minutes:91},{ceilingMicros:750001},{paid:false},{alerts_enabled:true}]){
+       expect((await send({...payload,...change})).ok).toBe(false);
+     }
+     fixture.context=member;
+     expect((await send(payload)).status).toBe(403);
+     fixture.context=owner;
+     vi.mocked(cadence.staffed).mockReturnValueOnce(true).mockReturnValueOnce(false);
+     expect((await send(payload)).status).toBe(409);
+     await db.query('UPDATE intelligence_settings SET alerts_enabled=true');
+     expect((await send(payload)).status).toBe(409);
+     await db.query('UPDATE intelligence_settings SET alerts_enabled=false,monthly_limit_micros=749999');
+     expect((await send(payload)).status).toBe(409);
+     await db.query('UPDATE intelligence_settings SET monthly_limit_micros=50000000');
+     await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros) VALUES($1,$2,current_date,'ai',10000)",[randomUUID(),ws]);
+     expect((await send(payload)).status).toBe(409);
+     expect((await workspace(owner)).health.authorizedGroups).toBe(0);
+   });
+   it('serializes both lanes at the exact limit, retains unknowns and releases unused reservations only on settlement',async()=>{
+     await start();
+     const paid=await charge('collection',500000);
+     const results=await Promise.all(Array.from({length:28},()=>charge('ai',10000)));
+     expect(results.filter(Boolean)).toHaveLength(25);
+     expect(await charge('ai',1)).toBeNull();
+     expect((await workspace(owner)).observation).toMatchObject({pending:750000,committed:750000});
+     await db.query('UPDATE intelligence_spend SET reserved_micros=400000,actual_micros=400000 WHERE id=$1',[paid]);
+     expect(await charge('collection',100001)).toBeNull();
+     expect(await charge('collection',100000)).toBeTruthy();
+     await db.query('UPDATE intelligence_spend SET actual_micros=reserved_micros');
+     await runIntelligenceWorker();
+     expect((await workspace(owner)).observation).toMatchObject({closed:true,reason:'budget',committed:750000,pending:0});
+     expect(fixture.start).not.toHaveBeenCalled();
+   });
+   it('blocks a delayed reservation at expiry and settles only the original run after a worker restart',async()=>{
+     await start();
+     await runIntelligenceWorker();
+     const first=await workspace(owner);
+     const id=first.health.runs[0].id;
+     expect(first.observation?.pending).toBeGreaterThan(0);
+     await expire();
+     expect(await charge('ai',10000)).toBeNull();
+     fixture.apify.mockResolvedValueOnce({data:{id:'run12345',actId:'k2EGGSGLdqsrWoS6q',defaultDatasetId:'dataset12345',
+       status:'SUCCEEDED',startedAt:new Date(Date.now()-90000).toISOString(),finishedAt:new Date(Date.now()-60000).toISOString(),...paid(.021)}});
+     await runIntelligenceWorker(id);
+     await runIntelligenceWorker();
+     const view=await workspace(owner);
+     expect(view.health.runs[0]).toMatchObject({status:'failed',cost:.021,error:'observation_closed'});
+     expect(view.observation).toMatchObject({reason:'expired',committed:21000,pending:0});
+     expect(view.health.authorizedGroups).toBe(0);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     expect(fixture.apify).toHaveBeenCalledTimes(1);
+   });
+   it('keeps an uncertain start reserved after expiry without replay or counter reset',async()=>{
+     const payload=await start();
+     fixture.start.mockRejectedValueOnce(new Error('unknown'));
+     await runIntelligenceWorker();
+     const before=(await workspace(owner)).observation!;
+     expect(before.pending).toBeGreaterThan(0);
+     expect(before.reason).toBe('uncertain_charge');
+     await expire();
+     await runIntelligenceWorker();
+     const end=await workspace(owner);
+     expect(end.observation).toMatchObject({pending:before.pending,committed:before.pending,closed:true});
+     expect((await send({...payload,previous:end.observation!.id})).status).toBe(409);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+   it('pauses on unknown AI usage and retains its full review reservation',async()=>{
+     const payload=await start();
+     fixture.qualify.mockRejectedValueOnce(new Error('AI timeout'));
+     const url=payload.groups[0].url;
+     await scan([{...story(),inputUrl:url,url:url+'posts/98111/'}]);
+     await runIntelligenceWorker();
+     const view=await workspace(owner);
+     expect(view.observation).toMatchObject({closed:true,reason:'uncertain_charge',committed:30000,pending:10000});
+     expect(view.health.authorizedGroups).toBe(0);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.qualify).toHaveBeenCalledTimes(1);
+   });
+   it('preserves prior holds and checkpoints while a compatible fast batch and its AI share one budget',async()=>{
+     const payload=await setup();
+     const held=payload.groups[7].id;
+     const hold=randomUUID();
+     await db.query('UPDATE intelligence_sources SET coverage_hold=$1 WHERE id=$2',[hold,held]);
+     const previous=await db.query('SELECT checkpoint_at FROM intelligence_sources WHERE id=$1',[held]);
+     const approved=await send(payload);
+     expect(approved.status,await approved.text()).toBe(200);
+     const urls=payload.groups.slice(0,2).map(g=>g.url);
+     await scan(urls.map((url,i)=>({...story(),inputUrl:url,url:url+'posts/9191'+i+'/'})));
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.start.mock.calls[0][0]).toEqual(urls);
+     expect((await db.query('SELECT count(*)::int n FROM intelligence_run_sources WHERE gap_from IS NOT NULL')).rows[0].n).toBe(2);
+     expect(fixture.qualify).toHaveBeenCalledTimes(2);
+     expect((await workspace(owner)).observation).toMatchObject({committed:24000,pending:0});
+     expect((await db.query('SELECT coverage_hold,checkpoint_at FROM intelligence_sources WHERE id=$1',[held])).rows[0])
+       .toEqual({coverage_hold:hold,checkpoint_at:previous.rows[0].checkpoint_at});
+     expect(fixture.sms).not.toHaveBeenCalled();
+   });
+ });
  describe('collection price receipts',()=>{
    const counts={'apify-actor-start':1,'apify-default-dataset-item':1,'additional-data':0};
    const report=(total=.0095)=>({actId:'k2EGGSGLdqsrWoS6q',id:'run12345',defaultDatasetId:'dataset12345',

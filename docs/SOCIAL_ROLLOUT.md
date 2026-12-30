@@ -1,5 +1,15 @@
 # Social Opportunities pilot preparation
 
+## Timed observations
+
+Migration 0123 adds an empty observation ledger and an optional attribution on spend. It grants nothing. Existing 30-minute pilots and their lifetime counters stay closed. Use **Settings & activity → Timed observation** after review of the earlier pilot. The administrator must start from paused adaptive monitoring with no source grants, no outbound delivery, priority 75 and enough room for the entire ceiling after existing protections. Resolve open runs, pending reviews, current-day holds and unresolved earlier observation charges first. Older unrelated AI reservations still count toward the month.
+
+The ten exact primary identities and tiers are pinned in `observation-plan.ts`. G0787 and G0152 have fast priority. The other eight start standard. Individually verify public visibility, collection rights for the exact method and permitted AI and internal use. Record the source of authorization and fresh control IDs separately from private post content. A renewed observation may start a fresh monitoring window. Prior checkpoints and holds survive. Held groups skip dispatch until their evidence is resolved. Do not claim empty reads as coverage.
+
+The paid action opens a single 90-minute window inside 09:00–18:00 Eastern. All ten grants share its deadline. The settings lock serializes collection and AI reservations against $0.75 including unsettled holds, the $1.50 Eastern day and the saved monthly limit. Collection passes its reservation to Apify as the maximum charge. AI reserves $0.01 per review. The ceiling limits new commitments. Never discard a provider overage or release an uncertain charge. Inspect the same accepted ID. An unresolved start or unknown review charge stops the window. Late settlement stays on the original observation.
+
+Use **Stop observation and revoke grants** to stop early. Expiry blocks new paid work independently of cleanup. Worker sweeps disable processing and revoke grants on expiry, a stop condition or exhaustion of spendable room. An in-flight provider run can finish billing after close without importing or advancing coverage. Check the final committed and pending amounts, queue and side effects. A new observation requires another explicit approval. Do not use the ordinary monitoring switch for a trial-specific limit.
+
 ## Collection price reconciliation
 
 ### Observed on December 30, 2026

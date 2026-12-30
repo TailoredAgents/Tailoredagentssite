@@ -33,8 +33,8 @@ export async function reconcileUndercharge(c: DashboardContext, providerId: stri
     const id = randomUUID();
     const delta = to-from;
     const result = await db.query(`INSERT INTO intelligence_spend
-      (id,workspace_id,month,kind,reserved_micros,actual_micros,created_at,adjusts_spend_id)
-      SELECT $1,sp.workspace_id,sp.month,'collection',$2,$2,sp.created_at,sp.id
+      (id,workspace_id,month,kind,reserved_micros,actual_micros,created_at,adjusts_spend_id,observation_id)
+      SELECT $1,sp.workspace_id,sp.month,'collection',$2,$2,sp.created_at,sp.id,sp.observation_id
       FROM intelligence_spend sp JOIN intelligence_runs r ON r.workspace_id=sp.workspace_id AND r.spend_id=sp.id
       WHERE r.workspace_id=$3 AND r.id=$4 AND r.provider_id=$5 AND r.dataset_id=$6 AND sp.id=$7
         AND r.status='completed' AND r.provider_status='SUCCEEDED' AND r.billed_events=$8::jsonb
