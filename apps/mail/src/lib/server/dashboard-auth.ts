@@ -36,6 +36,14 @@ export async function handleDashboardAuth(request: Request, db: D1Database, secr
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return reply({ error: 'invalid_request' }, 400);
     body = parsed as Record<string, unknown>;
   } catch (error) { return reply({ error: 'invalid_request' }, error instanceof BodyLimitError ? 413 : 400); }
+  // Fixed identity only. The TA server bearer has already been checked. No login or Mail permissions.
+  if (body.action === 'sales_booking_identity') {
+    if (Object.keys(body).length !== 1) return reply({error:'invalid_request'},400);
+    const identity = await db.prepare(`SELECT u.id,i.generation FROM users u
+      JOIN sales_booking_identity i ON i.user_id=u.id WHERE lower(u.email)='alex@tailoredagents.com'
+      AND u.disabled_at IS NULL AND u.dashboard_access=1 AND u.must_change_password=0`).first();
+    return identity ? reply(identity) : reply({error:'dashboard_not_approved'},403);
+  }
   if (body.action === 'login') {
     if (typeof body.email !== 'string' || body.email.length > 254 || typeof body.password !== 'string' || body.password.length > 128 || !body.password.length) return reply({ error: 'invalid_credentials' }, 401);
     const email = body.email.trim().toLowerCase();

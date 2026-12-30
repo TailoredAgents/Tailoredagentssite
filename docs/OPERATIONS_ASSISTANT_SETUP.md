@@ -2,6 +2,8 @@
 
 For Alex’s scheduling release, see [sales-only OAuth and the existing EDITH calendar read](ALEX_BOOKING.md). Keep the scheduling and outcome permissions separate and disabled pending approval. Never use normal Operations authority for Alex’s Grok scheduling connector.
 
+**Local follow-up, December 30.** [Ongoing booking access](ALEX_BOOKING.md#ongoing-access-for-alex) is the sole exception for a remote connection that renews past sign-out. It is gated by PostgreSQL 0119, the existing Mail bridge with D1 0041 in Mail mode, a dedicated switch, an exact verified callback, one owner approval and Alex’s explicit consent. It cannot authorize other scopes. Ordinary session and native background limits are unchanged. Disable both booking connector flags and disconnect in Assistant settings for a full stop. The public booking page operates independently.
+
 Recommendations 1–5 are implemented and locally verified. See the [release record and partner handoff](OPERATIONS_ASSISTANT_RELEASE.md) for actual production state and the remaining Mail, employee SMS and iPhone acceptance gates. The capability inventory also tracks the broader deferred backlog.
 
 The [employee-assistant plan](OPERATIONS_ASSISTANT_PLAN.md) covers reliable assignments and employee SMS, native iPhone push, documents, shared knowledge, proactive follow-up and complete chat communications. The dated sections below retain the evidence for each increment. External application integrations are deferred.

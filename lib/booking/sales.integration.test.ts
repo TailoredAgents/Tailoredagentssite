@@ -1,6 +1,10 @@
 import { beforeAll, beforeEach, afterAll, afterEach, describe, it, expect, vi } from 'vitest';
 import { randomUUID, createHash, randomBytes } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
+import { installationState, manageSalesInstallation } from '@/lib/assistant/durable-sales';
+import { saveMailDashboardSession } from '@/lib/dashboard/mail-identity';
+import { POST as tokenEndpoint } from '@/app/oauth/operations/token/route';
+import { POST as revokeEndpoint } from '@/app/oauth/operations/revoke/route';
 import type { Pool } from 'pg';
 import type { DashboardContext } from '@/lib/dashboard/data';
 import { getDatabasePool } from '@/lib/dashboard/db';
@@ -200,8 +204,14 @@ describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
       [source, workspace],
     );
     expect(await getCardProfile('alex')).toBeNull();
-    expect((await pool.query("SELECT * FROM booking_schedules WHERE profile_slug='alex'")).rows[0]).toMatchObject({
-      opens_minute:540, closes_minute:1020, sales_days:[1,2,3,4,5,6], slot_minutes:30, daily_cap:16
+    expect(
+      (await pool.query("SELECT * FROM booking_schedules WHERE profile_slug='alex'")).rows[0],
+    ).toMatchObject({
+      opens_minute: 540,
+      closes_minute: 1020,
+      sales_days: [1, 2, 3, 4, 5, 6],
+      slot_minutes: 30,
+      daily_cap: 16,
     });
   }, 60000);
   beforeEach(async () => {
@@ -226,6 +236,277 @@ describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+  describe('owner-approved lasting booking access', () => {
+    const grantForm = async (who: DashboardContext, op: string) => {
+      const info = await installationState(who);
+      const f = new FormData();
+      f.set('operation', op);
+      f.set('confirmed', 'on');
+      f.set('callback', callback);
+      if (info?.row) {
+        f.set('installation', info.row.id);
+        if (info.row.grant_id) f.set('grant', info.row.grant_id);
+      }
+      await manageSalesInstallation(who, f);
+    };
+    async function issue(redirect = callback, permission = scope, direct = true) {
+      const client = await registerClient({ client_name: 'Fictional Grok', redirect_uris: [redirect] });
+      const verifier = randomBytes(32).toString('base64url');
+      const request = await validateAuthorization({
+        client_id: client.client_id,
+        redirect_uri: redirect,
+        response_type: 'code',
+        resource,
+        scope: permission,
+        state: 'only-a-test',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+      });
+      const nonce = await createConsent(request, alex, alex.user.id);
+      const location = new URL(
+        await finishConsent(nonce, alex, alex.user.id, [permission], true, direct, true),
+      );
+      const tokens = await exchange({
+        grant_type: 'authorization_code',
+        client_id: client.client_id,
+        code: location.searchParams.get('code')!,
+        redirect_uri: redirect,
+        code_verifier: verifier,
+        resource,
+      });
+      return { ...tokens, client_id: client.client_id };
+    }
+    async function rotate(
+      t: { client_id: string; refresh_token: string },
+      extra: Record<string, string> = {},
+    ) {
+      const response = await tokenEndpoint(
+        new Request(origin + '/oauth/operations/token', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'refresh_token',
+            client_id: t.client_id,
+            refresh_token: t.refresh_token,
+            resource,
+            ...extra,
+          }),
+        }),
+      );
+      return response.json();
+    }
+    beforeEach(async () => {
+      vi.stubEnv('TA_SALES_BOOKING_DURABLE', 'true');
+      vi.stubEnv('TA_SALES_BOOKING_GROK_REDIRECT', callback);
+      await pool.query(
+        `INSERT INTO "account"(id,"userId","providerId","accountId",password) VALUES('sales-test-credential','alex','credential','alex','synthetic-local-placeholder')`,
+      );
+    });
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      vi.stubEnv('TA_SALES_BOOKING_DURABLE', 'false');
+      vi.stubEnv('DASHBOARD_AUTH_MODE', 'password');
+      await pool.query(
+        "DELETE FROM assistant_sales_installations;DELETE FROM mail_dashboard_identities WHERE user_id='alex'; DELETE FROM \"account\" WHERE id='sales-test-credential';UPDATE workspace_memberships SET role='member',status='active' WHERE user_id='alex'",
+      );
+      await pool.query(
+        `INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES('alex','alex',$1,now()+interval '2 days') ON CONFLICT(id) DO UPDATE SET "expiresAt"=EXCLUDED."expiresAt"`,
+        [randomUUID()],
+      );
+    });
+    it('requires an owner, a verified exact redirect, direct opt-in and one sales scope', async () => {
+      await expect(issue()).rejects.toThrow();
+      await expect(grantForm(alex, 'approve')).rejects.toThrow();
+      await grantForm(owner, 'approve');
+      await expect(issue('https://other.example/callback')).rejects.toThrow();
+      await expect(issue(callback, 'operations:read')).rejects.toThrow();
+      await expect(issue(callback, events)).rejects.toThrow();
+      await expect(issue(callback, scope, false)).rejects.toThrow();
+      await expect(connect()).rejects.toThrow();
+      await expect(connect(owner, scope)).rejects.toThrow();
+      const tokens = await issue();
+      expect(tokens.expires_in).toBe(600);
+      expect((await rotate(tokens, { scope: 'operations:read' })).error).toBe('invalid_scope');
+      expect((await rotate(tokens, { client_id: 'other' })).error).toBe('invalid_grant');
+      expect((await rotate(tokens, { resource: 'https://other.example/api' })).error).toBeDefined();
+      const grant = (
+        await pool.query('SELECT * FROM assistant_grants WHERE client_id=$1', [tokens.client_id])
+      ).rows[0];
+      expect(grant).toMatchObject({
+        session_id: null,
+        authority: 'sales_booking',
+        scopes: [scope],
+        user_id: 'alex',
+      });
+      await expect(
+        pool.query("UPDATE assistant_grants SET scopes=ARRAY['operations:write'] WHERE id=$1", [grant.id]),
+      ).rejects.toThrow();
+      expect((await rpc(tokens.access_token, 'tools/list')).result.tools).toHaveLength(4);
+    });
+    it('renews past day 30 without a session, expires the previous access token and books only assigned leads', async () => {
+      await grantForm(owner, 'approve');
+      const normal = await connect(alex, mirror),
+        first = await issue();
+      await pool.query(`UPDATE assistant_grants SET created_at=now()-interval '45 days', expires_at=expires_at-interval '45 days' WHERE authority='sales_booking';
+       UPDATE assistant_tokens SET created_at=now()-interval '45 days', expires_at=expires_at-interval '45 days' WHERE grant_id IN (SELECT id FROM assistant_grants WHERE authority='sales_booking');
+       DELETE FROM "session" WHERE "userId"='alex'`);
+      expect((await rpc(normal, 'tools/list')).error).toBe('invalid_token');
+      expect((await rpc(first.access_token, 'tools/list')).error).toBe('invalid_token');
+      const current = await rotate(first);
+      expect(current.expires_in).toBe(600);
+      expect(current.refresh_token !== first.refresh_token).toBe(true);
+      const v = { ...choose((await slots())[0]), ...assigned };
+      expect((await call(current.access_token, 'sales_book', { ...v, leadId: randomUUID() })).status).toBe(
+        'manual_review',
+      );
+      expect((await call(current.access_token, 'sales_book', v)).status).toBe('confirmed');
+      expect(
+        (await pool.query("SELECT 1 FROM assistant_activity WHERE tool='sales_access:rotated'")).rowCount,
+      ).toBeGreaterThan(0);
+    });
+    it('revokes a replayed token family after a lost response and keeps a replacement independent', async () => {
+      await grantForm(owner, 'approve');
+      const original = await issue();
+      const lost = await rotate(original);
+      expect((await rpc(original.access_token, 'tools/list')).error).toBe('invalid_token');
+      expect((await rotate(original)).error).toBe('invalid_grant');
+      expect((await rotate({ ...original, ...lost })).error).toBe('invalid_grant');
+      expect((await rpc(lost.access_token, 'tools/list')).error).toBe('invalid_token');
+      const reconnected = await issue();
+      const newer = await issue();
+      expect((await rotate(reconnected)).error).toBe('invalid_grant');
+      expect((await rpc(newer.access_token, 'tools/list')).result.tools.length).toBe(4);
+      const response = await revokeEndpoint(
+        new Request(origin + '/oauth/operations/revoke', {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: newer.refresh_token, client_id: newer.client_id }),
+        }),
+      );
+      expect(response.ok).toBe(true);
+      expect((await rotate(newer)).error).toBe('invalid_grant');
+    });
+    it('respects both owners of the pause controls, identity rotation and permanent revocation', async () => {
+      await grantForm(owner, 'approve');
+      const grant = await issue();
+      await grantForm(owner, 'pause');
+      await grantForm(alex, 'resume');
+      expect((await call(grant.access_token, 'sales_availability', listing)).canBook).toBe(false);
+      expect(
+        (await rpc(grant.access_token, 'tools/call', { name: 'sales_booking_link', arguments: assigned }))
+          .result.isError,
+      ).toBe(true);
+      await grantForm(owner, 'resume');
+      await grantForm(alex, 'pause');
+      expect((await call(grant.access_token, 'sales_availability', listing)).canBook).toBe(false);
+      await grantForm(alex, 'resume');
+      expect((await call(grant.access_token, 'sales_availability', listing)).canBook).toBe(true);
+      vi.stubEnv('TA_SALES_BOOKING_DURABLE', 'false');
+      expect((await rotate(grant)).error).toBe('access_denied');
+      vi.stubEnv('TA_SALES_BOOKING_DURABLE', 'true');
+      await pool.query(`UPDATE "account" SET password='rotated-example' WHERE "userId"='alex'`);
+      expect((await rotate(grant)).error).toBe('invalid_grant');
+      const next = await issue();
+      await grantForm(alex, 'revoke');
+      expect((await rotate(next)).error).toBe('invalid_grant');
+      await expect(issue()).rejects.toThrow();
+    });
+    it('binds approval to the original owner, Alex and workspace and audits disconnects', async () => {
+      await grantForm(owner, 'approve');
+      const old = await issue();
+      await expect(
+        grantForm({ ...alex, workspace: { ...alex.workspace, id: randomUUID() } }, 'pause'),
+      ).rejects.toThrow();
+      await pool.query("UPDATE workspace_memberships SET role='admin' WHERE user_id='owner'");
+      await pool.query("UPDATE workspace_memberships SET role='owner' WHERE user_id='owner'");
+      expect((await rotate(old)).error).toBe('invalid_grant');
+      await expect(issue()).rejects.toThrow();
+      await grantForm(owner, 'approve');
+      const replaced = await issue();
+      await pool.query(
+        `UPDATE "user" SET email='changed@example.test' WHERE id='alex'; UPDATE "user" SET email='alex@tailoredagents.com' WHERE id='alex'`,
+      );
+      expect((await rotate(replaced)).error).toBe('invalid_grant');
+      expect(
+        (
+          await pool.query(
+            "SELECT 1 FROM assistant_activity a JOIN assistant_grants g ON a.grant_id=g.id WHERE g.client_id=$1 AND a.tool='sales_access:revoked'",
+            [replaced.client_id],
+          )
+        ).rowCount,
+      ).toBe(1);
+      await grantForm(owner, 'approve');
+      const active = await issue();
+      await grantForm(alex, 'revoke');
+      expect((await rotate(active)).error).toBe('invalid_grant');
+      expect(
+        (
+          await pool.query(
+            "SELECT 1 FROM audit_logs WHERE action='sales_installation.revoke' AND actor_user_id='alex'",
+          )
+        ).rowCount,
+      ).toBeGreaterThan(0);
+    });
+    it('invalidates grants even after role or membership is restored', async () => {
+      for (const update of ["role='viewer'", "status='suspended'"]) {
+        await grantForm(owner, 'approve');
+        const grant = await issue();
+        await pool.query('UPDATE workspace_memberships SET ' + update + " WHERE user_id='alex'");
+        await pool.query(
+          "UPDATE workspace_memberships SET role='member',status='active' WHERE user_id='alex'",
+        );
+        expect((await rotate(grant)).error).toBe('invalid_grant');
+      }
+    });
+    it('checks the current Mail binding without reusable Mail credentials and fails closed during an outage', async () => {
+      await grantForm(owner, 'approve');
+      const mailId = randomUUID();
+      await pool.query("INSERT INTO mail_dashboard_identities(mail_user_id,user_id) VALUES($1,'alex')", [
+        mailId,
+      ]);
+      vi.stubEnv('DASHBOARD_AUTH_MODE', 'mail');
+      const bridge = 'http://127.0.0.1:3462/api/dashboard-auth';
+      vi.stubEnv('MAIL_AUTH_URL', bridge);
+      vi.stubEnv('MAIL_AUTH_SECRET', randomBytes(32).toString('hex'));
+      const identity = {
+        user: { id: mailId, name: 'Fictional Member', email: alex.user.email, isAdmin: false },
+        expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      };
+      const token = randomBytes(32).toString('hex');
+      await saveMailDashboardSession('alex', { ...identity, token });
+      let online = true,
+        generation = 'a'.repeat(48),
+        inspections = 0;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string, options: RequestInit) => {
+          expect(url).toBe(bridge);
+          if (!online) throw Error('simulated provider outage');
+          const body = JSON.parse(String(options.body));
+          if (body.action === 'inspect' && body.token === token) {
+            inspections++;
+            return Response.json(identity);
+          }
+          expect(body).toEqual({ action: 'sales_booking_identity' });
+          return Response.json({ id: mailId, generation });
+        }),
+      );
+      const grant = await issue();
+      await pool.query(`DELETE FROM "session" WHERE id='alex'`);
+      online = false;
+      expect((await rotate(grant)).error).toBe('temporarily_unavailable');
+      online = true;
+      const refreshed = await rotate(grant);
+      expect(refreshed.expires_in).toBe(600);
+      expect(inspections).toBe(1);
+      generation = 'b'.repeat(48);
+      expect((await rotate({ ...grant, ...refreshed })).error).toBe('invalid_grant');
+      expect(
+        (await pool.query('SELECT revoked_at FROM assistant_grants WHERE client_id=$1', [grant.client_id]))
+          .rows[0].revoked_at,
+      ).toBeTruthy();
+    });
   });
   afterAll(async () => {
     await pool?.end();

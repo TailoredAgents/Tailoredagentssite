@@ -55,6 +55,16 @@ async function identityRequest(body: Record<string, unknown>) {
 }
 
 /** These credentials are separate from sign-in sessions and cannot log into Mail. */
+export async function salesMailIdentity(){
+  try{
+    const response=await identityRequest({action:'sales_booking_identity'});
+    return z.strictObject({id:z.string().min(1),generation:z.string().regex(/^[a-f0-9]{48}$/)}).parse(response);
+  }catch(e){
+    if(e instanceof MailIdentityError&&e.code==='dashboard_not_approved')return null;
+    throw e;
+  }
+}
+
 export async function createMailBackgroundGrant(sessionToken:string,delegationId:string,delegationToken:string,scopes:string[],expiresAt:Date){
  const parsed=identitySchema.parse(await identityRequest({action:'delegate',token:sessionToken,delegationId,delegationToken,scopes,expiresAt:expiresAt.toISOString()}));
  return parsed;

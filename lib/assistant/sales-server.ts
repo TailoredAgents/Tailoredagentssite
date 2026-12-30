@@ -27,7 +27,8 @@ type Output = (
 }>;
 export function salesServer(p: Principal, output: Output) {
   salesIdentity(p.context, p.scopes);
-  if (!p.sessionId) throw new AssistantError('access_denied', 'Individual connection required.', 403);
+  if (!p.sessionId && p.authority !== 'sales_booking')
+    throw new AssistantError('access_denied', 'Individual connection required.', 403);
   const server = new McpServer(
     { name: 'Tailored Agents Scheduling', version: '1.0.0' },
     {
@@ -44,7 +45,8 @@ export function salesServer(p: Principal, output: Output) {
           write,
           async (fresh) => {
             salesIdentity(fresh.context, fresh.scopes);
-            if (!fresh.sessionId) throw new AssistantError('access_denied', 'Session required.', 403);
+            if (!fresh.sessionId && fresh.authority !== 'sales_booking')
+              throw new AssistantError('access_denied', 'Session required.', 403);
             try {
               await cardRateLimit('sales:' + name, fresh.grantId, write ? 15 : 90, 60);
               return await run(fresh);

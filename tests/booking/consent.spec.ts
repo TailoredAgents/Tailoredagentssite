@@ -1,0 +1,134 @@
+import { test, expect } from '@playwright/test';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { hashPassword } from 'better-auth/crypto';
+
+test('owner approval, Alex opt-in, offline refresh and dashboard disconnect', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  const target = new URL(process.env.TA_BOOKING_TEST!);
+  if (
+    target.hostname !== '127.0.0.1' ||
+    target.pathname !== '/ta_booking_test' ||
+    target.search ||
+    target.hash ||
+    baseURL !== 'http://127.0.0.1:3462'
+  )
+    throw Error('Local booking fixture only');
+  const db = new Pool({ connectionString: target.href });
+  const password = randomBytes(32).toString('base64url');
+  const callback = 'https://sales-connector.example/callback';
+  const resource = baseURL + '/api/mcp/operations';
+  const signIn = async (email: string) => {
+    const context = await browser.newContext();
+    await context.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (url.startsWith(callback + '?'))
+        return route.fulfill({ body: 'Example success', contentType: 'text/plain' });
+      if (new URL(url).origin !== baseURL) return route.abort();
+      return route.continue();
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(20000);
+    await page.goto(baseURL + '/sign-in');
+    await page.getByLabel('Team email').fill(email);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    return page;
+  };
+  const accounts: string[] = [];
+  try {
+    for (const id of ['owner', 'alex']) {
+      const credential = randomUUID();
+      await db.query(
+        `INSERT INTO account(id,"accountId","providerId","userId",password) VALUES($1,$2,'credential',$2,$3)`,
+        [credential, id, await hashPassword(password)],
+      );
+      accounts.push(credential);
+    }
+    const owner = await signIn('owner@example.test');
+    await owner.goto(baseURL + '/dashboard/assistant?view=settings');
+    const panel = owner.locator('section[aria-labelledby="sales-connection"]');
+    await panel.getByRole('checkbox').check();
+    await panel.getByRole('button', { name: 'Approve Alex’s booking connector' }).click();
+    await expect(panel).toContainText('Waiting for Alex');
+    const registration = await request.post(baseURL + '/oauth/operations/register', {
+      data: { client_name: 'Fictional connector', redirect_uris: [callback] },
+    });
+    expect(registration.status()).toBe(201);
+    const { client_id } = await registration.json();
+    const verifier = randomBytes(32).toString('base64url');
+    const q = new URLSearchParams({
+      client_id,
+      redirect_uri: callback,
+      response_type: 'code',
+      resource,
+      scope: 'operations:read',
+      state: 'fixture',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+    });
+    const page = await signIn('alex@tailoredagents.com');
+    await page.goto(baseURL + '/oauth/operations/authorize?' + q);
+    await expect(page.getByRole('heading', { name: 'Booking connection unavailable' })).toBeVisible();
+    q.delete('scope');
+    await page.goto(baseURL + '/oauth/operations/authorize?' + q);
+    await expect(page.locator('input[name^="scope:"]')).toHaveCount(1);
+    const ongoing = page.getByRole('checkbox', { name: /Stay connected after I sign out/ });
+    await expect(ongoing).not.toBeChecked();
+    await expect(page.locator('input[name="scope:sales-booking:write"]')).not.toBeChecked();
+    await expect(page.locator('input[name="directActions"]')).not.toBeChecked();
+    await page.locator('input[name="scope:sales-booking:write"]').check();
+    await page.locator('input[name="directActions"]').check();
+    await page.getByRole('button', { name: 'Allow selected access' }).click();
+    await expect(ongoing).toBeVisible();
+    await ongoing.check();
+    await page.getByRole('button', { name: 'Allow selected access' }).click();
+    await page.waitForURL((url) => url.origin === 'https://sales-connector.example');
+    const code = new URL(page.url()).searchParams.get('code');
+    if (!code) throw Error('Expected a local authorization response.');
+    await owner.reload();
+    await expect(panel).toContainText('Waiting for Grok to finish connecting');
+    const response = await request.post(baseURL + '/oauth/operations/token', {
+      form: {
+        client_id,
+        resource,
+        grant_type: 'authorization_code',
+        redirect_uri: callback,
+        code_verifier: verifier,
+        code,
+      },
+    });
+    expect(response.status()).toBe(200);
+    const tokens = await response.json();
+    await page.goto(baseURL + '/dashboard/assistant?view=settings');
+    await expect(page.locator('section[aria-labelledby="sales-connection"]')).toContainText(
+      'Connected until revoked',
+    );
+    await page.context().close();
+    await db.query(`DELETE FROM "session" WHERE "userId"='alex' AND id<>'alex'`);
+    const refresh = async (token: string) =>
+      request.post(baseURL + '/oauth/operations/token', {
+        form: { grant_type: 'refresh_token', client_id, resource, refresh_token: token },
+      });
+    const refreshed = await refresh(tokens.refresh_token);
+    expect(refreshed.status()).toBe(200);
+    const current = await refreshed.json();
+    expect(current.scope).toBe('sales-booking:write');
+    expect(current.expires_in).toBe(600);
+    await owner.reload();
+    await panel.getByRole('button', { name: 'Pause booking writes' }).click();
+    await expect(panel).toContainText('Administrator paused');
+    await panel.getByRole('button', { name: 'Disconnect booking access' }).click();
+    await expect(panel.getByRole('button', { name: 'Approve Alex’s booking connector' })).toBeVisible();
+    expect((await refresh(current.refresh_token)).status()).toBe(401);
+    await owner.context().close();
+  } finally {
+    await db.query("DELETE FROM assistant_sales_installations WHERE user_id='alex'");
+    await db.query('DELETE FROM account WHERE id=ANY($1::text[])', [accounts]);
+    await db.end();
+  }
+});

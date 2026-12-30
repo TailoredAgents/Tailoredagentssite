@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 30, 2026 · Ongoing Grok booking permission** — [Owner approval and Alex’s connection instructions](ALEX_BOOKING.md#ongoing-access-for-alex) cover a local, disabled follow-up. PostgreSQL 0119 and Mail D1 0041 introduce revocable booking-only access that can renew beyond sign-out. No change to normal Operations or Mail background lifetimes. Release both services and verify the provider callback before separately enabling the connector. No real grant, provider connection, booking or delivery was tested.
+
 **December 30, 2026 · Alex’s discovery calendar** — [Sales booking and EDITH contract](ALEX_BOOKING.md) adds migration 0118 after prospecting migration 0117. Alex’s approved public schedule is Monday through Saturday, 9 AM–5 PM Eastern, with 30-minute calls and two hours’ notice. Only the public page and Smart Card are approved. Grok booking, outcome access, EDITH and Apple copying remain disabled.
 
 **December 30, 2026 · Social Opportunities after the six-group test** — [Source receipts and continuation](SOCIAL_ROLLOUT.md#source-receipts-and-continuation) describes migration 0117. The closed trial used one shared start, $0.0481 including AI, 19 imports, two covered sources and zero qualifying handoffs. The next scheduled tick confirmed paused collection, zero grants and delivery off. This revision isolates coverage issues in approved independent monitoring and retains separate evidence for quiet groups. The proposed seven-day observation requires new approval and phase limits.

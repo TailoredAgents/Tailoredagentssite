@@ -18,12 +18,28 @@ Only the web service gets `TA_SALES_BOOKING_ENABLED=true`. Keep this non-secret 
 | Setting | What it enables after separate approval |
 | --- | --- |
 | `TA_SALES_BOOKING_ENABLED=true` | Allows the owner or Alex to publish confirmed hours and the card. No other service is needed for Alex. |
-| `TA_SALES_BOOKING_MCP=true` | Allows Alex’s individual booking permission to be requested. Booking and invitation writes also require an active session, the published card, direct authorization and unpaused global and per-grant writes. |
+| `TA_SALES_BOOKING_MCP=true` | Allows Alex’s individual booking permission to be requested. Booking and invitation writes also require a live individual session or the approved lasting installation below, a published card, direct authorization and unpaused writes. |
+| `TA_SALES_BOOKING_DURABLE=true` and `TA_SALES_BOOKING_GROK_REDIRECT` | Enables owner review of one exact HTTPS callback and Alex’s subsequent optional ongoing booking consent. Keep both unset until verified. |
 | `TA_SALES_EVENTS_MCP=true` | Allows a separate read-only consent for the intended private outcome consumer. Keep disabled until that consumer and account-wide exposure are approved. |
 | `TA_EDITH_FREEBUSY_ENABLED=true`, `TA_EDITH_FREEBUSY_ORIGIN`, `TA_EDITH_FREEBUSY_GRANT` | Enables technical calls only after Austin’s EDITH installation, HTTPS origin, workspace, pinned calendars, owner and dedicated grant have been verified. Secret belongs in server secret storage only. |
 | `TA_EDITH_MIRROR_GRANT_ID` | Pins the existing authenticated Austin Operations session grant that may receive mirror identities in its team calendar. Keep unset until the live read contract and selected Apple calendar are reviewed. No new EDITH tools or scope. |
 
 The hours are seeded once in 0118. The assistant flags cannot create a grant. To stop delegated use, revoke the individual connection in Assistant settings, pause writes or remove the applicable flag. Disable Apple copying on EDITH before changing the calendar or the grant. Keep receipts for reconciliation. Unpublish the card in Smart Cards to stop sharing it. Existing profiles retain their existing calendar policy. This change applies to the new sales flow. Joint calls stay manual.
+
+## Ongoing access for Alex
+
+Local change only. The public booking release did not enable a Grok connection. Before rollout, review and apply [Mail D1 migration 0041](../apps/mail/migrations/0041_sales_booking_identity.sql), release the matching Mail worker and verify its fixed-account identity check through the existing authenticated TA server bridge. Apply [TA PostgreSQL migration 0119](../db/migrations/0119_sales_booking_authority.sql) with the web release. The public calendar, normal Operations connections and ordinary Mail background grants keep their existing lifetimes and controls. No new shared secret is needed.
+
+1. Confirm the Grok account belongs only to Alex and review **every** bot on it, connected users, review rules and action policies. Independently verify the exact stable HTTPS redirect with the provider before setting the redirect variable. Do not trust a client display name or registration alone. Reject wildcards, credentials in URLs, query strings or fragments. If a stable callback, resource or refresh rotation cannot be confirmed, use the public page instead.
+2. After separate approval set the two booking connector flags and exact redirect on the web server. Keep the outcome feed and Apple integrations off. The owner opens [Dashboard → Assistant → Settings](https://www.tailoredagents.com/dashboard/assistant?view=settings), checks the displayed callback and approves Alex’s connector. An administrator can pause or disconnect but cannot approve on behalf of the owner. Owner approval alone creates no tokens.
+3. Alex signs in personally and selects the single scheduling permission, direct booking and **Stay connected after I sign out**. All three start unchecked. For this exact Alex installation, an omitted OAuth scope shows only that scheduling permission. A different explicit permission is rejected. Other accounts retain their existing defaults. Cancel if you do not want ongoing access. During durable mode a session-only booking grant cannot bypass these controls.
+4. The short-lived access token lasts 10 minutes. TA stores only token hashes. Renewals rotate the refresh token, immediately retire previous access and keep no fixed monthly sign-in deadline. Serialize refreshes and securely persist each new pair. Reuse of a spent refresh token, including a retry after losing a successful response, revokes the family. Restart consent in that case. Reconnecting replaces the prior lasting grant. Neither the Mail credential nor a dashboard cookie is transferred to Grok.
+5. Pause in Assistant settings to block new bookings and private links while preserving availability and status. Alex and the administrator control their own pauses. **Disconnect booking access** removes owner approval and revokes the family. Disable the durable flag for a temporary server stop. Disconnect for a permanent stop. Review `sales_installation.*` audit records and `sales_access:connected`, `sales_access:rotated` and `sales_access:revoked` activity without collecting tokens, codes, personal details or private links.
+6. TA rechecks the active workspace, approving owner, membership, identity binding, approved callback and registered client at renewal and use. Mail mode checks an account change marker on the existing bridge. Outages block access. Password changes, changed identity, account disablement or membership changes require new consent. Check whether renewed owner approval is also needed. Revoke the installation before changing provider, account or authentication settings. The connector cannot send messages or read Mail, general Operations data or the outcome feed.
+
+### Instructions for Alex after activation
+
+> On your own approved Grok work account, open **Connect apps → Add a custom connector → Remote HTTPS**. Name it **TA Booking**. Enter `https://www.tailoredagents.com/api/mcp/operations` and choose OAuth. Leave custom headers and client credentials blank. Sign in at Tailored Agents with your own work account. Check the account and workspace. Select only the permission to book agreed calls for your assigned leads, allow direct booking and check **Stay connected after I sign out**. Choose **Allow selected access**. If you see other permissions, stop. Confirm **Connected until revoked** in **Dashboard → Assistant → Settings**. Ask for available times only to check the connection. Never paste a token or share a link containing a code. Every bot on that Grok account can use this app. Keep reviews on and book only after the prospect agrees to an exact time and call.
 
 ## Grok connection and fictional acceptance
 
@@ -53,11 +69,21 @@ npm ci --ignore-scripts
 $env:TA_BOOKING_TEST = 'postgresql://ta_test@127.0.0.1:57642/ta_booking_test'
 $env:ASSISTANT_TEST_DATABASE_URL = $env:TA_BOOKING_TEST.Replace('ta_booking_test','ta_assistant_test')
 $env:SMART_CARDS_TEST_DATABASE_URL = $env:TA_BOOKING_TEST.Replace('ta_booking_test','ta_smart_cards_test')
-node node_modules/vitest/vitest.mjs run lib/booking/ lib/smart-cards/ lib/assistant/service.integration.test.ts lib/meta/pixel.test.ts
+$env:TEST_INTELLIGENCE_DATABASE_URL = $env:TA_BOOKING_TEST.Replace('ta_booking_test','ta_intelligence_test')
+$env:TA_SALES_TEST_DATABASE_URL = $env:TA_BOOKING_TEST.Replace('ta_booking_test','ta_sales_intelligence_test')
+node node_modules/vitest/vitest.mjs run lib/booking/ lib/smart-cards/ lib/assistant/service.integration.test.ts lib/meta/pixel.test.ts lib/intelligence/ lib/assistant/security.test.ts
 node node_modules/@playwright/test/cli.js test --config playwright.booking.config.ts
 npm run typecheck
 npm run lint
 node node_modules/next/dist/bin/next build
+Push-Location apps/mail
+npm ci --ignore-scripts --no-audit --no-fund
+npm run check
+node node_modules/tsx/dist/cli.mjs --test tests/sales-booking-identity.test.ts tests/background-grants.test.ts tests/dashboard-auth.test.ts
+npm run build
+Pop-Location
 ```
 
 Local evidence on December 30 includes 116 passing Vitest checks on the original booking commit, two Chromium runs at 1440×950 and 390×844 including lost-response recovery, verified card, vCard, QR and 1200×630 artwork, type checking, lint and a local Next.js production build with both booking routes. A separate clean PostgreSQL 17 database applied all available migrations through 0118 and the second run skipped them. The first isolated run predated migration 0117. The combined run passed all 474 checks across 26 suites, both browser tests, type checking, lint and an enabled production build. The integrated rehearsal applied 0117 and 0118 in order on an empty database and on a synthetic member installation starting from 0117. It verified the 91-day window with exactly 78 open dates, 16 possible slots per open date and zero Sundays. Inspect the aggregate TA_RELEASE_BOOKING line to confirm publication, paused collection, no authorized sources and inactive delivery. No external provider acceptance is implied. Use `git show --name-status <booking commit>` for the exact release manifest.
+
+**Ongoing OAuth follow-up, December 30, local only.** The commands above passed 474 checks in 26 TA suites, all three Chromium scenarios, 12 Mail authorization tests, static checks and both production builds. PostgreSQL 0119 applied on an existing 0118 fixture and the second pass skipped it. The Mail test harness applied 0041 in local SQLite. The authorization test aged the grant and token dates by 45 days, deleted the browser session and rotated the refresh token. It also checked an unassigned lead, replay after response loss, password and account changes, Mail outage, membership and role changes, both pause controls, revocation and the disabled switch. The browser used fictional users, a mocked callback and the actual sign-in, consent, exchange and disconnect endpoints. The provider’s production redirect, resource handling, secure token storage, automatic renewal and review behavior still need separate acceptance. No live credentials, bookings or outbound actions were used.

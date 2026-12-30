@@ -1,4 +1,5 @@
 import 'server-only';
+import { reviewedCallback } from '@/lib/assistant/durable-sales';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { z } from 'zod';
@@ -57,15 +58,24 @@ async function writer(db: PoolClient, p?: Principal) {
       p.context.user.id !== id ||
       p.context.workspace.id !== workspace ||
       p.context.role !== 'member' ||
-      !p.sessionId
+      (!p.sessionId && p.authority !== 'sales_booking')
     )
       throw new CardError('Unavailable.', 403);
-    const ok = await db.query(
-      `SELECT 1 FROM assistant_grants g JOIN "session" s ON s.id=g.session_id AND s."userId"=g.user_id
+    const ok =
+      p.authority === 'sales_booking'
+        ? await db.query(
+            `SELECT 1 FROM assistant_grants g JOIN assistant_sales_installations i ON i.id=g.sales_installation AND i.workspace_id=g.workspace_id AND i.user_id=g.user_id
+      WHERE g.workspace_id=$1 AND g.user_id=$2 AND g.id=$3 AND g.session_id IS NULL AND g.authority='sales_booking'
+      AND g.revoked_at IS NULL AND g.expires_at>now() AND g.direct_actions AND NOT g.writes_paused
+      AND g.scopes=ARRAY['sales-booking:write']::text[] AND NOT i.admin_paused AND i.callback=$4 FOR SHARE OF g,i`,
+            [workspace, id, p.grantId, reviewedCallback()],
+          )
+        : await db.query(
+            `SELECT 1 FROM assistant_grants g JOIN "session" s ON s.id=g.session_id AND s."userId"=g.user_id
    WHERE g.workspace_id=$1 AND g.user_id=$2 AND g.id=$3 AND g.session_id=$4 AND g.revoked_at IS NULL AND g.expires_at>now()
     AND s."expiresAt">now() AND g.direct_actions AND NOT g.writes_paused AND g.scopes=ARRAY['sales-booking:write']::text[] FOR SHARE OF g,s`,
-      [workspace, id, p.grantId, p.sessionId],
-    );
+            [workspace, id, p.grantId, p.sessionId],
+          );
     if (!ok.rowCount) throw new CardError('Reconnect with booking permission.', 403);
   }
   return id;
