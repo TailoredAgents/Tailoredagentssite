@@ -8,7 +8,7 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import type {DashboardContext} from '@/lib/dashboard/data';
 import {isAllowedDashboardEmail,resolveDashboardConfiguration} from '@/lib/dashboard/config';
 import {verifyMailDashboardSession} from '@/lib/dashboard/mail-identity';
-import {AssistantError,isWriteScope,assistantOrigin,parseScopes,resourceUri,validRedirect,type AssistantScope} from './config';
+import {AssistantError,isWriteScope,assistantOrigin,parseScopes,resourceUri,salesResource,workScope,validRedirect,type AssistantScope} from './config';
 import {BACKGROUND_CLIENT,verifyBackgroundIdentity,type BackgroundIdentity} from './background-identity';
 
 export const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
@@ -17,10 +17,11 @@ const invalid=()=>new AssistantError('invalid_grant','This connection expired or
 export type Principal={context:DashboardContext;grantId:string;clientId:string;sessionId:string|null;authority?:'session'|'background'|'sales_booking';scopes:AssistantScope[];writesPaused:boolean;directActions:boolean;expiresAt:Date};
 type Grant={id:string;client_id:string;user_id:string;workspace_id:string;session_id:string|null;scopes:AssistantScope[];resource:string;expires_at:Date;revoked_at:Date|null;writes_paused:boolean;direct_actions:boolean;authority?:'session'|'background'|'sales_booking';identity_kind?:'mail'|'password';identity_credential?:string;sales_installation?:string|null};
 export async function principal(grant:Grant,db:Pick<PoolClient,'query'>=getDatabasePool()):Promise<Principal>{
- if(!grant||grant.revoked_at||grant.expires_at.getTime()<=Date.now()||grant.resource!==resourceUri())throw invalid();
+ if(!grant||grant.revoked_at||grant.expires_at.getTime()<=Date.now()||grant.resource!==(grant.scopes[0]===workScope?salesResource():resourceUri()))throw invalid();
  if(grant.authority==='sales_booking')return salesPrincipal(grant,db);
  // In durable mode a session-only booking grant must not bypass an administrator's pause or disconnect.
  if(process.env.TA_SALES_BOOKING_DURABLE==='true'&&grant.scopes.includes(bookingScope))throw invalid();
+ if(grant.scopes.includes(workScope))throw invalid();
  if(grant.authority==='background'){
   if(grant.client_id!==BACKGROUND_CLIENT||grant.session_id||!grant.identity_kind||!grant.identity_credential)throw invalid();
   const r=(await db.query<{name:string;email:string;workspace_name:string;slug:string;role:DashboardContext['role']}>(`SELECT u.name,u.email,w.name workspace_name,w.slug,m.role FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id WHERE u.id=$1 AND w.id=$2 AND m.status='active' AND w.status='active'`,[grant.user_id,grant.workspace_id])).rows[0];
@@ -43,11 +44,11 @@ export async function refreshPrincipal(p:Principal){
  const row=(await getDatabasePool().query<Grant>('SELECT * FROM assistant_grants WHERE id=$1',[p.grantId])).rows[0];
  if(!row)throw invalid();return principal(row);
 }
-export async function authenticate(request:Request){
+export async function authenticate(request:Request,audience=resourceUri()){
  const token=request.headers.get('authorization')?.match(/^Bearer (ta_ops_[A-Za-z0-9_-]{43})$/)?.[1];
  if(!token)throw invalid();
  const row=(await getDatabasePool().query<Grant>(`SELECT g.* FROM assistant_tokens t JOIN assistant_grants g ON g.id=t.grant_id WHERE t.token_hash=$1 AND t.kind='access' AND t.expires_at>now()`,[hash(token)])).rows[0];
- if(!row)throw invalid();
+ if(!row||row.resource!==audience)throw invalid();
  const result=await principal(row);
  await getDatabasePool().query('UPDATE assistant_grants SET last_used_at=now() WHERE id=$1',[row.id]);
  return result;
@@ -59,10 +60,13 @@ export async function registerClient(raw:unknown){
  return {client_id:id,client_name:v.client_name,redirect_uris:v.redirect_uris,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']};
 }
 export async function validateAuthorization(raw:Record<string,string|undefined>){
- const v=z.object({client_id:z.string().max(100),redirect_uri:z.string().max(2048).refine(validRedirect),response_type:z.literal('code'),resource:z.literal(resourceUri()),scope:z.string().max(1000).optional(),state:z.string().min(1).max(2048),code_challenge:z.string().regex(/^[A-Za-z0-9_-]{43}$/),code_challenge_method:z.literal('S256')}).parse(raw);
+ const v=z.object({client_id:z.string().max(100),redirect_uri:z.string().max(2048).refine(validRedirect),response_type:z.literal('code'),resource:z.enum([resourceUri(),salesResource()]),scope:z.string().max(1000).optional(),state:z.string().min(1).max(2048),code_challenge:z.string().regex(/^[A-Za-z0-9_-]{43}$/),code_challenge_method:z.literal('S256')}).parse(raw);
  const client=(await getDatabasePool().query<{name:string;redirect_uris:string[]}>('SELECT name,redirect_uris FROM assistant_clients WHERE id=$1',[v.client_id])).rows[0];
  if(!client||!client.redirect_uris.includes(v.redirect_uri))throw new AssistantError('invalid_request','The application or callback is not registered.');
- return {...v,scopes:parseScopes(v.scope),clientName:client.name};
+ const work=v.resource===salesResource();
+ if(work&&v.scope!==undefined&&v.scope!==workScope)throw invalid();
+ const scopes:AssistantScope[]=work?[workScope]:parseScopes(v.scope);
+ return {...v,scopes,clientName:client.name};
 }
 export async function createConsent(v:Awaited<ReturnType<typeof validateAuthorization>>,context:DashboardContext,sessionId:string){
  const nonce=secret(),installation=await installationForConsent(context,v.redirect_uri,v.scopes);
@@ -78,15 +82,17 @@ export async function finishConsent(nonce:string,context:DashboardContext,sessio
   if(!r)throw invalid();
   const callback=new URL(r.redirect_uri);callback.searchParams.set('state',r.state);callback.searchParams.set('iss',assistantOrigin());
   if(!allow){callback.searchParams.set('error','access_denied');await db.query('COMMIT');return callback.href;}
-  const approved=parseScopes(selected.join(' '));
+  const managed=r.scopes.length===1&&r.scopes[0]===workScope;
+  if(managed&&(!r.sales_installation||selected.length!==0||directActions||durable))throw invalid();
+  const approved:AssistantScope[]=managed?[workScope]:parseScopes(selected.join(' '));
   salesIdentity(context,approved);
   if(approved.some(s=>!r.scopes.includes(s)))throw new AssistantError('invalid_scope','Only requested permissions can be granted.');
   if(context.role==='viewer'&&approved.some(isWriteScope))throw new AssistantError('access_denied','View-only accounts cannot grant changes.',403);
   if(directActions&&!approved.some(isWriteScope))throw new AssistantError('invalid_scope','Select a change permission before enabling direct actions.');
   const id=randomUUID(),code=secret();
-  if(!durable&&(r.sales_installation||(approved.includes(bookingScope)&&process.env.TA_SALES_BOOKING_DURABLE==='true')))
+  if(!managed&&!durable&&(r.sales_installation||(approved.includes(bookingScope)&&process.env.TA_SALES_BOOKING_DURABLE==='true')))
    throw new AssistantError('access_denied','This connector requires owner approval and explicit ongoing booking consent.',403);
-  if(durable)await createSalesGrant(db,context,sessionId,id,r,approved,directActions);
+  if(managed||durable)await createSalesGrant(db,context,sessionId,id,r,approved,managed||directActions);
   else {
   const inserted=await db.query(`INSERT INTO assistant_grants(id,client_id,user_id,workspace_id,session_id,scopes,resource,expires_at,direct_actions)
    SELECT $1,$2,$3,$4,s.id,$6,$7,LEAST(s."expiresAt",now()+interval '30 days'),$9 FROM "session" s
@@ -100,7 +106,7 @@ export async function finishConsent(nonce:string,context:DashboardContext,sessio
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
 }
 export async function exchange(raw:Record<string,unknown>){
- const v=z.object({grant_type:z.enum(['authorization_code','refresh_token']),client_id:z.string().min(1).max(100),resource:z.literal(resourceUri()),code:z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),redirect_uri:z.string().max(2048).optional(),code_verifier:z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/).optional(),refresh_token:z.string().regex(/^ta_refresh_[A-Za-z0-9_-]{43}$/).optional(),scope:z.string().max(1000).optional()}).parse(raw);
+ const v=z.object({grant_type:z.enum(['authorization_code','refresh_token']),client_id:z.string().min(1).max(100),resource:z.enum([resourceUri(),salesResource()]),code:z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),redirect_uri:z.string().max(2048).optional(),code_verifier:z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/).optional(),refresh_token:z.string().regex(/^ta_refresh_[A-Za-z0-9_-]{43}$/).optional(),scope:z.string().max(1000).optional()}).parse(raw);
  const db=await getDatabasePool().connect();
  try{await db.query('BEGIN');
   const isCode=v.grant_type==='authorization_code';
@@ -115,7 +121,7 @@ export async function exchange(raw:Record<string,unknown>){
    if(e instanceof SalesIdentityChanged)await db.query('COMMIT');
    throw e;
   }
-  const granted=v.scope===undefined?row.scopes:parseScopes(v.scope);if(granted.some(s=>!row.scopes.includes(s)))throw new AssistantError('invalid_scope','Refresh cannot expand permissions.');
+  const granted=v.scope===undefined||(row.scopes[0]===workScope&&v.scope===workScope)?row.scopes:parseScopes(v.scope);if(granted.some(s=>!row.scopes.includes(s)))throw new AssistantError('invalid_scope','Refresh cannot expand permissions.');
   const access=`ta_ops_${secret()}`,refresh=`ta_refresh_${secret()}`;
   await db.query(isCode?'UPDATE assistant_codes SET used_at=now() WHERE code_hash=$1':'UPDATE assistant_tokens SET used_at=now() WHERE token_hash=$1',[hash(credential)]);
   await db.query('UPDATE assistant_grants SET scopes=$2,last_used_at=now() WHERE id=$1',[row.id,granted]);

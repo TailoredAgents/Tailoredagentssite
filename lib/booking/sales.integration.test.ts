@@ -16,6 +16,8 @@ import {
   exchange,
 } from '@/lib/assistant/oauth';
 import { POST } from '@/app/api/mcp/operations/route';
+import { POST as salesPost } from '@/app/api/mcp/sales/route';
+import { GET as salesMetadata } from '@/app/.well-known/oauth-protected-resource/api/mcp/sales/route';
 import { GET as metadata } from '@/app/.well-known/oauth-protected-resource/api/mcp/operations/route';
 import { GET as issuer } from '@/app/.well-known/oauth-authorization-server/route';
 import { POST as booking } from '@/app/api/smart-cards/booking/route';
@@ -78,9 +80,10 @@ async function connect(who = alex, permission = scope, direct = permission === s
   });
   return tokens.access_token;
 }
-async function rpc(token: string, method: string, params?: unknown) {
-  const response = await POST(
-    new Request(resource, {
+const workResource = origin + '/api/mcp/sales';
+async function rpc(token: string, method: string, params?: unknown, managed = false) {
+  const response = await (managed ? salesPost : POST)(
+    new Request(managed ? workResource : resource, {
       method: 'POST',
       headers: {
         authorization: 'Bearer ' + token,
@@ -314,6 +317,194 @@ describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
         `INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES('alex','alex',$1,now()+interval '2 days') ON CONFLICT(id) DO UPDATE SET "expiresAt"=EXCLUDED."expiresAt"`,
         [randomUUID()],
       );
+    });
+    async function managedLink(extra: Record<string, string> = {}, who = alex) {
+      const { client_id } = await registerClient({
+        client_name: 'Fictional sales',
+        redirect_uris: [callback],
+      });
+      const verifier = randomBytes(32).toString('base64url');
+      const request = await validateAuthorization({
+        client_id,
+        redirect_uri: callback,
+        response_type: 'code',
+        resource: workResource,
+        state: 'fixture',
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+        ...extra,
+      });
+      const nonce = await createConsent(request, who, who.user.id);
+      const code = new URL(await finishConsent(nonce, who, who.user.id, [], true)).searchParams.get('code');
+      const tokens = await exchange({
+        grant_type: 'authorization_code',
+        client_id,
+        resource: workResource,
+        code,
+        code_verifier: verifier,
+        redirect_uri: callback,
+      });
+      return { ...tokens, client_id };
+    }
+    async function enableManaged() {
+      await pool.query(
+        "INSERT INTO assistant_sales_installations(workspace_id,user_id,approved_by,access_scope) VALUES($1,'alex','austin','sales-work:write')",
+        [workspace],
+      );
+      return managedLink();
+    }
+    const crm = async (token: string, name: string, args: unknown = {}, error = false) => {
+      const res = await rpc(token, 'tools/call', { name, arguments: args }, true);
+      if (error) {
+        expect(res.result?.isError).toBe(true);
+        return null;
+      }
+      expect(res.result?.isError, JSON.stringify(res.result?.content)).not.toBe(true);
+      return res.result.structuredContent.data;
+    };
+    it('links one managed account with an isolated audience, no finance tools and no generic scope', async () => {
+      expect((await (await salesMetadata()).json()).scopes_supported).toEqual(['sales-work:write']);
+      await expect(managedLink()).rejects.toThrow();
+      const old = await connect(alex, mirror);
+      const grant = await enableManaged();
+      expect(grant.scope).toBe('sales-work:write');
+      await expect(managedLink({}, owner)).rejects.toThrow();
+      await expect(managedLink({ scope: mirror })).rejects.toThrow();
+      await expect(managedLink({ scope: 'sales-work:write', resource })).rejects.toThrow();
+      await expect(issue()).rejects.toThrow();
+      expect((await rpc(grant.access_token, 'tools/list')).error).toBe('invalid_token');
+      expect((await rpc(old, 'tools/list', undefined, true)).error).toBe('invalid_token');
+      const names = (await rpc(grant.access_token, 'tools/list', undefined, true)).result.tools.map(
+        (x: { name: string }) => x.name,
+      );
+      expect(names).toHaveLength(13);
+      expect(names).toContain('sales_capture_lead');
+      expect(names.join(' ')).not.toMatch(/financ|bill|invoice|stripe|send|mail|admin|operation|agreement/);
+      expect((await rotate(grant)).error).toBe('invalid_grant');
+      expect((await rotate(grant, { resource: workResource, scope: mirror })).error).toBe('invalid_scope');
+      const renewed = await rotate(grant, { resource: workResource });
+      expect(renewed.scope).toBe(grant.scope);
+      vi.stubEnv('TA_SALES_BOOKING_GROK_REDIRECT', 'https://wrong.example/cb');
+      expect((await rotate({ ...grant, ...renewed }, { resource: workResource })).error).toBe(
+        'invalid_grant',
+      );
+    });
+    it('recognizes original opportunities and adds a phone to an email-only lead with legacy booking disabled', async () => {
+      vi.stubEnv('TA_SALES_BOOKING_MCP', 'false');
+      try {
+        const grant = await enableManaged();
+        const t = grant.access_token;
+        const result = await crm(t, 'sales_search', { opportunityId });
+        expect(result.items[0]).toMatchObject({ leadId, mine: true });
+        expect(JSON.stringify(result)).not.toContain('Private note');
+        expect((await crm(t, 'sales_search', { query: '202-555-0114' })).items[0].leadId).toBe(leadId);
+        await crm(t, 'sales_capture_lead', { name: 'Incomplete', idempotencyKey: randomUUID() }, true);
+        const email = 'contact-only@example.test';
+        const created = await crm(t, 'sales_capture_lead', { email, idempotencyKey: randomUUID() });
+        const target = { leadId: created.leadId };
+        const record = await crm(t, 'sales_record', target);
+        expect(record).toMatchObject({ email, phone: null });
+        const edit = { ...target, revision: record.revision, idempotencyKey: randomUUID() };
+        await crm(t, 'sales_update_lead', { ...edit, phone: contact.phone }, true);
+        await crm(t, 'sales_update_lead', { ...edit, phone: '+12025550149', name: 'Robin Sample' });
+        expect((await crm(t, 'sales_search', { query: email })).items[0]).toMatchObject(target);
+        expect(await crm(t, 'sales_record', target)).toMatchObject({ email, phone: '+12025550149' });
+        await pool.query(`DELETE FROM "session" WHERE id='alex'`);
+        await pool.query(
+          "UPDATE assistant_grants SET created_at=now()-interval '45 days' WHERE scopes=ARRAY['sales-work:write']::text[]",
+        );
+        const renewed = await rotate(grant, { resource: workResource, scope: grant.scope });
+        expect(renewed.scope).toBe(grant.scope);
+        expect(await crm(renewed.access_token, 'sales_record', target)).toMatchObject({ email });
+      } finally {
+        vi.stubEnv('TA_SALES_BOOKING_MCP', 'true');
+      }
+    });
+    it('captures one conversation, edits the record and manages notes, follow-ups, handoffs and an agreed meeting', async () => {
+      const { access_token: t } = await enableManaged();
+      const input = {
+        idempotencyKey: randomUUID(),
+        name: 'Sample Casey',
+        phone: '+12025550181',
+        description: 'Interested in automation',
+        organization: 'Fictional Sales',
+      };
+      const [a, b] = await Promise.all([
+        crm(t, 'sales_capture_lead', input),
+        crm(t, 'sales_capture_lead', input),
+      ]);
+      expect(a.leadId).toBe(b.leadId);
+      expect(a.replayed).not.toBe(b.replayed);
+      await crm(t, 'sales_capture_lead', { ...input, phone: '+12025550182' }, true);
+      await crm(t, 'sales_capture_lead', { ...input, idempotencyKey: randomUUID() }, true);
+      const target = { leadId: a.leadId };
+      expect((await crm(t, 'sales_search', { query: 'Casey' })).items[0]).toMatchObject({
+        ...target,
+        mine: true,
+      });
+      const record = await crm(t, 'sales_record', target);
+      const edit = {
+        ...target,
+        idempotencyKey: randomUUID(),
+        revision: record.revision,
+        email: 'casey@example.test',
+        stage: 'discovery',
+        nextAction: 'Discuss timing',
+      };
+      await crm(t, 'sales_update_lead', edit);
+      await crm(t, 'sales_update_lead', { ...edit, idempotencyKey: randomUUID() }, true);
+      for (const kind of ['draft', 'conversation'])
+        await crm(t, 'sales_note', {
+          ...target,
+          idempotencyKey: randomUUID(),
+          kind,
+          body: 'A fictional summary',
+        });
+      const dueAt = new Date(Date.now() + 3600000).toISOString();
+      const saved = await crm(t, 'sales_follow_up', {
+        ...target,
+        idempotencyKey: randomUUID(),
+        dueAt,
+        title: 'Discuss next steps',
+      });
+      const agenda = await crm(t, 'sales_agenda');
+      const task = agenda.items.find((item: { taskId: string }) => item.taskId === saved.objectId);
+      expect(task.leadId).toBe(a.leadId);
+      await crm(t, 'sales_complete_task', {
+        ...target,
+        idempotencyKey: randomUUID(),
+        revision: task.revision,
+        taskId: task.taskId,
+        outcome: 'Follow-up completed in fixture',
+      });
+      const handoff = await crm(t, 'sales_handoff', {
+        ...target,
+        idempotencyKey: randomUUID(),
+        dueAt,
+        recipientUserId: 'austin',
+        nextAction: 'Review technical fit',
+      });
+      expect(handoff.notificationSent).toBe(false);
+      const v = { ...choose((await slots())[0]), ...target, name: input.name, phone: input.phone };
+      await crm(t, 'sales_book', { ...v, consent: false }, true);
+      expect((await crm(t, 'sales_book', v)).status).toBe('confirmed');
+      const result = await crm(t, 'sales_record', target);
+      expect(result).toMatchObject({ stage: 'discovery', email: edit.email });
+      expect(result.bookings).toHaveLength(1);
+      expect(result.notes).toHaveLength(3);
+      expect(JSON.stringify(result)).not.toMatch(/value_cents|commission|invoice|bank|mailbox/);
+      expect(
+        (await pool.query('SELECT COUNT(*)::int n FROM leads WHERE phone=$1', [input.phone])).rows[0].n,
+      ).toBe(1);
+      await grantForm(owner, 'pause');
+      await crm(t, 'sales_note', { ...target, idempotencyKey: randomUUID(), body: 'blocked' }, true);
+      await grantForm(owner, 'resume');
+      await pool.query("UPDATE leads SET owner_user_id='owner' WHERE id=$1", [a.leadId]);
+      await crm(t, 'sales_record', target, true);
+      await crm(t, 'sales_capture_lead', input, true);
+      const team = await crm(t, 'sales_search', { query: 'Casey', team: true });
+      expect(team.items[0].mine).toBe(false);
+      expect(JSON.stringify(team)).not.toContain(input.phone);
     });
     it('requires an owner, a verified exact redirect, direct opt-in and one sales scope', async () => {
       await expect(issue()).rejects.toThrow();

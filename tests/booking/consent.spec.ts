@@ -125,6 +125,58 @@ test('owner approval, Alex opt-in, offline refresh and dashboard disconnect', as
     await panel.getByRole('button', { name: 'Disconnect booking access' }).click();
     await expect(panel.getByRole('button', { name: 'Approve Alex’s booking connector' })).toBeVisible();
     expect((await refresh(current.refresh_token)).status()).toBe(401);
+    // The operator can provision the sales role without creating a grant. Link once, without a permission form.
+    const sales = baseURL + '/api/mcp/sales';
+    q.set('resource', sales);
+    const employee = await signIn('alex@tailoredagents.com');
+    await employee.setViewportSize({ width: 390, height: 844 });
+    await employee.goto(baseURL + '/oauth/operations/authorize?' + q);
+    await expect(employee.getByRole('heading', { name: 'Sales connection pending' })).toBeVisible();
+    await expect(employee.getByText(/Requested callback/)).toContainText(callback);
+    await expect(employee.locator('form')).toHaveCount(0);
+    await db.query(
+      "INSERT INTO assistant_sales_installations(workspace_id,user_id,approved_by,access_scope) SELECT workspace_id,user_id,'austin','sales-work:write' FROM workspace_memberships WHERE user_id='alex'",
+    );
+    await employee.reload();
+    await expect(employee.getByRole('heading', { name: 'Link your Grok work account' })).toBeVisible();
+    await expect(employee.getByRole('checkbox')).toHaveCount(0);
+    expect(await employee.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await employee.getByRole('button', { name: 'Link my Grok account' }).click();
+    await employee.waitForURL((url) => url.origin === 'https://sales-connector.example');
+    const linked = new URL(employee.url()).searchParams.get('code');
+    if (!linked) throw Error('Expected sales link');
+    const work = await request.post(baseURL + '/oauth/operations/token', {
+      form: {
+        client_id,
+        resource: sales,
+        grant_type: 'authorization_code',
+        redirect_uri: callback,
+        code_verifier: verifier,
+        code: linked,
+      },
+    });
+    expect(work.status()).toBe(200);
+    const workTokens = await work.json();
+    expect(workTokens.scope).toBe('sales-work:write');
+    const tools = await request.post(sales, {
+      headers: {
+        authorization: 'Bearer ' + workTokens.access_token,
+        accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': '2025-03-26',
+      },
+      data: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    expect((await tools.json()).result.tools).toHaveLength(13);
+    await employee.goto(baseURL + '/dashboard/assistant?view=settings');
+    const salesPanel = employee.locator('section[aria-labelledby="sales-connection"]');
+    await expect(salesPanel).toContainText('Connected until revoked');
+    await expect(salesPanel).toContainText(sales);
+    await salesPanel.getByRole('button', { name: 'Pause sales changes' }).click();
+    await expect(salesPanel).toContainText('Alex paused writes');
+    await owner.reload();
+    await panel.getByRole('button', { name: 'Disconnect sales access' }).click();
+    await expect(panel.getByRole('button', { name: 'Approve Alex’s booking connector' })).toBeVisible();
+    await employee.context().close();
     await owner.context().close();
   } finally {
     await db.query("DELETE FROM assistant_sales_installations WHERE user_id='alex'");

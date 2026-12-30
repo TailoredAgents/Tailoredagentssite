@@ -172,7 +172,7 @@ function identity(input: {
     throw new SalesInputError("Use a valid business website address.");
   return { email, phone, domain };
 }
-async function findBusiness(
+export async function findBusiness(
   db: PoolClient,
   context: DashboardContext,
   input: { email?: string; phone?: string; websiteUrl?: string },
@@ -720,7 +720,11 @@ export async function convertOpportunity(
 
 export async function linkInquiry(context: DashboardContext, leadId: string) {
   if (!/^[0-9a-f-]{36}$/i.test(leadId)) throw missing();
-  return transaction(context, async (db) => {
+  return transaction(context, db=>linkInquiryInTransaction(db,context,leadId));
+}
+
+// Callers hold the workspace sales lock and have checked access to this lead.
+export async function linkInquiryInTransaction(db:PoolClient,context:DashboardContext,leadId:string) {
     const existing = await db.query<{ id: string }>(
       "SELECT id FROM crm_opportunities WHERE lead_id=$1 AND workspace_id=$2",
       [leadId, context.workspace.id],
@@ -806,7 +810,6 @@ export async function linkInquiry(context: DashboardContext, leadId: string) {
       },
     );
     return id;
-  });
 }
 
 export async function setChannelPreference(

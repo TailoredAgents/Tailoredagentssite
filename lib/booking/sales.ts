@@ -51,8 +51,8 @@ export async function salesAvailability(raw: unknown) {
     ? { ...manual, slots: [] }
     : { status: 'available', host, day, timezone, slots: available, bookingUrl: link };
 }
-async function writer(db: PoolClient, p?: Principal) {
-  const id = await alexAccount(db);
+export async function salesWriter(db: PoolClient, p?: Principal, published = true) {
+  const id = await alexAccount(db, published);
   if (p) {
     if (
       p.context.user.id !== id ||
@@ -67,8 +67,8 @@ async function writer(db: PoolClient, p?: Principal) {
             `SELECT 1 FROM assistant_grants g JOIN assistant_sales_installations i ON i.id=g.sales_installation AND i.workspace_id=g.workspace_id AND i.user_id=g.user_id
       WHERE g.workspace_id=$1 AND g.user_id=$2 AND g.id=$3 AND g.session_id IS NULL AND g.authority='sales_booking'
       AND g.revoked_at IS NULL AND g.expires_at>now() AND g.direct_actions AND NOT g.writes_paused
-      AND g.scopes=ARRAY['sales-booking:write']::text[] AND NOT i.admin_paused AND i.callback=$4 FOR SHARE OF g,i`,
-            [workspace, id, p.grantId, reviewedCallback()],
+      AND g.scopes=ARRAY[i.access_scope] AND i.access_scope=$5 AND NOT i.admin_paused AND i.callback=$4 FOR SHARE OF g,i`,
+            [workspace, id, p.grantId, reviewedCallback(p.scopes[0]), p.scopes[0]],
           )
         : await db.query(
             `SELECT 1 FROM assistant_grants g JOIN "session" s ON s.id=g.session_id AND s."userId"=g.user_id
@@ -121,7 +121,7 @@ export async function invitation(p: Principal, raw: unknown) {
   const db = await getDatabasePool().connect();
   try {
     await db.query('BEGIN');
-    const owner = await writer(db, p);
+    const owner = await salesWriter(db, p);
     const match = await assigned(db, owner, target);
     if (!match) throw new CardError('An eligible assigned contact is required.', 403);
     const token = randomBytes(32).toString('base64url');
@@ -270,7 +270,7 @@ export async function reserveSales(raw: unknown, p?: Principal) {
     // Match the CRM's lock order for conversion, deduplication and team calendar writes.
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', ['agency-sales:' + workspace]);
     await lockCalendar(db, workspace);
-    const owner = await writer(db, p);
+    const owner = await salesWriter(db, p);
     const prior = await receipt(db, hash, p);
     if (prior) {
       await db.query('ROLLBACK');

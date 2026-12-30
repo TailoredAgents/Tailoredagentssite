@@ -1,6 +1,8 @@
 import {resolveDashboardConfiguration} from '@/lib/dashboard/config';
 
+export const workScope='sales-work:write';
 export const scopeLabels = {
+ 'sales-work:write':'Work on sales leads, pipeline, team handoffs, follow-ups, drafts and agreed meetings',
  'sales-booking:write':'Book exact agreed calls for Alex’s assigned leads and check their receipts',
  'sales-events:read':'Read only sales booking outcomes for Alex’s assigned opportunities',
  'agreements:read': 'Read private agreement text, signers and delivery status with Finance access',
@@ -24,9 +26,9 @@ export const scopeLabels = {
 export type AssistantScope = keyof typeof scopeLabels;
 export const isWriteScope=(scope:string)=>scope.endsWith(':write')||scope.endsWith(':send');
 export const scopes = Object.keys(scopeLabels) as AssistantScope[];
-export const isSalesScope=(s:string)=>['sales-booking:write','sales-events:read'].includes(s);
+export const isSalesScope=(s:string)=>[workScope,'sales-booking:write','sales-events:read'].includes(s);
 export function supportedScopes(){
- return scopes.filter(s=>s==='sales-booking:write'?process.env.TA_SALES_BOOKING_MCP==='true'
+ return scopes.filter(s=>s===workScope?false:s==='sales-booking:write'?process.env.TA_SALES_BOOKING_MCP==='true'
  :s==='sales-events:read'?process.env.TA_SALES_EVENTS_MCP==='true'
  :true);
 }
@@ -43,6 +45,7 @@ export function assistantOrigin(){
   throw new AssistantError('unavailable','Assistant origin is not configured.',503);
  return url.origin;
 }
+export const salesResource=()=>assistantOrigin()+'/api/mcp/sales';
 export const resourceUri=()=>`${assistantOrigin()}/api/mcp/operations`;
 export function parseScopes(value:string|undefined){
  const requested=value===undefined?['operations:read']:value.split(/\s+/).filter(Boolean);

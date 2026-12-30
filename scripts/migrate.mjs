@@ -43,6 +43,9 @@ try {
       if (filename === "0118_sales_booking.sql" && process.env.TA_SALES_BOOKING_ENABLED === "true") {
         await client.query("SET LOCAL ta.publish_alex = 'true'");
       }
+      if (filename === "0121_sales_workspace.sql" && process.env.RENDER_SERVICE_ID === "srv-db6hod8473hc739q2uo0") {
+        await client.query("SET LOCAL ta.provision_sales_role = 'true'");
+      }
       await client.query(sql);
       await client.query(
         "INSERT INTO schema_migrations (filename) VALUES ($1)",
@@ -63,6 +66,8 @@ try {
       NOT EXISTS(SELECT 1 FROM intelligence_settings WHERE enabled) AS collection_paused,
       NOT EXISTS(SELECT 1 FROM intelligence_sources WHERE enabled AND approval_ref IS NOT NULL) AS no_authorized_sources,
       NOT EXISTS(SELECT 1 FROM intelligence_grok_connections WHERE activated_at IS NOT NULL) AS delivery_off`);
+    const {rows:[role]} = await client.query("SELECT EXISTS(SELECT 1 FROM assistant_sales_installations WHERE access_scope='sales-work:write') AS provisioned, EXISTS(SELECT 1 FROM assistant_grants WHERE scopes=ARRAY['sales-work:write']::text[] AND revoked_at IS NULL) AS linked");
+    console.log("TA_SALES_ROLE " + JSON.stringify(role));
     console.log("TA_RELEASE_BOOKING " + JSON.stringify(state));
   }
   if (process.env.RENDER === "true" && process.env.VISION_INVENTORY_ENABLED !== "false") {

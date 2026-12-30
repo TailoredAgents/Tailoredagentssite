@@ -9,7 +9,7 @@ import { isAllowedDashboardEmail, resolveDashboardConfiguration } from '@/lib/da
 import { salesMailIdentity, verifyMailDashboardSession } from '@/lib/dashboard/mail-identity';
 import { CARD_WORKSPACE } from '@/lib/smart-cards/types';
 import { cardAccess } from '@/lib/smart-cards/data';
-import { AssistantError, resourceUri, type AssistantScope } from './config';
+import { AssistantError, resourceUri, workScope, salesResource, type AssistantScope } from './config';
 import { salesIdentity } from './sales-access';
 import type { Principal } from './oauth';
 
@@ -21,10 +21,10 @@ const deny = () =>
     'This booking connection is unavailable. Check Assistant settings.',
     403,
   );
-export function reviewedCallback() {
+export function reviewedCallback(scope: AssistantScope = bookingScope) {
   if (
     process.env.TA_SALES_BOOKING_DURABLE !== 'true' ||
-    process.env.TA_SALES_BOOKING_MCP !== 'true' ||
+    (scope !== workScope && process.env.TA_SALES_BOOKING_MCP !== 'true') ||
     process.env.TA_SALES_BOOKING_ENABLED !== 'true'
   )
     return null;
@@ -43,7 +43,7 @@ export function isSalesCallback(context: DashboardContext, redirect: string) {
   return (
     context.user.email.toLowerCase() === alexEmail &&
     context.workspace.id === CARD_WORKSPACE &&
-    reviewedCallback() === redirect
+    (reviewedCallback() === redirect || reviewedCallback(workScope) === redirect)
   );
 }
 export async function installationForConsent(
@@ -53,7 +53,8 @@ export async function installationForConsent(
 ) {
   if (
     scopes.length !== 1 ||
-    scopes[0] !== bookingScope ||
+    ![bookingScope, workScope].includes(scopes[0]) ||
+    reviewedCallback(scopes[0]) !== redirect ||
     context.role !== 'member' ||
     !isSalesCallback(context, redirect)
   )
@@ -62,8 +63,8 @@ export async function installationForConsent(
     (
       await getDatabasePool().query<{ id: string }>(
         `SELECT id FROM assistant_sales_installations
-  WHERE workspace_id=$1 AND user_id=$2 AND callback=$3 AND NOT admin_paused`,
-        [CARD_WORKSPACE, context.user.id, redirect],
+  WHERE workspace_id=$1 AND user_id=$2 AND (callback=$3 OR callback IS NULL) AND access_scope=$4 AND NOT admin_paused`,
+        [CARD_WORKSPACE, context.user.id, redirect, scopes[0]],
       )
     ).rows[0]?.id ?? null
   );
@@ -80,25 +81,29 @@ export async function installationState(c: DashboardContext) {
   const row = (
     await getDatabasePool().query<{
       id: string;
-      callback: string;
+      callback: string | null;
+      access_scope: AssistantScope;
       admin_paused: boolean;
       grant_id: string | null;
       exchanged: boolean;
       writes_paused: boolean | null;
     }>(
       `
- SELECT i.id,i.callback,i.admin_paused,g.id grant_id,g.writes_paused,g.last_used_at IS NOT NULL exchanged
+ SELECT i.id,i.callback,i.access_scope,i.admin_paused,g.id grant_id,g.writes_paused,g.last_used_at IS NOT NULL exchanged
  FROM assistant_sales_installations i LEFT JOIN assistant_grants g ON g.sales_installation=i.id AND g.revoked_at IS NULL
  WHERE i.workspace_id=$1 AND ($2 OR i.user_id=$3)`,
       [c.workspace.id, c.role !== 'member', c.user.id],
     )
   ).rows[0];
-  const callback = reviewedCallback();
+  const callback = row
+    ? reviewedCallback(row.access_scope)
+    : (reviewedCallback() ?? reviewedCallback(workScope));
   if (!row && (!callback || c.role !== 'owner')) return null;
   return {
     row,
     role: c.role,
-    configured: !!callback && (!row || row.callback === callback),
+    managed: row ? row.access_scope === workScope : !reviewedCallback() && !!reviewedCallback(workScope),
+    configured: !!callback && (!row?.callback || row.callback === callback),
     callback: row?.callback ?? callback,
   };
 }
@@ -119,7 +124,8 @@ export async function manageSalesInstallation(c: DashboardContext, form: FormDat
     ).rows[0];
     let target = row?.id;
     if (op === 'approve') {
-      const callback = reviewedCallback();
+      const requested = form.get('managed') === 'yes' ? workScope : bookingScope;
+      const callback = reviewedCallback(requested);
       if (
         role !== 'owner' ||
         !callback ||
@@ -128,12 +134,12 @@ export async function manageSalesInstallation(c: DashboardContext, form: FormDat
         form.get('callback') !== callback
       )
         throw deny();
-      const user = await alexAccount(db);
+      const user = await alexAccount(db, requested !== workScope);
       target = (
         await db.query(
-          `INSERT INTO assistant_sales_installations(workspace_id,user_id,approved_by,callback)
-     VALUES($1,$2,$3,$4) RETURNING id`,
-          [CARD_WORKSPACE, user, c.user.id, callback],
+          `INSERT INTO assistant_sales_installations(workspace_id,user_id,approved_by,callback,access_scope)
+     VALUES($1,$2,$3,$4,$5) RETURNING id`,
+          [CARD_WORKSPACE, user, c.user.id, callback, requested],
         )
       ).rows[0].id;
     } else {
@@ -215,28 +221,40 @@ export async function createSalesGrant(
   if (
     !direct ||
     scopes.length !== 1 ||
-    scopes[0] !== bookingScope ||
+    ![bookingScope, workScope].includes(scopes[0]) ||
     consent.scopes.length !== 1 ||
-    consent.scopes[0] !== bookingScope ||
+    consent.scopes[0] !== scopes[0] ||
     !consent.sales_installation ||
-    consent.redirect_uri !== reviewedCallback() ||
+    consent.redirect_uri !== reviewedCallback(scopes[0]) ||
     !consent.client_id.startsWith('ta_client_')
   )
     throw deny();
-  const id = await alexAccount(db);
+  const id = await alexAccount(db, scopes[0] !== workScope);
   if (id !== c.user.id) throw deny();
   const active = await db.query(
     `SELECT 1 FROM assistant_sales_installations i JOIN "session" s ON s."userId"=i.user_id
- JOIN assistant_clients client ON client.id=$6 AND client.redirect_uris ? i.callback
- WHERE i.workspace_id=$1 AND i.user_id=$2 AND i.id=$3 AND i.callback=$4 AND NOT i.admin_paused
+ JOIN assistant_clients client ON client.id=$6 AND client.redirect_uris ? $4
+ WHERE i.workspace_id=$1 AND i.user_id=$2 AND i.id=$3 AND (i.callback=$4 OR i.callback IS NULL) AND i.access_scope=$7 AND NOT i.admin_paused
  AND s.id=$5 AND s."expiresAt">now() FOR UPDATE OF i FOR SHARE OF s,client`,
-    [CARD_WORKSPACE, id, consent.sales_installation, consent.redirect_uri, sessionId, consent.client_id],
+    [
+      CARD_WORKSPACE,
+      id,
+      consent.sales_installation,
+      consent.redirect_uri,
+      sessionId,
+      consent.client_id,
+      scopes[0],
+    ],
   );
   if (active.rowCount !== 1) throw deny();
   const kind = resolveDashboardConfiguration().authMode;
   const credential = await binding(db, id, kind);
   if (!credential || (kind === 'mail' && !(await verifyMailDashboardSession(sessionId, id, alexEmail, db))))
     throw deny();
+  await db.query('UPDATE assistant_sales_installations SET callback=$2 WHERE id=$1 AND callback IS NULL', [
+    consent.sales_installation,
+    consent.redirect_uri,
+  ]);
   // Reconnecting explicitly rotates the entire installation credential family.
   await db.query(
     'UPDATE assistant_grants SET revoked_at=now() WHERE sales_installation=$1 AND revoked_at IS NULL',
@@ -245,17 +263,18 @@ export async function createSalesGrant(
   await db.query(
     `INSERT INTO assistant_grants(id,client_id,user_id,workspace_id,scopes,resource,expires_at,direct_actions,
    authority,identity_kind,identity_credential,consented_session_id,sales_installation)
- VALUES($1,$2,$3,$4,ARRAY['sales-booking:write'],$5,'9999-12-31T00:00:00Z',true,'sales_booking',$6,$7,$8,$9)`,
+ VALUES($1,$2,$3,$4,ARRAY[$10::text],$5,'9999-12-31T00:00:00Z',true,'sales_booking',$6,$7,$8,$9)`,
     [
       grantId,
       consent.client_id,
       id,
       CARD_WORKSPACE,
-      resourceUri(),
+      scopes[0] === workScope ? salesResource() : resourceUri(),
       kind,
       credential,
       sessionId,
       consent.sales_installation,
+      scopes[0],
     ],
   );
   await insertAuditLog(db, {
@@ -288,14 +307,14 @@ type SalesGrant = {
   direct_actions: boolean;
 };
 export async function salesPrincipal(g: SalesGrant, db: Reader): Promise<Principal> {
-  const callback = reviewedCallback();
+  const callback = reviewedCallback(g.scopes[0]);
   if (
     !callback ||
     !g.sales_installation ||
     g.workspace_id !== CARD_WORKSPACE ||
     g.session_id ||
     g.scopes.length !== 1 ||
-    g.scopes[0] !== bookingScope ||
+    ![bookingScope, workScope].includes(g.scopes[0]) ||
     !g.identity_kind ||
     !g.identity_credential
   )
@@ -308,8 +327,8 @@ export async function salesPrincipal(g: SalesGrant, db: Reader): Promise<Princip
  JOIN workspace_memberships a ON a.user_id=i.approved_by AND a.workspace_id=i.workspace_id AND a.role='owner' AND a.status='active'
  JOIN assistant_clients client ON client.id=$5 AND client.redirect_uris ? i.callback
  WHERE w.status='active' AND m.status='active' AND m.role='member' AND lower(u.email)=$6
- AND i.id=$1 AND i.callback=$2 AND i.workspace_id=$3 AND i.user_id=$4`,
-      [g.sales_installation, callback, CARD_WORKSPACE, g.user_id, g.client_id, alexEmail],
+ AND i.id=$1 AND i.callback=$2 AND i.workspace_id=$3 AND i.user_id=$4 AND i.access_scope=$7`,
+      [g.sales_installation, callback, CARD_WORKSPACE, g.user_id, g.client_id, alexEmail, g.scopes[0]],
     )
   ).rows[0];
   if (!row || g.identity_credential !== (await binding(db, g.user_id, g.identity_kind))) {
