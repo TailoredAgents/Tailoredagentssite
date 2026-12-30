@@ -155,14 +155,14 @@ export async function importPost(workspaceId:string,source:Source,raw:unknown,db
   if (inserted&&!p.comments.length) return true;
   const o=created.rows[0]??await observePost(db,workspaceId,source,postId,p,observedAt);
   if (!o) return false;
-  // 0112 added nullable flags. Preserve a retained pre-migration refusal
+  // Older detectors can leave null or false flags. Preserve a retained refusal
   // before an edit can overwrite its only surviving text.
   if(!inserted && o.post_contact_declined!==true && closureKind(o.prior_body,true)==='declined'){
     await db.query('UPDATE intelligence_opportunities SET post_contact_declined=true WHERE id=$1',[o.id]);
   }
   const legacy=(o.comments??[]).filter((c:ThreadComment)=>closureKind(c.text,true)==='declined');
   if(legacy.length)await db.query(`UPDATE intelligence_seen_comments SET contact_declined=true
-    WHERE opportunity_id=$1 AND contact_declined IS NULL AND comment_id=ANY($2::text[])`,
+    WHERE opportunity_id=$1 AND contact_declined IS NOT TRUE AND comment_id=ANY($2::text[])`,
     [o.id,legacy.map((c:ThreadComment)=>c.id)]);
   const {incoming,edits}=p.comments.length
     ? await observeComments(db,o.id,o.comments??[],p.comments,observedAt)

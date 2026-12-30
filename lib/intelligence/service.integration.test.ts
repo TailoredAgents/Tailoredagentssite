@@ -419,6 +419,28 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     expect((await state()).revision).toBeNull();
     expect((await db.query('SELECT 1 FROM intelligence_grok_connections')).rowCount).toBe(0);
   });
+  it.each([false,true])('checks refusal again on a previously staged handoff (comment %s)',async comment=>{
+    await activate();
+    await fresh('4028',comment);
+    expect((await workspace(owner)).health.grok.ready).toBe(1);
+    // Simulate a retained request classified before the new phrase was recognized.
+    // Re-observation repairs the flag without changing the old evidence version.
+    const body=raw.text+' Please take me off your list.';
+    if(comment){
+      await db.query("UPDATE intelligence_seen_comments SET contact_declined=false WHERE comment_id='21'");
+      await db.query("UPDATE intelligence_opportunities SET comments=jsonb_set(comments,'{0,text}',to_jsonb($1::text))",[body]);
+    }else{
+      await db.query('UPDATE intelligence_opportunities SET original_text=$1,post_contact_declined=false',[body]);
+    }
+    const current=(await db.query('SELECT original_text,posted_at,evidence_version FROM intelligence_opportunities')).rows[0];
+    await importPost(ws,src,{...story(),text:current.original_text,url:group+'posts/4028/',time:current.posted_at.toISOString()});
+    expect((await db.query('SELECT evidence_version FROM intelligence_opportunities')).rows[0].evidence_version).toBe(current.evidence_version);
+    expect((await workspace(owner)).health.grok.ready).toBe(0);
+    expect(await runGrokDelivery()).toBe(false);
+    expect(await runGrokDelivery()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect((await state()).used).toBe(0);
+  });
   it('excludes staged backlog, deduplicates concurrent workers, and separates acceptance from delivery',async()=>{
     await fresh('4001',false,60000);
     await activate(false,1);
@@ -836,7 +858,10 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect((await workspace(owner)).health.grok.ready).toBe(0);
   expect((await db.query('SELECT score FROM intelligence_opportunities')).rows[0].score).toBe(0);
  });
- it.each(['post','comment'])('keeps requester opt-out after novel %s edits while accepting independent commenters',async kind=>{
+ const refusals=['Please stop contacting us.','Please stop sending me DMs.','Please leave me alone.',
+   'Please do not reach out again.','Please take me off your list.'];
+ it.each(refusals.flatMap(phrase=>['post','comment'].map(kind=>({kind,phrase}))))(
+ 'keeps requester opt-out after novel $kind edits while accepting independent commenters · $phrase',async ({kind,phrase})=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
   const post=story(),start=Date.now()-30000;
   const comment=(id:string,author:string,text:string)=>({commentId:id,profileId:author,time:post.time,timeSource:'comment',text,commentUrl:post.url+'?comment_id='+id});
@@ -853,9 +878,14 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   const novel='Need a new workflow for our invoice entry team.';
   await read(raw.text,1);
   expect((await workspace(owner)).health.grok.ready).toBe(1);
-  await read('Please stop contacting us.',2);
+  await read(raw.text+' '+phrase,2);
+  const flag=async()=> (await db.query(kind==='post'
+    ? 'SELECT post_contact_declined AS refused FROM intelligence_opportunities'
+    : "SELECT contact_declined AS refused FROM intelligence_seen_comments WHERE comment_id='18'")).rows[0].refused;
+  expect(await flag()).toBe(true);
   expect((await workspace(owner)).health.grok.ready).toBe(0);
   await read(novel,3);
+  expect(await flag()).toBe(true);
   const result=await workspace(owner,1,'all');
   expect(result.items[0]).toMatchObject({score:0,draft:'',qualification:{suggestedComment:''}});
   expect(result.health.grok.ready).toBe(0);
@@ -885,13 +915,13 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect((await workspace(owner)).health.grok.ready).toBe(1);
   expect((await db.query('SELECT count(*)::int n FROM intelligence_opportunities')).rows[0].n).toBe(1);
  });
- it('preserves a legacy refusal through a commenter edit and allows the unrelated original author',async()=>{
+ it.each([null,false])('preserves a legacy comment refusal with flag %s and allows the unrelated original author',async flag=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
   const post=story(),read=(text:string)=>importPost(ws,src,{...post,topComments:[{
     commentId:'28',profileId:'77',text,time:post.time,timeSource:'comment',commentUrl:post.url+'?comment_id=28'
   }]});
-  await read('Do not contact me.');
-  await db.query('UPDATE intelligence_seen_comments SET contact_declined=NULL');
+  await read('Please leave me alone.');
+  await db.query('UPDATE intelligence_seen_comments SET contact_declined=$1',[flag]);
   const evidence='Our payroll needs a new intake workflow.';
   await read(evidence);
   fixture.qualify.mockImplementationOnce(async p=>({

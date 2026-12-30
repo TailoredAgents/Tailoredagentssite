@@ -60,8 +60,11 @@ function Comparison({pool,data}:{pool:Pool;data:Workspace}){
       <p><strong>{plan.groups} selected · {usd(plan.daily)}/day modeled</strong> · {usd(plan.daily*30)} per 30 days · {usd(room)} remaining for collection today</p>
       {!!picked.length&&<>
         <p>{day.starts} staffed starts / {day.ticks} five-minute ticks · {night.starts} off-shift starts / {night.ticks} ticks. {day.checks+night.checks} group reads/day.</p>
-        {plan.shifts.some(s=>s.starts>s.ticks)&&<p>Exceeds serial worker capacity even before waiting for results.</p>}
-        {plan.daily>room&&<p>Modeled daily cost exceeds current collection room.</p>}
+        {plan.shifts.some(s=>s.starts>s.ticks)&&<p>Exceeds one start per scheduled tick. Extra worker passes depend on available time and finished runs.</p>}
+        <p>Collection room accounts for daily and monthly commitments, pending holds, AI and {data.settings.alerts_enabled?'SMS protection':'SMS being off'}.</p>
+        {plan.daily>room?<p>Modeled daily cost exceeds current collection room.</p>:
+          plan.daily+Math.max(day.largestHold,night.largestHold)/1e6>room&&
+          <p>A later batch may be blocked. Allow room for the next reservation as well as settled costs.</p>}
         <p>First sweep from scratch · {plan.initial.length} batches · largest hold {usd(Math.max(...plan.initial.map(b=>b.hold))/1e6)}. Holds are released as costs settle.</p>
         {data.health.pilot&&<p>Pilot limit · three distinct groups and six starts across schedules. {data.health.outcomes.adaptiveRuns} adaptive starts recorded. Check prior runs before authorizing.</p>}
         {plan.shifts.map(s=><p key={String(s.staffed)}>{s.staffed?'9 AM–6 PM Eastern':'Off shift'} · {s.packs.map(p=>

@@ -24,6 +24,19 @@ const receipt = {
 };
 
 describe('adaptive capacity evidence', () => {
+  it('checks the next fast hold separately from the channel-specific daily room', () => {
+    const six = Array(6).fill(fast);
+    const withSms = collectionCapacity(six, budget, [], noon);
+    const withoutSms = collectionCapacity(six, { ...budget, alertsEnabled: false }, [], noon);
+    expect([withSms.roomMicros, withoutSms.roomMicros]).toEqual([750_000, 1_250_000]);
+    expect(withoutSms.approved).toMatchObject({ batches: 1, largestMicros: 448_000 });
+    // Settled costs and pending reservations both consume room before the next dispatch.
+    const commitments = { ...budget, alertsEnabled: false, daily: 810_000, monthly: 810_000 };
+    expect(collectionCapacity(six, commitments, [], noon).roomMicros).toBe(440_000);
+    expect(allowanceDecision(commitments, 'collection', withoutSms.approved.largestMicros)).toBeTruthy();
+    expect(allowanceDecision(commitments, 'collection', 83_000)).toBeNull();
+  });
+
   it('models six serial batches for 34 new fast groups without recording a charge', () => {
     const c = collectionCapacity(Array(34).fill(fast), budget, [], noon);
     expect(c.approved).toEqual({

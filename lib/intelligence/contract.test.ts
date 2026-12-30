@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {facebookUrl,normalizePost,qualification,alertText,maxReturnedComments,resolvedByAuthor,closingComment} from './contract';
+import {facebookUrl,normalizePost,qualification,alertText,closureKind,maxReturnedComments,resolvedByAuthor,closingComment} from './contract';
 vi.mock('server-only',()=>({}));
 import {boundedJson,qualificationInput} from './provider';
 const source='https://www.facebook.com/groups/12345/';
@@ -15,6 +15,38 @@ describe('resolution and opt-out safeguards',()=>{
  const need={...raw.topComments[0],profileId:'42'};
  const edited={...need,text:closed};
  const blocked={score:0,category:'irrelevant',suggestedComment:'',assessment:{signal:'irrelevant',solutionFit:0,buyingIntent:0}};
+ it.each(["Please stop sending me DMs.","Please leave me alone.","Please do not reach out again.","Please take me off your list.","Please stop contacting us."])('rejects an optimistic 95 after the requester adds %s',phrase=>{
+   const evidence='We need invoice automation for our company.';
+   const text=evidence+' '+phrase;
+   const assessment=optimistic(evidence);
+   assessment.score=assessment.assessment.solutionFit=95;
+   const p=normalizePost({...raw,text,topComments:[]},source);
+   expect.soft(closureKind(text)).toBe('declined');
+   expect(qualification(assessment,p,true)).toMatchObject(blocked);
+   const separate=normalizePost({...raw,text,topComments:[{...need,profileId:'77',text:evidence}]},source);
+   expect(qualification(optimistic(evidence,'88'),separate,true).score).toBe(99);
+ });
+ it.each(['Stop sending us direct messages!', 'Please, stop sending me any more DMs.',
+   'Don’t reach out to me again.', 'Please stop reaching out to us.', 'Please stop texting me.', 'Leave us alone, please.',
+   'Please remove me from your mailing list.', 'Take us off of this contact list.',
+   "Don't send me private messages.",'Update: PLEASE STOP DMING ME!'])('recognizes a direct refusal · %s',text=>{
+   expect(closureKind(text)).toBe('declined');
+ });
+ it.each(['The client said “Please leave me alone.”', 'I was told, "Please do not reach out again."',
+   'He wrote “No. Please stop sending me DMs. Thanks.” We need a CRM.',
+   "A customer replied 'No. Please leave me alone. Thanks.'",
+   'An example message is "Hi, please take me off your list. Thanks."',
+   '> Please take me off your list.\nWe need invoice software.',
+   'Our customer replied, please leave me alone.', 'They told us, please do not reach out again.',
+   'Why did she say, please leave me alone?', 'Please leave me alone?',
+   'How do I stop sending my clients DMs?', 'Stop sending me invoices.', 'Please take me off your wait list.',
+   'Please do not reach out to customers again.', 'Please leave my invoices alone.',
+   'Please do not stop sending me DMs.', 'We want to stop sending users duplicate messages.'])(
+   'keeps quoted, conditional and unrelated requests eligible · %s',text=>{
+     const p=normalizePost({...raw,text:raw.text+'\n'+text},source);
+     expect(closureKind(p.text,true)).toBeNull();
+     expect(qualification(optimistic(raw.text),p,true).score).toBe(99);
+   });
  it('honors a stored refusal even when a new request scores highly and has no closing words',()=>{
    const text='Need a better workflow for our invoicing team.';
    const p={...normalizePost({...raw,text,topComments:[]},source),postContactDeclined:true};

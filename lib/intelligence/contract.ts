@@ -136,18 +136,31 @@ export function requesterRefused(p:Post,id?:string|null){
 export function closingComment(text:string,aiOffer=false) {
  return closureKind(text,aiOffer)!==null;
 }
+// Require the whole request to match. A workflow complaint such as
+// "stop sending me invoices" can describe a different problem.
+function directOptOut(line:string){
+ const request=line.replace(/^please,? /,'').replace(/,? please$/,'');
+ if(/^(?:leave (?:me|us) alone|(?:take (?:me|us) off(?: of)?|remove (?:me|us) from) (?:your|the|this) (?:(?:mailing|email|contact|call|marketing|outreach) )?lists?)$/.test(request))return true;
+ if(/^(?:stop sending|(?:do not|don't) send) (?:me|us) (?:(?:any(?: more)?|more|further) )?(?:dms|pms|(?:direct |private |text )?messages|texts|emails)(?: again| anymore)?$/.test(request))return true;
+ return /^(?:stop (?:contacting|messaging|calling|texting|emailing|dm['-]?ing)|(?:do not|don't) (?:contact|message|call|email|dm|text))(?: (?:me|us))?(?: again| anymore| now| about this(?: post)?)?$/.test(request) ||
+   /^(?:stop reaching|(?:do not|don't) reach) out(?: to (?:me|us))?(?: again| anymore)?$/.test(request);
+}
 export function closureKind(text:string,aiOffer=false) {
  // Only direct statements count. Quoted advice, negative statements and
  // questions about finding someone must not close a live request.
- const parts=text.replace(/[’]/g,"'").replace(/\b(?:edit(?:ed)?|update(?:d)?)(?:\s*#?\d+)?\s*[:–—-]\s*/gi,'\n')
-   .split(/[\r\n;]+|(?<=[.?!])\s+|,\s*(?=(?:please |do not |don't |stop |no (?:more )?|still looking|(?:we |i )?found someone))/i);
+ // Mask quoted examples before splitting at sentence boundaries, including
+ // multi-sentence quotes. Keep contractions such as "don't" intact.
+ const parts=text.replace(/^[ \t]*>[^\r\n]*/gm,' ')
+   .replace(/“[^”]*”|"[^"]*"|(?<![\p{L}\p{N}])['‘].*?['’](?![\p{L}\p{N}])/gu,'[quoted].')
+   .replace(/[’]/g,"'").replace(/\b(?:edit(?:ed)?|update(?:d)?)(?:\s*#?\d+)?\s*[:–—-]\s*/gi,'\n')
+   .split(/[\r\n;]+|(?<=[.?!])\s+|(?<!\b(?:said|says?|wrote|writes?|replied|told (?:me|us))),\s*(?=(?:please |do not |don't |stop |no (?:more )?|still looking|(?:we |i )?found someone))/i);
  let closed=false;
  for(const part of parts){
    const line=part.toLowerCase().trim().replace(/\s+/g,' ')
      .replace(/^(?:no )?(?:thanks|thank you)(?: everyone| all)?[,! ]+/,'')
      .replace(/[,!.\s]+$/,'').replace(/[,! ]+(?:thanks|thank you)(?: everyone| all)?$/,'');
    if(!line||line.includes('?'))continue;
-   if(/^(?:please )?(?:stop (?:contacting|messaging|calling|emailing)|(?:do not|don't) (?:contact|message|call|email|dm))(?: (?:me|us))?(?: again| anymore| now| please| about this(?: post)?)?$/.test(line))return 'declined';
+   if(directOptOut(line))return 'declined';
    if(/^(?:please )?no (?:more )?(?:pitches|solicitations|vendors|dms|messages)(?: please)?$/.test(line))return 'declined';
    if(aiOffer&&/^(?:no ai|(?:i|we) (?:don't|do not) want (?:any )?ai|(?:(?:i'm|we're|i am|we are) )?not interested in ai)(?: please)?$/.test(line))return 'declined';
    if(/^(?:solved|resolved|(?:the )?position (?:is |has been )?filled|(?:(?:i|we)(?:'ve| have)? )?(?:found someone|hired someone|got (?:it|this) covered)|(?:(?:we're|we are|i'm|i am) )?(?:all set|no longer looking)|no longer needed|(?:i|we) no longer need (?:this|help))(?: now| already| for this| to help)?$/.test(line))closed=true;

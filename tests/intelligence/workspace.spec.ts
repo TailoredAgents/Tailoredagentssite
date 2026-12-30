@@ -124,7 +124,9 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  const panel=page.getByRole('region',{name:'Cohort comparison'});
  await panel.getByRole('button',{name:'Compare all automated'}).click();
  await expect(panel.getByText(/117 staffed starts/)).toBeVisible();
- await expect(panel.getByText(/Exceeds serial worker/)).toBeVisible();
+ await expect(panel.getByText(/SMS being off/)).toBeVisible();
+ await expect(panel.getByText(/Modeled daily cost exceeds/)).toBeVisible();
+ await expect(panel.getByText(/Exceeds one start per scheduled tick/)).toBeVisible();
  await panel.getByRole('button',{name:'Compare fast groups'}).click();
  await expect(panel.getByText(/largest hold .0.448/)).toBeVisible();
  await panel.getByLabel('Research list').selectOption('Secondary');
