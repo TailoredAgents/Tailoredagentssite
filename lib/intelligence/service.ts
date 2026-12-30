@@ -12,6 +12,7 @@ import {readHealth,explainAlert} from './health';
 import {facebookUrl,statuses,type Post,type Qualification} from './contract';
 import type {Receipt} from './sales';
 import {salesReceipt,saveSalesEvent} from './sales-actions';
+import {connectionStatus} from './grok-handoff';
 
 export const defaults={enabled:false,alerts_enabled:false,monthly_limit_micros:50_000_000,minimum_score:80,interval_minutes:360,recipient_user_id:'',recipient_phone:'',focus:'Custom AI agents, business automation, connected software, integrations, websites and referral or white-label partnerships.'};
 export type Settings=typeof defaults & {adaptive?:boolean;provider_block?:string|null};
@@ -77,9 +78,10 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const members=admin?(await db.query(`SELECT u.id,u.name FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id WHERE m.workspace_id=$1 AND m.status='active' ORDER BY u.name`,[ws])).rows as {id:string;name:string}[]:[];
  const allowance=await readAllowance(db,ws,settings),dailyUsed=allowance.daily/1e6;
  const health=await readHealth(db,ws,saved,settings,allowance);
+ const connection=await connectionStatus(db,ws);
  for(const item of [...items,...(detail?[detail]:[])])item.alert_reason=explainAlert(item,health.alertGate,settings);
 
- return {health:health.public,dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
+ return {grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
 });}
 export type Workspace=Awaited<ReturnType<typeof workspace>>;
 const settingsSchema=z.object({adaptive:z.boolean().optional(),enabled:z.boolean(),alerts_enabled:z.boolean(),monthly_limit_micros:z.number().int().min(0).max(50_000_000),minimum_score:z.number().int().min(0).max(100),interval_minutes:z.number().int().min(30).max(1440),recipient_user_id:z.string().max(200),recipient_phone:z.string().max(30),focus:z.string().trim().min(10).max(1500)});

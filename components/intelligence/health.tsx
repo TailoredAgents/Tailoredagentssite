@@ -160,9 +160,10 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
           </article>
         </div>
         <p>
-          Grok is disconnected. {h.grok.ready} current {h.grok.ready === 1 ? 'handoff' : 'handoffs'} ready locally
-          · {h.grok.delivered} confirmed {h.grok.delivered === 1 ? 'delivery' : 'deliveries'} in 7 days. No
-          messages are sent to Grok.
+          {data.grokLive?'Grok live delivery enabled.':data.grokConnected?'Grok Bot saved. Live delivery off.':'Grok is disconnected.'}{' '}
+          {h.grok.ready} current {h.grok.ready === 1 ? 'handoff' : 'handoffs'} ready locally
+          · {data.grokAccepted} live requests accepted · {h.grok.delivered} confirmed {h.grok.delivered === 1 ? 'delivery' : 'deliveries'} in 7 days.{' '}
+          {!data.grokLive&&!data.grokConnected?'No messages are sent to Grok.':'Acceptance does not confirm delivery.'}
         </p>
         <p className={stale ? 'intel-error' : 'intel-help'}>
           Last worker check: {date(h.lastWorkerAt)}.

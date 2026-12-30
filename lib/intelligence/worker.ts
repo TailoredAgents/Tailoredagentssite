@@ -8,6 +8,7 @@ import { runAlert } from './alerts';
 import { reconcileSmsCosts } from './sms-costs';
 import { collect } from './collection';
 import { prepareGrokHandoffs } from './grok-handoff';
+import { runGrokDelivery } from './grok-delivery';
 import { finishReview, reviewOrder } from './ingest';
 export { importPost } from './ingest';
 
@@ -90,13 +91,15 @@ export async function runIntelligenceWorker() {
   const results = [...scans, ...(await Promise.allSettled([qualify(), qualify(), qualify()]))];
   // Independent local bookkeeping must not block the SMS lane or undo
   // a completed review or provider charge. A later pass can repair staging.
-  const [alert, handoffs] = await Promise.all([
+  const [alert, grok] = await Promise.all([
     runAlert().catch(() => false),
-    prepareGrokHandoffs(getDatabasePool()).catch(() => null),
+    prepareGrokHandoffs(getDatabasePool())
+      .then(async staged => ({ staged, sent: await runGrokDelivery() }))
+      .catch(() => null),
   ]);
   return {
-    checked: (handoffs ?? 0) + results.filter((r) => r.status === 'fulfilled' && r.value).length + Number(alert),
-    failed: Number(handoffs === null) + results.filter((r) => r.status === 'rejected').length,
-    more: alert || results.slice(1).every((r) => r.status === 'fulfilled' && r.value === true),
+    checked: (grok?.staged ?? 0) + Number(!!grok?.sent) + results.filter((r) => r.status === 'fulfilled' && r.value).length + Number(alert),
+    failed: Number(grok === null) + results.filter((r) => r.status === 'rejected').length,
+    more: alert || !!grok?.sent || results.slice(1).every((r) => r.status === 'fulfilled' && r.value === true),
   };
 }

@@ -2,7 +2,7 @@
 
 ## Adaptive collection and salesperson handoff · December 29, 2026
 
-This section describes source behavior after migrations 0106–0112. Older entries below record earlier releases. Start with [pilot preparation](SOCIAL_ROLLOUT.md) and [provider evidence](SOCIAL_PROVIDER_EVALUATION.md).
+This section describes source behavior after migrations 0106–0113. Older entries below record earlier releases. Start with [pilot preparation](SOCIAL_ROLLOUT.md) and [provider evidence](SOCIAL_PROVIDER_EVALUATION.md).
 
 ### What is blocked
 
@@ -54,7 +54,7 @@ Health shows 7-day measured median and worst time, sample size and total within 
 
 The capacity panel estimates the first sweep for authorized groups at their configured tiers and shows a separate 34-fast-group stress case. Five six-group holds at $0.448 and a final four-group hold at $0.302 sum to $2.542. The largest concurrent reservation in this serial example is $0.448. Each settles before the next. The combined maximum is neither an invoice nor a requirement for $2.542 of cash up front. With an otherwise unused $1.50 day and both protections in effect, $0.75 can initially go to collection. Fitting six batches inside 15 minutes leaves at most 150 seconds per batch on average before review and delivery. Worker availability, actual charges, busy groups and empty results can make that unattainable.
 
-Use the adaptive subset of the latest 12 run receipts for measured cost, pending holds, attempted and covered groups, and elapsed dispatch-to-import time. Compare with the separate event clock metrics. Do not treat an inconclusive or empty sample as validation. See [pilot checks and the future Grok boundary](SOCIAL_ROLLOUT.md).
+Use the adaptive subset of the latest 12 run receipts for measured cost, pending holds, attempted and covered groups, and elapsed dispatch-to-import time. Compare with the separate event clock metrics. Do not treat an inconclusive or empty sample as validation. See [pilot checks](SOCIAL_ROLLOUT.md) and [Grok Bot setup](SOCIAL_ROLLOUT.md#grok-bot-connection). Migration 0113 adds encrypted credentials and a separate attempt log. Saved settings do not enable delivery. An accepted HTTP request does not establish delivery or a salesperson’s acknowledgment.
 
 ### Local verification
 

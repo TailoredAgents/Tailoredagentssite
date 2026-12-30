@@ -35,12 +35,36 @@ Use the small pilot only after approval. Record the exact approved group, actor 
 
 Compare actual elapsed dispatch-to-import time, paid costs, discovery, review, acceptance and confirmed delivery against the target. Include median, worst and sample counts. Record remaining collection room and SMS slots. A 34-fast-group first sweep needs six serial batches under the current estimate. If measured elapsed time plus review and notification cannot meet 15 minutes, reduce the fast tier, stagger starts or revisit the provider after separate approval. Do not infer national throughput from a single successful scan. If the pilot yields no relevant events, report insufficient timing evidence.
 
-## Grok integration boundary
+## Grok Bot connection
 
-**Disconnected.** No Grok API, secret, external recipient, delivery job or network permission is configured by this change. No message is sent to Alex. Local preparation is independent of the SMS switch, attempts, quotas and receipts. A local row never grants access or confirms delivery.
+Migration 0113 adds an optional sender to the existing Social Opportunities worker. A fresh installation has no credentials and no delivery permission. Alex configures his own Bot. This connection only supplies JSON to a private incoming routine webhook. It grants no CRM login or social account access.
 
-- `prepareGrokHandoffs` records one reference for a qualified canonical opportunity and selected post or comment per workspace. Message content remains on the CRM record. Repeated worker passes keep the handoff ID stable. Re-reviewed evidence can supersede an undelivered version. The active count rechecks public approval, freshness, qualification, source availability and human handling. An out-of-date row is never a send queue by itself.
-- Before any future delivery, confirm Alex’s exact bot and recipient, approved fields, credentials, provider cost and external permissions. Bind the integration to its workspace and record the activation time. Exclude pre-activation evidence by default. Do not infer identity from a display name or the SMS recipient.
-- The future connector must atomically claim current evidence, revalidate eligibility including the latest evidence version, and use the stable handoff ID as the deduplication key. Store the attempt before a network call. Hold ambiguous starts for reconciliation. Never silently retry or fall back to SMS.
-- Only a verified acknowledgment for that handoff and version may create an `intelligence_grok_receipts` row. It requires a provider receipt reference and delivery timestamp. A duplicate confirmation cannot certify another signal. The schema is ready, but no production writer or transport is installed. A delivery receipt never substitutes for a human acknowledgment, actual business reply or booking.
-- Validate first with a fictional payload and duplicates, revoked access, stale timestamps and an uncertain acknowledgment. Edit a qualified original with no replies to “Found someone, please stop contacting us.” Verify zero ready handoffs before and after re-review. Test a genuinely reopened comment separately from a replayed page. Confirm that neither edit resets publication time or inherits proof for another version. A live test requires independent authorization.
+### Connect and test
+
+1. Confirm the private destination with Alex. Use the URL and key from **Webhook** on the intended [Grok Bot routine](https://docs.grok.com/grok-bot/routine-triggers). A model API key or signed Automations secret will not work.
+2. As a Tailored Agents owner or administrator, open [Social Opportunities](https://www.tailoredagents.com/dashboard/intelligence) → **Settings & activity** → **Grok Bot connection**. Paste the URL and key directly into the masked inputs. The full bearer header also works. Use only the provider-issued HTTPS URL. Only grok.com, x.ai and their subdomains are permitted. Redirects are blocked. If validation fails, verify the hostname separately without posting credentials in messages, issues or logs.
+3. **Save connection** encrypts both values with the existing application secret and binds them to this workspace and connection. Nothing is sent. No configuration change or redeployment is required. The browser cannot retrieve saved credentials. After application secret rotation, re-enter both values.
+4. With authorization for one run against Alex’s usage, check the box and select **Send fictional test**. This works with scanning disabled. The test has a unique UUID and a fixed body independent of the queue.
+
+```json
+{
+  "event": "connection.test",
+  "test_only": true,
+  "test_id": "ab9a8012-4cea-46ad-8b93-3d0bb6d72f28",
+  "message": "Tailored Agents connection test"
+}
+```
+
+5. Check the HTTP status and have Alex match the ID on the intended Bot. HTTP 200 means accepted. Trigger filters may still skip the run. Verify the result on Alex’s side. With an unknown outcome, check history before authorizing another test. For rejection, check the destination, key, paused state and limits. Neither condition causes automatic replay. **Stop here for connection testing.**
+
+### Separate live decision
+
+- Only after Alex confirms the latest accepted test on this connection, open **Set up live delivery**. Agree on data sharing and usage, choose a daily maximum of 1–1000 live attempts, confirm and enable. Counts reset at midnight Eastern across credential changes. Rejected, interrupted and uncertain attempts also count. This is a request limit. Grok usage and provider rate limits are separate from the unchanged CRM spending and SMS limits.
+- Default live fields are `event` (`opportunity.qualified`), `test_only` (false), `handoff_id`, `evidence_version`, `signal` (post or comment), `published_at` (the selected signal’s original time) and `review_url` (authenticated CRM). Optional summary adds `source_url`, `score`, `opportunity_type`, `pain` and `suggested_reply`. Review sharing separately. Generated text can contain sensitive information and must be treated as untrusted. No raw thread, private notes or edited draft is attached.
+- The worker switch, workspace processing, approver membership and source permission must remain valid. Local staging is independent of SMS. The sender rechecks current evidence, review, score, human handling and the 30-minute window. Both publication and discovery must be at or after activation. Previously staged counts may include ineligible history. No backlog is drained.
+- One durable claim per handoff precedes the POST. The most recent six attempts on this connection are visible to administrators. Failure or uncertainty pauses live sending. An interrupted attempt shows as unknown after one minute and blocks further sends until the worker pauses the connection. Investigate using the ID. No automatic retries or fallback to SMS. HTTP acceptance never creates a verified delivery receipt or a salesperson action. No provider acknowledgment callback is configured.
+- **Pause Grok delivery** blocks future claims. An in-flight request may still arrive. Replace credentials while paused or disconnect to delete the saved credentials. History and deduplication survive. A replacement always requires a new test. Recheck the destination after any change. The connection never comments on Facebook or contacts prospects.
+
+### Verification
+
+Use fictional inputs and mocked fetch with the isolated intelligence databases. Verify duplicate test clicks, concurrent delivery, edit invalidation, stale evidence, user claims, expired permissions, interrupted requests, limits and rotation. Run the desktop and phone workspace checks. A real test and measured end-to-end delivery remain separate acceptance steps.

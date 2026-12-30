@@ -1,9 +1,10 @@
 import {qualification} from './contract';
 import {prepareGrokHandoffs} from './grok-handoff';
+import {manageGrok,runGrokDelivery} from './grok-delivery';
 import {ApifyError} from './apify-error';
 import {randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
-import {beforeAll,beforeEach,afterAll,describe,it,expect,vi} from 'vitest';
+import {beforeAll,beforeEach,afterEach,afterAll,describe,it,expect,vi} from 'vitest';
 import type {DashboardContext} from '@/lib/dashboard/data';
 import {getDatabasePool} from '@/lib/dashboard/db';
 const fixture=vi.hoisted(()=>({context:null as DashboardContext|null,start:vi.fn(),apify:vi.fn(),qualify:vi.fn(),sms:vi.fn(),fetchSms:vi.fn(),cost:vi.fn(),config:{enabled:true,ready:true,accountSid:'AC'+'a'.repeat(32),phoneNumber:'+15005550006',baseUrl:'https://www.tailoredagents.com'}}));
@@ -280,6 +281,179 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query('UPDATE intelligence_sources SET next_due_at=now()');
  }
  const story=()=>({...raw,timeSource:'story',time:new Date(Date.now()-60000).toISOString()});
+ describe('Grok Bot webhook',()=>{
+  const url='https://hooks.grok.com/test/fictional-only';
+  const key='secret-fictional-test-key';
+  const fetchMock=vi.fn();
+  beforeEach(async()=>{
+   vi.stubGlobal('fetch',fetchMock.mockReset().mockImplementation(async()=>new Response('ignored',{status:200})));
+   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  });
+  afterEach(()=>vi.unstubAllGlobals());
+  const state=async()=>(await workspace(owner)).grokAdmin!;
+  const save=async(revision:string|null=null)=>manageGrok(owner,{kind:'save',url,key,revision});
+  const test=async(revision:string)=>manageGrok(owner,{kind:'test',revision,approveUsage:true});
+  async function activate(summary=false,dailyLimit=2) {
+    await save();await test((await state()).revision!);
+    const saved=await state();
+    await manageGrok(owner,{kind:'activate',revision:saved.revision,testId:saved.attempts[0].id,confirmed:true,summary,dailyLimit});
+    // Put activation between the simulated old and new publications,
+    // independent of database microsecond vs. provider millisecond precision.
+    await db.query("UPDATE intelligence_grok_connections SET activated_at=now()-interval '10 seconds'");
+    fetchMock.mockClear();
+  }
+  async function fresh(id:string,comment=false,age=1000){
+    const post={...story(),time:new Date(Date.now()-age).toISOString(),url:group+'posts/'+id+'/'};
+    const commentUrl=post.url+'?comment_id=21';
+    const input=comment?{...post,topComments:[{commentId:'21',profileId:'71',commentUrl,text:raw.text,time:post.time,timeSource:'comment'}]}:post;
+    await importPost(ws,src,input);
+    await db.query(`UPDATE intelligence_opportunities SET qualification_status='completed',score=92,qualification=$2,
+      reviewed_at=clock_timestamp(),event_at=posted_at,event_discovered_at=created_at,draft='private human draft',
+      notes='private notes' WHERE canonical_post_id=$1`,[id,JSON.stringify({...q,assessment:{...q.assessment,sourceCommentId:comment?'21':null}})]);
+    await prepareGrokHandoffs(db);
+    return post;
+  }
+  it('restricts access, never echoes secrets, and cannot send with save or a forged payload',async()=>{
+    const data={kind:'save',revision:null,url,key};
+    await expect(manageGrok(member,data)).rejects.toThrow();
+    await expect(manageGrok(other,data)).rejects.toThrow();
+    await expect(manageGrok(owner,{...data,url:'https://untrusted.example.test/'})).rejects.toThrow();
+    await save();
+    const revision=(await state()).revision!;
+    await expect(manageGrok(owner,{kind:'test',revision,approveUsage:true,payload:raw})).rejects.toThrow();
+    await expect(manageGrok(owner,{kind:'test',revision,approveUsage:false})).rejects.toThrow();
+    await expect(manageGrok(owner,{kind:'activate',revision,confirmed:true,testId:randomUUID(),dailyLimit:1,summary:false})).rejects.toThrow();
+    expect((await workspace(member)).grokAdmin).toBeNull();
+    expect((await workspace(member)).grokConnected).toBe(true);
+    const visible=JSON.stringify([await workspace(owner),(await db.query('SELECT * FROM audit_logs')).rows,
+      (await db.query('SELECT * FROM intelligence_grok_connections')).rows]);
+    for(const secret of [key,url])expect(visible).not.toContain(secret);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('uses the admin API for one fictional request even with processing off and two clicks',async()=>{
+    await db.query("UPDATE intelligence_settings SET enabled=false");
+    vi.stubEnv('LEAD_INTELLIGENCE_ENABLED','false');
+    await save();
+    const connection={kind:'test',revision:(await state()).revision,approveUsage:true};
+    const send=()=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',headers:{
+     origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({operation:'grok',connection})}));
+    const calls=await Promise.all([send(),send()]);
+    expect(calls.map(x=>x.status).sort()).toEqual([200,409]);
+    const updated=await state();
+    expect(updated.activeSince).toBeFalsy();
+    expect(updated.attempts).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({event:'connection.test',test_only:true,
+       test_id:updated.attempts[0].id,message:'Tailored Agents connection test'});
+    expect(updated.attempts[0]).toMatchObject({status:'accepted',http:200,test:true});
+    expect((await db.query('SELECT * FROM intelligence_spend')).rowCount).toBe(0);
+    expect(fixture.sms).not.toHaveBeenCalled();
+  });
+  it('requires proof from the latest saved destination and discards old activation on rotation',async()=>{
+    await save();
+    await test((await state()).revision!);
+    const prev=await state();
+    await save(prev.revision);
+    const next=await state();
+    expect(next.attempts).toHaveLength(0);
+    await expect(manageGrok(owner,{kind:'activate',revision:next.revision,confirmed:true,testId:prev.attempts[0].id,dailyLimit:1,summary:false})).rejects.toThrow();
+    fetchMock.mockRejectedValueOnce(new Error('simulated timeout'));
+    await test(next.revision!);
+    const timeout=await state();
+    expect(timeout.attempts[0].status).toBe('unknown');
+    await expect(manageGrok(owner,{kind:'activate',revision:timeout.revision,confirmed:true,testId:timeout.attempts[0].id,dailyLimit:1,summary:false})).rejects.toThrow();
+    await manageGrok(owner,{kind:'disconnect',revision:timeout.revision});
+    expect((await state()).revision).toBeNull();
+    expect((await db.query('SELECT 1 FROM intelligence_grok_connections')).rowCount).toBe(0);
+  });
+  it('excludes staged backlog, deduplicates concurrent workers, and separates acceptance from delivery',async()=>{
+    await fresh('4001',false,60000);
+    await activate(false,1);
+    expect(await runGrokDelivery()).toBe(false);
+    await fresh('4002');
+    const sends=await Promise.all([runGrokDelivery(),runGrokDelivery()]);
+    expect(sends.sort()).toEqual([false,true]);
+    const body=JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({event:'opportunity.qualified',test_only:false,signal:'post',evidence_version:1});
+    expect(body.review_url).toContain('/dashboard/intelligence?opportunity=');
+    expect(body).not.toHaveProperty('source_url');
+    expect(body).not.toHaveProperty('pain');
+    expect((await state())).toMatchObject({accepted:1,used:1,limit:1});
+    expect((await workspace(owner)).health.grok.delivered).toBe(0);
+    await fresh('4003');await runIntelligenceWorker();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fixture.sms).not.toHaveBeenCalled();
+  });
+  it('sends only approved fields on the correct comment and holds unknown attempts without retry',async()=>{
+    await activate(true);
+    const post=await fresh('4100',true);
+    let committed=false;
+    fetchMock.mockImplementationOnce(async()=>{
+      committed=(await db.query("SELECT 1 FROM intelligence_grok_attempts WHERE status='sending'")).rowCount===1;
+      throw Error('timeout');
+    });
+    await runIntelligenceWorker();await runIntelligenceWorker();
+    expect(committed).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const payload=JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(payload).toMatchObject({source_url:post.url+'?comment_id=21',signal:'comment',pain:q.assessment.problem,suggested_reply:q.suggestedComment});
+    for(const secret of ['private human draft','private notes',key,url,raw.user.name])expect(JSON.stringify(payload)).not.toContain(secret);
+    const result=await state();
+    expect(result.activeSince).toBeFalsy();
+    expect(result.attempts[0].status).toBe('unknown');
+    expect((await workspace(owner)).health.grok.ready).toBe(0);
+  });
+  it('pauses after a crashed sender without replaying or draining another live handoff', async () => {
+    await activate();
+    await fresh('4180');
+    const claim = await db.query(`INSERT INTO intelligence_grok_attempts
+      (workspace_id,connection_id,handoff_id,evidence_version,started_at)
+      SELECT c.workspace_id,c.id,h.id,h.evidence_version,now()-interval '2 minutes'
+      FROM intelligence_grok_connections c JOIN intelligence_grok_handoffs h USING(workspace_id)
+      RETURNING handoff_id`);
+    await fresh('4181');
+    expect(await runGrokDelivery()).toBe(false);
+    const saved = await state();
+    expect(saved.activeSince).toBeFalsy();
+    expect(saved.attempts).toContainEqual(expect.objectContaining({
+      handoff: claim.rows[0].handoff_id, status: 'unknown', test: false,
+    }));
+    expect(await runGrokDelivery()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('pauses on a rejected live POST and holds the attempt against the limit', async () => {
+    await activate();
+    await fresh('4190');
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    expect(await runGrokDelivery()).toBe(false);
+    await fresh('4191');
+    expect(await runGrokDelivery()).toBe(false);
+    const saved = await state();
+    expect(saved.activeSince).toBeFalsy();
+    expect(saved.used).toBe(1);
+    expect(saved.attempts[0]).toMatchObject({ status: 'rejected', http: 401, test: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('rechecks edits, age, claims, permission and pause at dispatch',async()=>{
+    await activate();
+    const post=await fresh('4200');
+    await importPost(ws,src,{...post,text:'Found someone.'});
+    expect(await runGrokDelivery()).toBe(false);
+    await fresh('4201');
+    await db.query("UPDATE intelligence_opportunities SET event_at=now()-interval '31 minutes' WHERE canonical_post_id='4201'");
+    expect(await runGrokDelivery()).toBe(false);
+    await fresh('4202');
+    await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind) SELECT workspace_id,id,'acknowledged' FROM intelligence_opportunities WHERE canonical_post_id='4202'");
+    expect(await runGrokDelivery()).toBe(false);
+    await fresh('4203');
+    await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+    expect(await runGrokDelivery()).toBe(false);
+    await approveTestGroups();
+    await manageGrok(owner,{kind:'pause',revision:(await state()).revision});
+    expect(await runGrokDelivery()).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+ });
  async function scan(rows:unknown[],i=1,overrides:Record<string,unknown>={}){
   const receipt={id:'run1000'+i,defaultDatasetId:'dataset1000'+i,status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',
    startedAt:new Date(Date.now()-24000).toISOString(),finishedAt:new Date(Date.now()-11000).toISOString(),usageTotalUsd:.02,
@@ -669,7 +843,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect((await workspace(owner)).health.grok).toEqual({ready:1,delivered:0});
   expect((await workspace(other)).health.grok).toEqual({ready:0,delivered:0});
   expect((await db.query('SELECT 1 FROM intelligence_alerts')).rowCount).toBe(0);
-  // Simulate a future authorized provider acknowledgment. No transport exists.
+  // A provider acknowledgment is independent of webhook acceptance.
   const receipt=(workspaceId:string,version:number)=>db.query("INSERT INTO intelligence_grok_receipts(workspace_id,handoff_id,evidence_version,provider_receipt_id,delivered_at) VALUES($1,$2,$3,'synthetic-ack',now())",[workspaceId,handoff.id,version]);
   await expect(receipt(ws2,handoff.evidence_version)).rejects.toThrow();
   await expect(receipt(ws,handoff.evidence_version+1)).rejects.toThrow();

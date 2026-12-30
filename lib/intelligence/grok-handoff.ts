@@ -1,11 +1,12 @@
 import 'server-only';
 import type { PoolClient } from 'pg';
 import { actionablePurposes, urgentMinutes } from './freshness';
+import { grokWorkspace } from './grok-webhook';
 
 // These checks intentionally do not consult SMS, Twilio, a phone number or
 // the SMS quota. Re-evaluate them on read so expiry, a new review or a human
 // action immediately retires stale work even before the next worker tick.
-const eligible = `SELECT o.workspace_id, o.id AS opportunity_id, o.evidence_version, o.event_at,
+export const eligible = `SELECT o.workspace_id, o.id AS opportunity_id, o.evidence_version, o.event_at,
   coalesce('comment:' || nullif(o.qualification->'assessment'->>'sourceCommentId',''),'post') AS signal_key
  FROM intelligence_opportunities o
  JOIN intelligence_settings s ON s.workspace_id=o.workspace_id AND s.enabled
@@ -35,14 +36,14 @@ export async function prepareGrokHandoffs(db: Reader) {
     ON CONFLICT (workspace_id,opportunity_id,signal_key) DO UPDATE
     SET evidence_version=excluded.evidence_version,event_at=excluded.event_at,prepared_at=now()
     WHERE h.evidence_version<excluded.evidence_version AND NOT EXISTS
-    (SELECT 1 FROM intelligence_grok_receipts d WHERE d.workspace_id=h.workspace_id AND d.handoff_id=h.id)`,
+    (SELECT 1 FROM intelligence_grok_receipts d WHERE d.workspace_id=h.workspace_id AND d.handoff_id=h.id)
+    AND NOT EXISTS (SELECT 1 FROM intelligence_grok_attempts a WHERE a.handoff_id=h.id)`,
     [null, urgentMinutes, actionablePurposes],
   );
   return staged.rowCount ?? 0;
 }
 
-// Future consumers must check this same eligibility again when claiming a
-// handoff. A count is neither a delivery nor permission to send externally.
+// A staged count is neither a delivery nor permission to send externally.
 export async function grokStatus(db: Reader, ws: string) {
   const result = await db.query(
     `WITH eligible AS (${eligible})
@@ -50,8 +51,50 @@ export async function grokStatus(db: Reader, ws: string) {
       (SELECT count(*) FROM intelligence_grok_receipts WHERE workspace_id=$1 AND delivered_at BETWEEN now()-interval '7 days' AND now()) delivered
     FROM eligible e JOIN intelligence_grok_handoffs h
     USING(workspace_id,opportunity_id,signal_key,evidence_version,event_at)
-    WHERE NOT EXISTS (SELECT 1 FROM intelligence_grok_receipts d WHERE d.workspace_id=h.workspace_id AND d.handoff_id=h.id)`,
+    WHERE NOT EXISTS (SELECT 1 FROM intelligence_grok_receipts d WHERE d.workspace_id=h.workspace_id AND d.handoff_id=h.id)
+    AND NOT EXISTS (SELECT 1 FROM intelligence_grok_attempts a WHERE a.handoff_id=h.id)`,
     [ws, urgentMinutes, actionablePurposes],
   );
   return { ready: Number(result.rows[0].ready), delivered: Number(result.rows[0].delivered) };
+}
+
+export const todayAttempts = `SELECT count(*)::int FROM intelligence_grok_attempts
+ WHERE workspace_id=$1 AND handoff_id IS NOT NULL
+ AND (started_at AT TIME ZONE 'America/New_York')::date=(now() AT TIME ZONE 'America/New_York')::date`;
+
+type Attempt = {
+  id: string;
+  handoff: string | null;
+  test: boolean;
+  started: string;
+  http: number | null;
+  status: 'sending' | 'accepted' | 'unknown' | 'rejected';
+};
+
+export async function connectionStatus(db: Reader, ws: string) {
+  if (ws !== grokWorkspace) return null;
+  const row = (
+    await db.query(
+      `SELECT c.revision,c.activated_at,c.daily_limit,c.include_summary,
+    (${todayAttempts}) AS used,
+    (SELECT count(*)::int FROM intelligence_grok_attempts a WHERE a.workspace_id=$1 AND a.handoff_id IS NOT NULL
+      AND a.started_at>=now()-interval '7 days' AND a.status='accepted') AS accepted,
+    (SELECT jsonb_agg(t ORDER BY t.started DESC) FROM (
+      SELECT id,handoff_id AS handoff,handoff_id IS NULL AS test,started_at AS started,http_status AS http,
+        CASE WHEN status='sending' AND started_at<now()-interval '1 minute' THEN 'unknown' ELSE status END AS status
+      FROM intelligence_grok_attempts WHERE connection_id=c.id AND workspace_id=$1 ORDER BY started_at DESC LIMIT 6
+    ) t) AS attempts
+    FROM (SELECT 1) placeholder LEFT JOIN intelligence_grok_connections c ON c.workspace_id=$1`,
+      [ws],
+    )
+  ).rows[0];
+  return {
+    revision: row.revision as string | null,
+    activeSince: row.activated_at?.toISOString() as string | undefined,
+    limit: row.daily_limit as number | null,
+    summary: !!row.include_summary,
+    used: Number(row.used),
+    accepted: Number(row.accepted),
+    attempts: (row.attempts ?? []) as Attempt[],
+  };
 }
