@@ -810,6 +810,16 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
    });
  });
  describe('ongoing grant renewals',()=>{
+   it('uses the PostgreSQL day and serializes pending holds inside the effective combined cap',async()=>{
+     await db.query("UPDATE intelligence_settings SET pilot_reviewed_at=now(),alerts_enabled=false WHERE workspace_id=$1",[ws]);
+     const inside=(await db.query("SELECT now() >= '2026-12-30 18:24:05-05'::timestamptz AND clock_timestamp() < '2026-12-31 00:00:00-05'::timestamptz AS active")).rows[0].active;
+     const limit=inside?3:1.5;
+     const attempts=await Promise.all(Array.from({length:7},()=>transaction(tx=>reserve(tx,ws,'ai',500000))));
+     expect(attempts.filter(Boolean)).toHaveLength(2*limit);
+     expect(await workspace(owner)).toMatchObject({dailyLimit:limit,dailyUsed:limit,pending:limit});
+     expect(await transaction(tx=>reserve(tx,ws,'collection',1))).toBeNull();
+     expect(fixture.start).not.toHaveBeenCalled();
+   });
    const grant=async()=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
      headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
        operation:'authorizeSource',id:src.id,url:src.url,tier:'fast',reference:'Synthetic renewal',

@@ -1,5 +1,11 @@
 # Social Opportunities pilot preparation
 
+## One-day spending exception
+
+For the internal TA workspace only, the approved Eastern December 30, 2026 combined daily ceiling is $3 from 18:24:05 until midnight. Prior commitments and pending reservations still count. It requires a reviewed pilot and disabled SMS. The $50 monthly cap, AI protection, per-run holds, permissions and individual source deadlines still apply. The server checks PostgreSQL transaction and wall times and returns to $1.50 at midnight without a release. No future day or other workspace inherits the exception.
+
+The separate operating authorization expires at 21:30 Eastern. Preserve existing source holds and only grant verified public primaries with matching permissions. The fast tier normally targets one hour after 18:00. Live alerts still require a verified event within 30 minutes. Inspect actual coverage and receipts. After expiry pause processing, explicitly revoke the five or more individual grants issued for the window and settle accepted runs once.
+
 ## Ongoing monitoring after expiry
 
 After the timed observation closes, verify zero active grants, no pending reviews or unsettled runs and remaining allowance. Use the individual source approval form only for authorized groups. A permission renewal preserves a coverage hold and its evidence. It cannot certify a quiet feed. For a resumed adaptive watch, retain the old checkpoint and bound the new lookback to the last 30 minutes at renewal. Record any skipped interval on the first dispatch. Renewing an active grant preserves its next due time. Check the actual source receipts after the first tick.

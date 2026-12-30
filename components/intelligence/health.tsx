@@ -18,14 +18,14 @@ const date = (v: string | null) =>
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 });
 const amount = (micros: number) => usd.format(micros / 1e6);
 
-function CollectionCapacity({ data }: { data: Workspace['health']['capacity'] }) {
+function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['capacity']; dailyLimit: number }) {
   const { approved, hypothetical, observed, roomMicros } = data;
   return (
     <section className="intel-panel">
       <h2>Adaptive collection capacity</h2>
       <p>
         <strong>{amount(roomMicros)} available for collection</strong> within the remaining monthly allowance and
-        today’s $1.50 limit after AI and SMS protection. The worker reserves one batch at a time. When the final
+        today’s ${dailyLimit.toFixed(2)} limit after AI and SMS protection. The worker reserves one batch at a time. When the final
         price arrives, unused room becomes available again.
       </p>
       <div className="intel-health-grid">
@@ -195,7 +195,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
             : ' This confirms a worker invocation, not successful completion of every provider request.'}
         </p>
       </section>
-      <CollectionCapacity data={h.capacity} />
+      <CollectionCapacity data={h.capacity} dailyLimit={data.dailyLimit} />
       <section className="intel-panel">
         <h2>Speed to conversation</h2>
         <p>
@@ -263,7 +263,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
       <section className="intel-panel">
         <h2>Where the allowance goes</h2>
         <p>
-          Today: <strong>${data.dailyUsed.toFixed(2)} / $1.50</strong>. This month:{' '}
+          Today: <strong>${data.dailyUsed.toFixed(2)} / ${data.dailyLimit.toFixed(2)}</strong>. This month:{' '}
           <strong>
             ${data.used.toFixed(2)} / ${(data.settings.monthly_limit_micros / 1e6).toFixed(2)}
           </strong>
@@ -277,7 +277,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
           Collection currently leaves ${h.protectedReview.toFixed(2)} for AI review and $
           {h.protectedAlerts.toFixed(2)} for SMS within today’s limit. This room is not a charge or reservation.
           Each adaptive batch reserves up to $0.50 above this protection. Fixed scans reserve $0.50. $
-          {Math.max(0, 1.5 - data.dailyUsed).toFixed(2)} remains today before protection. AI also preserves the SMS
+          {Math.max(0, data.dailyLimit - data.dailyUsed).toFixed(2)} remains today before protection. AI also preserves the SMS
           room.
         </p>
         <p className="intel-help">

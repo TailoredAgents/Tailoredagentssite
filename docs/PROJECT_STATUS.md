@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 30, 2026 · Social Opportunities evening allowance** — The [one-day spending exception](SOCIAL_ROLLOUT.md#one-day-spending-exception) covers the internal $3 combined cap for this Eastern evening only. It includes spend already incurred and leaves the $50 monthly cap unchanged. Group grants end separately at 21:30 Eastern. No automatic renewal.
+
 **December 30, 2026 · Social Opportunities grant renewal** — [Ongoing monitoring after expiry](SOCIAL_ROLLOUT.md#ongoing-monitoring-after-expiry) describes preserving holds and prior checkpoints when reauthorizing individual sources. This change grants no permissions and starts no collection or delivery.
 
 **December 30, 2026 · Sign-in recovery** — [Mail owner recovery and rollout](../apps/mail/README.md#sign-in-help-and-owner-recovery) covers D1 0042, one audited unlock per teammate per window, and the Mail and website countdowns. Verified passwords no longer spend the account failure budget. Network limits, dashboard approval, mandatory setup and normal session verification still apply. The Mail deployment must precede the web release. Local tests use only disposable accounts.

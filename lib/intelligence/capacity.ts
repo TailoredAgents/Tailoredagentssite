@@ -96,7 +96,7 @@ export function collectionCapacity(
 ) {
   const review = Math.max(0, REVIEW_PROTECTION - allowance.ai);
   const sms = allowance.alertsEnabled ? Math.max(0, ALERT_PROTECTION - allowance.sms) : 0;
-  const dailyRoom = DAILY_LIMIT - allowance.daily - review - sms;
+  const dailyRoom = (allowance.dailyLimit ?? DAILY_LIMIT) - allowance.daily - review - sms;
   const roomMicros = Math.max(0, Math.min(dailyRoom, allowance.monthlyLimit - allowance.monthly));
   const tiers = ['fast', 'standard', 'slow'] as const;
   const windows = tiers.map((tier) => firstWindow(tier, now));
