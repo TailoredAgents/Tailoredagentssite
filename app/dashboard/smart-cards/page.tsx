@@ -1,4 +1,6 @@
 import { revalidatePath } from 'next/cache';
+import { DiscoveryHosts } from '@/components/smart-cards/discovery-hosts';
+import { configureDiscovery, discoverySettings } from '@/lib/booking/discovery';
 import { AlexHours } from '@/components/smart-cards/alex-hours';
 import { alexSettings, configureAlex } from '@/lib/booking/alex';
 import { CardError } from '@/lib/smart-cards/http';
@@ -19,10 +21,25 @@ async function saveHours(_: string, form: FormData) {
   revalidatePath('/dashboard/smart-cards');
   return 'Settings saved.';
 }
+async function saveDiscovery(_: string, form: FormData) {
+  'use server';
+  const context = await requireDashboardContext();
+  try {
+    await configureDiscovery(context, form);
+  } catch (e) {
+    return e instanceof CardError
+      ? e.message
+      : 'Unable to update hosts. Refresh and check the date and your access.';
+  }
+  revalidatePath('/dashboard/smart-cards');
+  revalidatePath('/book/alex');
+  return 'Discovery settings saved.';
+}
 export default async function SmartCardsPage() {
   const context = await requireDashboardContext();
   const data = await getCardsDashboard(context);
   const settings = await alexSettings(context);
+  const hosts = await discoverySettings(context);
   return (
     <>
       <header className="dashboard-topbar">
@@ -40,6 +57,7 @@ export default async function SmartCardsPage() {
           </div>
         </section>
         {settings && <AlexHours settings={settings} save={saveHours} />}
+        {hosts && <DiscoveryHosts settings={hosts} save={saveDiscovery} />}
         <SmartCardsDashboard data={data} />
       </div>
     </>

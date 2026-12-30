@@ -23,6 +23,7 @@ import { GET as issuer } from '@/app/.well-known/oauth-authorization-server/rout
 import { POST as booking } from '@/app/api/smart-cards/booking/route';
 import { getCardProfile, resolveCard } from '@/lib/smart-cards/data';
 import { vcard } from '@/lib/smart-cards/validation';
+import { configureDiscovery, discoverySettings } from './discovery';
 import { alexSettings, configureAlex } from './alex';
 import { changeCalendar } from './calendar';
 import { getCalendarEntry, bookConsultation } from './staff';
@@ -39,7 +40,8 @@ const person = (id: string, role: DashboardContext['role']): DashboardContext =>
 });
 const owner = person('owner', 'owner'),
   alex = person('alex', 'member'),
-  austin = person('austin', 'owner');
+  austin = person('austin', 'owner'),
+  jeffrey = person('jeffrey', 'member');
 const origin = 'http://localhost:3462',
   resource = origin + '/api/mcp/operations',
   callback = 'https://fictional.example/callback';
@@ -187,7 +189,7 @@ describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
       await pool.query(await readFile('db/migrations/' + filename, 'utf8'));
       await pool.query('INSERT INTO schema_migrations(filename) VALUES($1)', [filename]);
     }
-    for (const u of [owner, alex, austin]) {
+    for (const u of [owner, alex, austin, jeffrey]) {
       await pool.query('INSERT INTO "user"(id,name,email) VALUES($1,$2,$3)', [
         u.user.id,
         u.user.name,
@@ -226,6 +228,9 @@ describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
       }),
     );
     await pool.query('TRUNCATE leads,request_rate_limits CASCADE');
+    await pool.query(
+      'UPDATE sales_discovery_policy SET training=false,verified_through=null,jeffrey_user_id=null',
+    );
     await pool.query('UPDATE booking_schedules SET generated_through=null');
     await pool.query(
       `INSERT INTO leads(id,workspace_id,submission_id,name,organization,email,phone,owner_user_id,delivery_status) VALUES($1,$2,'synthetic-1','Morgan Example','Example',NULL,$3,'alex','not_configured')`,
@@ -239,6 +244,160 @@ describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+  async function setHosts(who: DashboardContext, op: string, through = day, version?: string) {
+    const form = new FormData();
+    form.set('routing', op);
+    form.set('confirmed', 'on');
+    form.set('through', through);
+    form.set('revision', version ?? String((await discoverySettings(who))?.revision));
+    await configureDiscovery(who, form);
+  }
+  async function startTraining() {
+    const provider = edith();
+    await setHosts(jeffrey, 'verify');
+    await setHosts(owner, 'training');
+    return provider;
+  }
+  const routed = (slot: { id: string; startsAt: string; discoveryHost: string }, phone: string) => ({
+    ...choose(slot),
+    discoveryHost: slot.discoveryHost,
+    phone,
+    operation: 'book',
+  });
+  it('requires owner activation, Jeffrey’s own bounded confirmation and fresh checks independent of the TA defaults', async () => {
+    expect((await discoverySettings(owner))?.training).toBe(false);
+    await expect(setHosts(owner, 'verify')).rejects.toThrow();
+    await expect(setHosts(jeffrey, 'verify', '2020-01-01')).rejects.toThrow();
+    await expect(setHosts(jeffrey, 'training')).rejects.toThrow();
+    await expect(setHosts(alex, 'training')).rejects.toThrow();
+    await expect(setHosts(owner, 'training')).rejects.toThrow();
+    await setHosts(jeffrey, 'verify');
+    await expect(setHosts(owner, 'training')).rejects.toThrow();
+    const provider = edith();
+    await expect(setHosts(owner, 'training', day, '0')).rejects.toThrow();
+    await setHosts(owner, 'training');
+    expect((await slots())[0]).toMatchObject({ discoveryHost: 'austin', shadow: 'alex' });
+    provider.mockResolvedValue(Response.json({ status: 'unknown' }));
+    expect((await slots())[0].discoveryHost).toBe('jeffrey');
+    await setHosts(jeffrey, 'withdraw');
+    expect(await slots()).toEqual([]);
+    await setHosts(owner, 'alex');
+    expect((await slots())[0].discoveryHost).toBeUndefined();
+  });
+  it('balances discovery calls across channels, rejects stale host consent and keeps one internal invitation per booking', async () => {
+    await startTraining();
+    const t = await connect();
+    const [first, stale] = await slots();
+    expect(first.discoveryHost).toBe('austin');
+    const v = routed(first, '+12025550151');
+    expect((await web({ ...v, discoveryHost: undefined })).status).toBe('conflict');
+    const booked = await web(v);
+    expect(booked).toMatchObject({
+      host: 'austin',
+      status: 'confirmed',
+      shadow: 'alex',
+      notificationSent: false,
+    });
+    expect((await web(v)).bookingId).toBe(booked.bookingId);
+    const conflict = await web(routed(stale, '+12025550152'));
+    expect(conflict.status).toBe('conflict');
+    expect(conflict.alternatives[0].discoveryHost).toBe('jeffrey');
+    const [second] = (await call(t, 'sales_availability', listing)).slots;
+    const secondInput = { ...choose(second), ...assigned, discoveryHost: second.discoveryHost };
+    expect((await call(t, 'sales_book', secondInput)).host).toBe('jeffrey');
+    const roster = async () =>
+      (
+        await pool.query(`SELECT b.host,b.owner_id,l.owner_user_id,b.training,s.profile_slug,s.event_title,s.id
+     FROM sales_bookings b JOIN leads l ON b.lead_id=l.id JOIN booking_slots s ON s.shadow_booking_id=b.id ORDER BY b.starts_at`)
+      ).rows;
+    const rows = await roster();
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.host)).toEqual(['austin', 'jeffrey']);
+    for (const r of rows)
+      expect(r).toMatchObject({
+        training: true,
+        owner_id: 'alex',
+        owner_user_id: 'alex',
+        profile_slug: 'alex',
+      });
+    expect(JSON.stringify(rows)).not.toContain(contact.phone);
+    await expect(changeCalendar(owner, { operation: 'close', id: rows[0].id })).rejects.toThrow();
+    expect((await slots())[0].discoveryHost).toBe('austin');
+    const entry = await getCalendarEntry(owner, second.id);
+    const moveTarget = (
+      await pool.query("SELECT id FROM booking_slots WHERE profile_slug='jeffrey' AND starts_at=$1", [
+        (await slots())[0].startsAt,
+      ])
+    ).rows[0];
+    await hours('publish', alex, '2');
+    expect(await slots()).toEqual([]);
+    await bookConsultation(
+      owner,
+      {
+        bookingId: second.id,
+        expectedUpdatedAt: entry!.updatedAt,
+        profile: 'jeffrey',
+        slotId: moveTarget.id,
+      },
+      true,
+    );
+    expect((await roster())[1].id).toBe(rows[1].id);
+    await changeCalendar(owner, { operation: 'cancel', id: moveTarget.id, contacted: 'on' });
+    expect(await roster()).toHaveLength(1);
+    expect((await slots())[0].discoveryHost).toBe('jeffrey');
+    await setHosts(owner, 'alex');
+    expect((await web({ operation: 'status', idempotencyKey: v.idempotencyKey })).host).toBe('austin');
+    expect((await slots()).some((s: { startsAt: string }) => s.startsAt === first.startsAt)).toBe(false);
+  });
+  it('limits host choices to exact shadow and verified intervals without revealing busy times', async () => {
+    const provider = await startTraining();
+    const [first, second] = await slots();
+    provider.mockResolvedValueOnce(
+      Response.json({
+        status: 'verified',
+        checkedAt: new Date().toISOString(),
+        busy: [{ start: first.startsAt, end: first.endsAt }],
+      }),
+    );
+    const listed = await web({ operation: 'slots', ...listing, timezone: 'America/Los_Angeles' });
+    expect(listed.slots[0]).toMatchObject({ discoveryHost: 'jeffrey', startsAt: first.startsAt });
+    expect(listed.slots[1]).toMatchObject({ discoveryHost: 'austin', startsAt: second.startsAt });
+    expect(JSON.stringify(listed)).not.toMatch(/checkedAt|busy|calendar_id|@tailoredagents/);
+    await pool.query('UPDATE sales_discovery_policy SET verified_through=$1::date-1', [day]);
+    provider.mockResolvedValueOnce(Response.json({ status: 'unknown' }));
+    expect(await slots()).toEqual([]);
+    await pool.query('UPDATE sales_discovery_policy SET verified_through=$1::date', [day]);
+    const block = await changeCalendar(owner, {
+      operation: 'create_event',
+      profile: 'alex',
+      title: 'Internal',
+      kind: 'busy',
+      startsAt: second.startsAt,
+      endsAt: second.endsAt,
+    });
+    expect((await slots()).some((s: { startsAt: string }) => s.startsAt === second.startsAt)).toBe(false);
+    await changeCalendar(owner, { operation: 'close', id: block.id });
+  });
+  it('serializes competing offers and fails closed on stale or late private availability', async () => {
+    const provider = await startTraining();
+    const [first, second] = await slots();
+    const ok = () => Response.json({ status: 'verified', checkedAt: new Date().toISOString(), busy: [] });
+    const a = routed(first, '+12025550154'),
+      b = routed(second, '+12025550155');
+    provider.mockResolvedValueOnce(ok()).mockResolvedValueOnce(Response.json({ status: 'unknown' }));
+    expect((await web(a)).status).toBe('manual_review');
+    expect((await pool.query('SELECT id FROM sales_bookings')).rowCount).toBe(0);
+    provider
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(ok())
+      .mockResolvedValueOnce(Response.json({ status: 'unknown' }));
+    const race = await Promise.all([web(a), web(b)]);
+    expect(race.map((r) => r.status).sort()).toEqual(['conflict', 'pending']);
+    expect(
+      (await pool.query('SELECT id FROM booking_slots WHERE shadow_booking_id IS NOT NULL')).rowCount,
+    ).toBe(1);
+    expect((await slots())[0].discoveryHost).toBe('jeffrey');
   });
   describe('owner-approved lasting booking access', () => {
     const grantForm = async (who: DashboardContext, op: string) => {

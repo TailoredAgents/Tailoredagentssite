@@ -114,7 +114,7 @@ export function salesServer(p: Principal, output: Output) {
       'sales_availability',
       {
         description:
-          'List only open 30-minute slots for a local date in an IANA time zone. Start with Alex. Austin is technical only and requires fresh verification.',
+          'List only open 30-minute slots for a local date in an IANA time zone. Start with host alex. For a slot with discoveryHost, offer only that named host with Alex shadowing. Require agreement to both. A different host requires fresh agreement.',
         inputSchema: availabilityInput,
         annotations: read,
       },
@@ -142,7 +142,7 @@ export function salesServer(p: Principal, output: Output) {
       'sales_book',
       {
         description:
-          'Reserve the exact returned UTC start and slot only after explicit agreement. Use the assigned lead ID, original opportunity ID if known, verified contact phone, IANA timezone and a fresh random UUID v4. Keep that key for status.',
+          'Reserve the exact returned UTC start and slot only after explicit agreement. Copy discoveryHost when present and keep host alex for these team calls. Use the assigned lead ID, original opportunity ID if known, verified contact phone, IANA timezone and a fresh random UUID v4. Keep that key for status.',
         inputSchema: assistantBooking,
         annotations: { ...write, idempotentHint: true },
       },

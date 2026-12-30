@@ -22,18 +22,18 @@ const freeOfTasks=`NOT EXISTS(SELECT 1 FROM crm_tasks t JOIN "user" u ON u.id=t.
 const ownerAllowed=`NOT EXISTS(SELECT 1 FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id WHERE m.workspace_id=p.workspace_id AND lower(trim(u.email))=lower(trim(p.login_email)) AND (m.status<>'active' OR m.role='viewer'))`;
 const freeOfExceptions=`NOT EXISTS(SELECT 1 FROM booking_slots b WHERE b.workspace_id=s.workspace_id AND b.profile_slug=s.profile_slug AND b.id<>s.id AND b.starts_at<s.ends_at AND b.ends_at>s.starts_at AND (b.status IN ('booked','blocked') OR (s.recurring AND NOT b.recurring AND NOT b.is_block AND b.status IN ('open','closed','cancelled'))))`;
 // Alex has no default hours. Manual calendar openings cannot override the approved schedule.
-const alexSchedule=`(p.slug<>'alex' OR (
+const alexSchedule=(moving:boolean)=>`(p.slug<>'alex' OR (
  s.recurring AND s.ends_at=s.starts_at+interval '30 minutes' AND
  EXISTS(SELECT 1 FROM booking_schedules r WHERE r.workspace_id=s.workspace_id AND r.profile_slug='alex'
   AND extract(isodow from s.starts_at AT TIME ZONE 'America/New_York')::int=ANY(r.sales_days)
   AND (s.starts_at AT TIME ZONE 'America/New_York')::time>=time '00:00'+make_interval(mins=>r.opens_minute)
   AND (s.ends_at AT TIME ZONE 'America/New_York')::time<=time '00:00'+make_interval(mins=>r.closes_minute)
   AND r.daily_cap>(SELECT count(*) FROM booking_slots b WHERE b.workspace_id=s.workspace_id
-   AND b.profile_slug='alex' AND b.status='booked' AND (b.starts_at AT TIME ZONE 'America/New_York')::date=(s.starts_at AT TIME ZONE 'America/New_York')::date))
+   AND b.profile_slug='alex' AND (b.status='booked' OR b.shadow_booking_id IS NOT NULL) ${moving?'AND b.shadow_booking_id IS DISTINCT FROM $5::uuid':''} AND (b.starts_at AT TIME ZONE 'America/New_York')::date=(s.starts_at AT TIME ZONE 'America/New_York')::date))
  AND EXISTS(SELECT 1 FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id JOIN workspaces w ON w.id=m.workspace_id
   WHERE w.id=s.workspace_id AND w.status='active' AND lower(u.email)=p.login_email AND p.login_email='alex@tailoredagents.com'
     AND m.role='member' AND m.status='active')))`;
-const eligible=`s.status='open' AND p.published AND ${alexSchedule} AND ${ownerAllowed} AND s.starts_at>=now()+interval '2 hours' AND s.starts_at<=now()+interval '90 days' AND ${freeOfTasks} AND ${freeOfExceptions}`;
+const eligible=(moving=false)=>`s.status='open' AND p.published AND ${alexSchedule(moving)} AND ${ownerAllowed} AND s.starts_at>=now()+interval '2 hours' AND s.starts_at<=now()+interval '90 days' AND ${freeOfTasks} AND ${freeOfExceptions}`;
 export async function availableSlots(profile:string,card?:string,day?:string){
  const source=await validateCardSource(profile,card);
  if(profile==='alex')return []; // dedicated consent and attribution at /book/alex
@@ -42,12 +42,12 @@ export async function availableSlots(profile:string,card?:string,day?:string){
  const rows=await eligibleSlots(getDatabasePool(),profile,day);
  return rows.filter(s=>!source.campaign||s.ends_at.getTime()-s.starts_at.getTime()===30*60000).map(slotResult);
 }
-export async function eligibleSlots(db:Pick<PoolClient,'query'>,profile:string,day?:string,timezone='America/New_York'){
- const rows=await db.query<SlotRow&{version:string}>(`SELECT s.*,extract(epoch from s.updated_at)::text version FROM booking_slots s JOIN smart_card_profiles p ON p.workspace_id=s.workspace_id AND p.slug=s.profile_slug WHERE s.workspace_id=$1 AND s.profile_slug=$2 AND ${eligible} AND ($3::date IS NULL OR (s.starts_at AT TIME ZONE $4)::date=$3) ORDER BY s.starts_at LIMIT 80`,[CARD_WORKSPACE,profile,day??null,timezone]);
+export async function eligibleSlots(db:Pick<PoolClient,'query'>,profile:string,day?:string,timezone='America/New_York',movingShadow?:string){
+ const rows=await db.query<SlotRow&{version:string}>(`SELECT s.*,extract(epoch from s.updated_at)::text version FROM booking_slots s JOIN smart_card_profiles p ON p.workspace_id=s.workspace_id AND p.slug=s.profile_slug WHERE s.workspace_id=$1 AND s.profile_slug=$2 AND ${eligible(!!movingShadow)} AND ($3::date IS NULL OR (s.starts_at AT TIME ZONE $4)::date=$3) ORDER BY s.starts_at LIMIT 80`,[CARD_WORKSPACE,profile,day??null,timezone,...(movingShadow?[movingShadow]:[])]);
  return rows.rows;
 }
 export async function requireOpenSlot(db:PoolClient,id:string,profile:string){
- const row=(await db.query<SlotRow>(`SELECT s.* FROM booking_slots s JOIN smart_card_profiles p ON p.workspace_id=s.workspace_id AND p.slug=s.profile_slug WHERE s.workspace_id=$1 AND s.id=$2 AND s.profile_slug=$3 AND ${eligible} FOR UPDATE OF s`,[CARD_WORKSPACE,id,profile])).rows[0];
+ const row=(await db.query<SlotRow>(`SELECT s.* FROM booking_slots s JOIN smart_card_profiles p ON p.workspace_id=s.workspace_id AND p.slug=s.profile_slug WHERE s.workspace_id=$1 AND s.id=$2 AND s.profile_slug=$3 AND ${eligible()} FOR UPDATE OF s`,[CARD_WORKSPACE,id,profile])).rows[0];
  if(!row)throw new CardError('That time is no longer available. Refresh the times and choose another, or send an appointment request.',409);
  return slotResult(row);
 }
@@ -74,7 +74,8 @@ async function saveTeamEvent(context:DashboardContext,raw:Record<string,unknown>
   let id=raw.id?z.uuid().parse(raw.id):randomUUID();
   if(raw.operation!=='create_event'){
    const expected=z.iso.datetime({offset:true}).parse(raw.expectedUpdatedAt);
-   const previous=(await db.query<SlotRow&{is_block:boolean;lead_id:string|null}>(`SELECT * FROM booking_slots WHERE workspace_id=$1 AND id=$2 FOR UPDATE`,[context.workspace.id,id])).rows[0];
+   const previous=(await db.query<SlotRow&{is_block:boolean;lead_id:string|null;shadow_booking_id:string|null}>(`SELECT * FROM booking_slots WHERE workspace_id=$1 AND id=$2 FOR UPDATE`,[context.workspace.id,id])).rows[0];
+   if(previous?.shadow_booking_id)throw new CalendarInputError('Change the host’s discovery booking to update this invitation.');
    if(!previous||!previous.is_block||previous.lead_id||previous.status!=='blocked'||previous.updated_at.getTime()!==Date.parse(expected))throw new CalendarInputError('This event changed or is no longer editable. Refresh the calendar and open it again.');
    if(!editable.includes(previous.profile_slug))throw new CalendarInputError('You can only change your own calendar. An owner or administrator can manage the whole team.');
   }else if(raw.id)throw new CalendarInputError('Create a new event without an existing event ID.');
@@ -124,7 +125,7 @@ export async function changeCalendar(context:DashboardContext,raw:Record<string,
    }
    if(raw.operation==='cancel'&&afterSave&&(await db.query('SELECT 1 FROM sales_bookings WHERE slot_id=$1',[id])).rowCount)throw new CalendarInputError('Sales bookings require manual review without automatic notifications.');
    if(raw.operation==='cancel'&&raw.contacted!=='on'&&!afterSave)throw new CalendarInputError('Contact the visitor about the cancellation before confirming it here.');
-   const r=await db.query(`UPDATE booking_slots SET status=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND status=ANY($4::text[]) RETURNING id,lead_id,outreach_member_id`,[context.workspace.id,id,raw.operation==='cancel'?'cancelled':'closed',raw.operation==='cancel'?['booked']:['open','blocked']]);
+   const r=await db.query(`UPDATE booking_slots SET status=$3,updated_at=now() WHERE workspace_id=$1 AND id=$2 AND shadow_booking_id IS NULL AND status=ANY($4::text[]) RETURNING id,lead_id,outreach_member_id`,[context.workspace.id,id,raw.operation==='cancel'?'cancelled':'closed',raw.operation==='cancel'?['booked']:['open','blocked']]);
    changedId=id;
    if(!r.rowCount)throw new CalendarInputError('This calendar entry has changed. Refresh to see its current status.');
    if(raw.operation==='cancel'&&r.rows[0].outreach_member_id){

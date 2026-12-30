@@ -1,4 +1,5 @@
 import 'server-only';
+import {checkTrainingMove} from './discovery';
 import {technicalHost,verifiedTechnicalSlots} from './edith';
 import {verifyAustinReservation} from './sales';
 import {z} from 'zod';
@@ -55,9 +56,13 @@ export async function bookConsultationInTransaction(db:PoolClient,context:Dashbo
   // requireOpenSlot is restricted to the Smart Cards workspace; cardAccess
   // verifies this context is that workspace before any row is modified.
   const slot=await requireOpenSlot(db,input.slotId,input.profile);
-  const sales=!!previousId&&!!(await db.query("SELECT 1 FROM sales_bookings WHERE workspace_id=$1 AND lead_id=$2 FOR UPDATE",[context.workspace.id,leadId])).rowCount;
-  const pendingVerification=sales&&input.profile==='austin';
-  if((sales&&(!['alex','austin'].includes(input.profile)||afterSave||Date.parse(slot.endsAt)-Date.parse(slot.startsAt)!==1800000))||(!sales&&input.profile==='alex'))
+  const sales=previousId?(await db.query<{id:string;training:boolean;host:string}>("SELECT id,training,host FROM sales_bookings WHERE workspace_id=$1 AND lead_id=$2 FOR UPDATE",[context.workspace.id,leadId])).rows[0]:undefined;
+  if(sales?.training){
+   if(sales.host!==input.profile||actionId||afterSave)throw new CardError('Move this discovery call manually with its agreed host.',409);
+   await checkTrainingMove(db,input.profile,slot,sales.id);
+  }
+  const pendingVerification=!!sales&&input.profile==='austin';
+  if((sales&&((!sales.training&&!['alex','austin'].includes(input.profile))||afterSave||Date.parse(slot.endsAt)-Date.parse(slot.startsAt)!==1800000))||(!sales&&input.profile==='alex'))
    throw new CardError('Use the agreed 30-minute sales host and a manual move without notifications.',409);
   if(pendingVerification&&(actionId||!await technicalHost(db)||!(await verifiedTechnicalSlots([slot]))?.length))throw new CardError('Technical availability requires a verified manual move.',409);
   if(previousId)await db.query("UPDATE booking_slots SET lead_id=NULL,status=CASE WHEN status='booked' THEN 'open' ELSE status END,updated_at=now() WHERE workspace_id=$1 AND id=$2",[context.workspace.id,previousId]);

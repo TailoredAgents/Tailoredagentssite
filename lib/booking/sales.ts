@@ -1,4 +1,5 @@
 import 'server-only';
+import { trainingEnabled, trainingSlots } from './discovery';
 import { reviewedCallback } from '@/lib/assistant/durable-sales';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -31,6 +32,25 @@ export async function nextDiscovery(timezone: string) {
   const pool = getDatabasePool();
   await alexAccount(pool);
   await ensureRecurringSlots(workspace);
+  if (await trainingEnabled(pool)) {
+    const options = await trainingSlots(pool, timezone);
+    if (!options.length)
+      return {
+        ...manual,
+        slots: [],
+        message: 'No verified times in the next openings. Try a specific date or email Alex.',
+      };
+    const local = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone });
+    const day = local.format(new Date(options[0].startsAt));
+    return {
+      status: 'available',
+      host: 'alex',
+      day,
+      timezone,
+      slots: options.filter((s) => local.format(new Date(s.startsAt)) === day),
+      bookingUrl: link,
+    };
+  }
   const first = (await eligibleSlots(pool, 'alex'))[0];
   if (!first) return { ...manual, slots: [] };
   const day = new Intl.DateTimeFormat('sv-SE', { timeZone: timezone }).format(first.starts_at);
@@ -41,8 +61,21 @@ export async function salesAvailability(raw: unknown) {
   const { host, day, timezone } = availabilityInput.parse(raw);
   const pool = getDatabasePool();
   await alexAccount(pool);
-  if (host === 'austin' && !(await technicalHost(pool))) return { ...manual, slots: [] };
   await ensureRecurringSlots(workspace);
+  if (await trainingEnabled(pool)) {
+    if (host !== 'alex') return { ...manual, slots: [] };
+    const slots = await trainingSlots(pool, timezone, day);
+    if (!slots.length)
+      return {
+        ...manual,
+        day,
+        timezone,
+        slots: [],
+        message: 'No verified team openings for this date. Choose another day or contact Alex.',
+      };
+    return { status: 'available', host, day, timezone, slots, bookingUrl: link };
+  }
+  if (host === 'austin' && !(await technicalHost(pool))) return { ...manual, slots: [] };
   const slots = (await eligibleSlots(pool, host, day, timezone))
     .filter((r) => r.ends_at.getTime() - r.starts_at.getTime() === 1800000)
     .map(slotResult);
@@ -194,6 +227,7 @@ async function resolveLead(db: PoolClient, v: Booking, owner: string, phone: str
   return { leadId, opportunityId: null };
 }
 type Receipt = {
+  training: boolean;
   id: string;
   host: string;
   status: string;
@@ -223,6 +257,7 @@ const present = (r: Receipt) => ({
   status: r.status,
   bookingId: r.id,
   host: r.host,
+  ...(r.training ? { shadow: 'alex' } : {}),
   revision: r.revision,
   startsAt: r.starts_at.toISOString(),
   endsAt: r.ends_at.toISOString(),
@@ -256,6 +291,7 @@ export async function verifyAustinReservation(
 export async function reserveSales(raw: unknown, p?: Principal) {
   requireSales();
   const v = p ? assistantBooking.parse(raw) : publicBooking.parse(raw);
+  const actualHost = v.discoveryHost ?? v.host;
   const hash = lookup(v.idempotencyKey, p);
   const phone = normalizePhone(v.phone)!;
   const fingerprint = digest(JSON.stringify({ ...v, phone }));
@@ -278,7 +314,16 @@ export async function reserveSales(raw: unknown, p?: Principal) {
         ? present(prior)
         : { status: 'key_conflict', message: 'The request changed. Check the original booking.' };
     }
-    slot = await requireOpenSlot(db, v.slotId, v.host);
+    const training = await trainingEnabled(db);
+    if (training) {
+      if (v.host !== 'alex' || !v.discoveryHost)
+        throw new CardError('Refresh to agree to the assigned host.', 409);
+      const day = new Intl.DateTimeFormat('sv-SE', { timeZone: v.timezone }).format(new Date(v.startsAt));
+      const offered = (await trainingSlots(db, v.timezone, day)).find((s) => s.id === v.slotId);
+      if (!offered || offered.discoveryHost !== v.discoveryHost)
+        throw new CardError('The available host changed. Choose a verified time.', 409);
+    } else if (v.discoveryHost) throw new CardError('Refresh to see current availability.', 409);
+    slot = await requireOpenSlot(db, v.slotId, actualHost);
     if (
       Date.parse(slot.startsAt) !== Date.parse(v.startsAt) ||
       Date.parse(slot.endsAt) - Date.parse(slot.startsAt) !== 1800000
@@ -294,8 +339,8 @@ export async function reserveSales(raw: unknown, p?: Principal) {
       [workspace, slot.id, match.leadId],
     );
     await db.query(
-      `INSERT INTO sales_bookings(id,workspace_id,owner_id,lead_id,opportunity_id,slot_id,host,starts_at,ends_at,timezone,channel,request_hash,fingerprint,status)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      `INSERT INTO sales_bookings(id,workspace_id,owner_id,lead_id,opportunity_id,slot_id,host,starts_at,ends_at,timezone,channel,request_hash,fingerprint,status,training)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
       [
         id,
         workspace,
@@ -303,14 +348,15 @@ export async function reserveSales(raw: unknown, p?: Principal) {
         match.leadId,
         match.opportunityId,
         slot.id,
-        v.host,
+        actualHost,
         slot.startsAt,
         slot.endsAt,
         v.timezone,
         p ? 'assistant' : 'public',
         hash,
         fingerprint,
-        v.host === 'alex' ? 'confirmed' : 'pending',
+        actualHost === 'austin' ? 'pending' : 'confirmed',
+        training,
       ],
     );
     await insertAuditLog(db, {
@@ -319,9 +365,9 @@ export async function reserveSales(raw: unknown, p?: Principal) {
       action: 'sales.consultation_reserved',
       targetType: 'sales_booking',
       targetId: id,
-      metadata: { host: v.host, grantId: p?.grantId, notificationSent: false },
+      metadata: { host: actualHost, training, grantId: p?.grantId, notificationSent: false },
     });
-    if (v.host === 'austin') {
+    if (actualHost === 'austin') {
       const checked = (await technicalHost(db)) ? await verifiedTechnicalSlots([slot]) : null;
       if (!checked) {
         await db.query('ROLLBACK');
@@ -347,7 +393,7 @@ export async function reserveSales(raw: unknown, p?: Principal) {
     if (!released) db.release(committing && !committed);
   }
   try {
-    if (v.host === 'austin') await verifyAustinReservation(slot, id, 1);
+    if (actualHost === 'austin') await verifyAustinReservation(slot, id, 1);
     return await bookingStatus(v.idempotencyKey, p);
   } catch {
     return unknown;

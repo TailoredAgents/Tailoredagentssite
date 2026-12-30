@@ -18,6 +18,12 @@ export const requestKey = z.uuidv4();
 export const availabilityInput = z.strictObject({ host, day: z.iso.date(), timezone });
 export const assignment = z.strictObject({ leadId: z.uuid(), opportunityId: z.uuid().optional() });
 const fields = {
+  discoveryHost: z
+    .enum(['austin', 'jeffrey'])
+    .optional()
+    .describe(
+      'When the returned slot names a discoveryHost, agree to that exact host with Alex shadowing and copy it here. Keep host as alex.',
+    ),
   slotId: z.uuid(),
   startsAt: z.iso.datetime(),
   timezone,

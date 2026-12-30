@@ -41,7 +41,7 @@ test('owner approval, Alex opt-in, offline refresh and dashboard disconnect', as
   };
   const accounts: string[] = [];
   try {
-    for (const id of ['owner', 'alex']) {
+    for (const id of ['owner', 'alex', 'jeffrey']) {
       const credential = randomUUID();
       await db.query(
         `INSERT INTO account(id,"accountId","providerId","userId",password) VALUES($1,$2,'credential',$2,$3)`,
@@ -176,9 +176,49 @@ test('owner approval, Alex opt-in, offline refresh and dashboard disconnect', as
     await owner.reload();
     await panel.getByRole('button', { name: 'Disconnect sales access' }).click();
     await expect(panel.getByRole('button', { name: 'Approve Alex’s booking connector' })).toBeVisible();
+    await owner.goto(baseURL + '/dashboard/smart-cards');
+    await owner.getByText('Calendar checks and host assignment').click();
+    await expect(owner.getByRole('button', { name: /Split new calls/ })).toBeDisabled();
+    const jeffrey = await signIn('jeffrey@tailoredagents.com');
+    await jeffrey.setViewportSize({ width: 390, height: 844 });
+    await jeffrey.goto(baseURL + '/dashboard/smart-cards');
+    await jeffrey.getByText('Calendar checks and host assignment').click();
+    await jeffrey
+      .getByLabel(/Verified through/)
+      .fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10));
+    await jeffrey.getByLabel(/checked my Tailored Agents calendar/).check();
+    await jeffrey.getByRole('button', { name: 'Confirm my calendar' }).click();
+    await expect(jeffrey.getByText(/Team calendar verified through/)).toBeVisible();
+    // Simulate an enabled installation when Austin's external calendar is offline.
+    await db.query(
+      'UPDATE sales_discovery_policy SET training=true,revision=revision+1 WHERE verified_through IS NOT NULL',
+    );
+    for (const [page, phone] of [
+      [owner, '+12025550131'],
+      [jeffrey, '+12025550132'],
+    ] as const) {
+      await page.goto(baseURL + '/book/alex');
+      const slot = page.getByRole('button', { name: /Jeffrey/ }).first();
+      await expect(slot).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await slot.click();
+      await page.getByLabel('Your name').fill('Sample Visitor');
+      await page.getByLabel('Phone number').fill(phone);
+      await page.getByLabel(/call from Jeffrey.*Alex joining as an observer/).check();
+      await page.getByRole('button', { name: 'Confirm call' }).click();
+      await expect(page.getByText(/Jeffrey will call.*Alex is invited/)).toBeVisible();
+    }
+    await owner.goto(baseURL + '/dashboard/smart-cards');
+    await owner.getByText('Calendar checks and host assignment').click();
+    await owner.getByRole('button', { name: 'Make Alex primary' }).click();
+    await expect(owner.getByText('Alex leads discovery calls.')).toBeVisible();
+    await jeffrey.context().close();
     await employee.context().close();
     await owner.context().close();
   } finally {
+    await db.query(
+      'UPDATE sales_discovery_policy SET training=false,verified_through=null,jeffrey_user_id=null',
+    );
     await db.query("DELETE FROM assistant_sales_installations WHERE user_id='alex'");
     await db.query('DELETE FROM account WHERE id=ANY($1::text[])', [accounts]);
     await db.end();

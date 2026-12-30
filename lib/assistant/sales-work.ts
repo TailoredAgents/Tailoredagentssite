@@ -114,7 +114,7 @@ export async function readWork(p: Principal, name: WorkName, raw: unknown) {
     WHERE ${readable} AND ${mine} AND t.owner_user_id=$2 AND t.status='open' AND t.kind='follow_up'
     UNION ALL SELECT l.id,l.name,l.organization,NULL,l.next_action,l.next_action_at,l.updated_at,'next_action' ${join}
     WHERE ${readable} AND ${mine} AND l.next_action_at IS NOT NULL AND l.status NOT IN ('lost','won')
-    UNION ALL SELECT l.id,l.name,l.organization,NULL,'Discovery call',b.starts_at,NULL,'consultation' ${join}
+    UNION ALL SELECT l.id,l.name,l.organization,NULL,CASE WHEN b.training THEN 'Shadow '||initcap(b.host)||' · Discovery call' ELSE 'Discovery call' END,b.starts_at,NULL,'consultation' ${join}
     JOIN sales_bookings b ON b.lead_id=l.id AND b.workspace_id=l.workspace_id
     WHERE ${readable} AND ${mine} AND b.owner_id=$2 AND b.status='confirmed' AND b.starts_at>=now()
     ) work WHERE "dueAt"<=$3 ORDER BY "dueAt" LIMIT 51`,
@@ -137,7 +137,7 @@ export async function readWork(p: Principal, name: WorkName, raw: unknown) {
    (SELECT json_agg(n) FROM (SELECT body,created_at FROM lead_notes WHERE workspace_id=$1 AND lead_id=l.id ORDER BY created_at DESC LIMIT 12) n) notes,
    (SELECT json_agg(a) FROM (SELECT kind,left(body,1500) body,occurred_at FROM crm_activities WHERE workspace_id=$1 AND opportunity_id=o.id AND kind='note' ORDER BY occurred_at DESC LIMIT 10) a) history,
    (SELECT json_agg(t) FROM (SELECT id AS "taskId",title,due_at AS "dueAt",updated_at AS revision FROM crm_tasks WHERE workspace_id=$1 AND owner_user_id=$2 AND opportunity_id=o.id AND kind='follow_up' AND status='open' ORDER BY due_at LIMIT 20) t) tasks,
-   (SELECT json_agg(b) FROM (SELECT id AS "bookingId",status,starts_at AS "startsAt",ends_at AS "endsAt",timezone,revision FROM sales_bookings WHERE workspace_id=$1 AND owner_id=$2 AND lead_id=l.id ORDER BY starts_at DESC LIMIT 8) b) bookings
+   (SELECT json_agg(b) FROM (SELECT id AS "bookingId",status,host,training,starts_at AS "startsAt",ends_at AS "endsAt",timezone,revision FROM sales_bookings WHERE workspace_id=$1 AND owner_id=$2 AND lead_id=l.id ORDER BY starts_at DESC LIMIT 8) b) bookings
    ${join} WHERE ${readable} AND ${mine} AND l.id=$3`,
       [...args, v.leadId],
     )

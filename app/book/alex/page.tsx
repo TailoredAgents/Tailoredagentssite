@@ -10,7 +10,7 @@ import { Scheduler } from './scheduler';
 import styles from './schedule.module.css';
 
 export const dynamic = 'force-dynamic';
-const title = 'Book a call with Alex Stanton';
+const title = 'Book a discovery call through Alex Stanton';
 const description = 'Choose a time for a 30-minute discovery call with Tailored Agents.';
 export const metadata: Metadata = {
   title,
@@ -44,7 +44,7 @@ export default async function Booking() {
             </Link>
             <h1>Let’s talk about your project.</h1>
             <p>
-              Tell me what’s taking up your team’s time. We’ll pick one place where automation or custom
+              Tell us what’s taking up your team’s time. We’ll pick one place where automation or custom
               software could help.
             </p>
             <div className={styles.facts}>

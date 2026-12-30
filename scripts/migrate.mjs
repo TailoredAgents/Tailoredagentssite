@@ -67,6 +67,8 @@ try {
       NOT EXISTS(SELECT 1 FROM intelligence_sources WHERE enabled AND approval_ref IS NOT NULL) AS no_authorized_sources,
       NOT EXISTS(SELECT 1 FROM intelligence_grok_connections WHERE activated_at IS NOT NULL) AS delivery_off`);
     const {rows:[role]} = await client.query("SELECT EXISTS(SELECT 1 FROM assistant_sales_installations WHERE access_scope='sales-work:write') AS provisioned, EXISTS(SELECT 1 FROM assistant_grants WHERE scopes=ARRAY['sales-work:write']::text[] AND revoked_at IS NULL) AS linked");
+    const {rows:[routing]}=await client.query(`SELECT training,coalesce(verified_through>=(now() AT TIME ZONE 'America/New_York')::date AND jeffrey_user_id IS NOT NULL,false) jeffrey_reviewed FROM sales_discovery_policy WHERE workspace_id='00000000-0000-4000-8000-000000000001'`);
+    console.log("TA_SALES_ROUTING " + JSON.stringify({...routing,austin_bridge_configured:process.env.TA_EDITH_FREEBUSY_ENABLED==="true" && !!process.env.TA_EDITH_FREEBUSY_ORIGIN && !!process.env.TA_EDITH_FREEBUSY_GRANT}));
     console.log("TA_SALES_ROLE " + JSON.stringify(role));
     console.log("TA_RELEASE_BOOKING " + JSON.stringify(state));
   }

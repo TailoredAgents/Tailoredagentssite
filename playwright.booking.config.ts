@@ -26,7 +26,7 @@ export default defineConfig({
       TA_SALES_BOOKING_MCP: 'true',
       TA_SALES_BOOKING_DURABLE: 'true',
       TA_SALES_BOOKING_GROK_REDIRECT: 'https://sales-connector.example/callback',
-      DASHBOARD_ALLOWED_EMAILS: 'owner@example.test,alex@tailoredagents.com',
+      DASHBOARD_ALLOWED_EMAILS: 'owner@example.test,alex@tailoredagents.com,jeffrey@tailoredagents.com',
       OPERATIONS_ASSISTANT_ENABLED: 'true',
       OPERATIONS_ASSISTANT_WRITES_ENABLED: 'true',
       OPERATIONS_ASSISTANT_DIRECT_ENABLED: 'true',

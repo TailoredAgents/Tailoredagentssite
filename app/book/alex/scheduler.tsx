@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeft, CalendarCheck, ChevronRight } from 'lucide-react';
-import type { PublicSlot } from '@/lib/booking/calendar';
+import type { PublicSlot as CalendarSlot } from '@/lib/booking/calendar';
+import type { DiscoveryHost } from '@/lib/booking/discovery';
 import styles from './schedule.module.css';
 
+type PublicSlot = CalendarSlot & { discoveryHost?: DiscoveryHost };
+const hostName = (host?: string) => (host === 'jeffrey' ? 'Jeffrey' : host === 'austin' ? 'Austin' : 'Alex');
 const storage = 'ta.alex.pending';
 type Result = {
   status: string;
@@ -15,6 +18,7 @@ type Result = {
   startsAt?: string;
   timezone?: string;
   host?: string;
+  shadow?: 'alex';
 };
 async function send(payload: object): Promise<Result> {
   const response = await fetch('/api/smart-cards/booking', {
@@ -132,6 +136,7 @@ export function Scheduler() {
         operation: 'book',
         idempotencyKey,
         slotId: selected.id,
+        discoveryHost: selected.discoveryHost,
         startsAt: selected.startsAt,
         host: 'alex',
         timezone: zone,
@@ -149,7 +154,7 @@ export function Scheduler() {
       else if (r.status === 'conflict') {
         setSlots(r.alternatives ?? []);
         step();
-        setMessage('That time was just taken. Choose another time to confirm.');
+        setMessage('Availability changed. Check the time and host before confirming.');
       } else
         setMessage(
           r.message || 'We couldn’t reserve this time online. Please email Alex to arrange the call.',
@@ -173,8 +178,9 @@ export function Scheduler() {
             <>
               <strong>{stamp(result.startsAt, result.timezone || zone, true)}</strong>
               <p>
-                {result.host === 'alex' ? 'Alex' : 'Austin'} will call the number you provided. Save this time
-                on your calendar. No invitation or reminder was sent.
+                {hostName(result.host)} will call the number you provided.{' '}
+                {result.shadow ? 'Alex is invited to join as an observer. ' : ''}Save this time on your
+                calendar. No external invitation or reminder was sent.
               </p>
             </>
           )}
@@ -214,8 +220,9 @@ export function Scheduler() {
             />
           </label>
           <label className={styles.consent}>
-            <input type="checkbox" name="consent" required />I agree to a call from Alex at this time about my
-            project.
+            <input type="checkbox" name="consent" required />I agree to a call from{' '}
+            {hostName(selected.discoveryHost)} at this time about my project
+            {selected.discoveryHost ? ', with Alex joining as an observer' : ''}.
           </label>
           <button className={styles.primary} disabled={busy}>
             {busy ? 'Checking your reservation…' : 'Confirm call'} <ChevronRight size={18} />
@@ -255,6 +262,9 @@ export function Scheduler() {
               {slots.map((slot) => (
                 <button key={slot.id} onClick={() => step(slot)}>
                   {stamp(slot.startsAt, zone)}
+                  {slot.discoveryHost && (
+                    <small style={{ display: 'block' }}>{hostName(slot.discoveryHost)}</small>
+                  )}
                 </button>
               ))}
             </div>
