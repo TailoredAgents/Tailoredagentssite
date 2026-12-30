@@ -22,10 +22,19 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await result.click();
  await expect(page.getByRole('heading',{name:'Add your first public group when you’re ready'})).toBeVisible();await page.getByRole('button',{name:'Manage groups',exact:true}).click();await page.getByLabel('Group name',{exact:true}).fill('Synthetic business group');await page.getByLabel('Public group URL').fill('https://www.facebook.com/groups/12345/');await page.getByRole('button',{name:'Add group',exact:true}).click();await expect(page.getByText('Synthetic business group',{exact:true})).toBeVisible();
  await expect(page.getByText('No active approval',{exact:true})).toBeVisible();
+ await page.getByText('Replace watchlist from core research',{exact:true}).click();
+ const core={pass:68,tier:'A · Core',expected:1,groups:[{rank:1,key:'G0001',url:'https://www.facebook.com/groups/12345/',
+   name:'Synthetic business group',cases:2,weeks:2,visibility:'public',enabled:false,rules:'Education only'}]};
+ await page.getByLabel('Core research file').setInputFiles({name:'core.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(core))});
+ await expect(page.getByText(/Keep 1 · Add or restore 0 · Archive 0/)).toBeVisible();
+ await page.getByLabel(/I reviewed the replacement/).check();
+ await page.getByRole('button',{name:'Apply paused core list'}).click();
+ await expect(page.getByText('#1 · Synthetic business group',{exact:true})).toBeVisible();
+ await page.getByText('Replace watchlist from core research',{exact:true}).click();
  await page.getByText('Review permission and scheduling',{exact:true}).click();
  await expect(page.getByLabel(/I authorize paid collection/)).not.toBeChecked();
  await expect(page.getByLabel(/I verified this group is public/)).not.toBeChecked();
- await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect and qualify posts automatically')).not.toBeChecked();await expect(page.getByLabel('Monthly allowance ($)')).toHaveValue('50');await page.getByLabel('Collect every').selectOption('30');await page.getByRole('button',{name:'Save settings',exact:true}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
+ await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect and qualify posts automatically')).not.toBeChecked();await expect(page.getByLabel('Monthly allowance ($)')).toHaveValue('50');await expect(page.getByLabel(/Use adaptive scheduling/)).toBeChecked();await page.getByLabel(/Use adaptive scheduling/).uncheck();await page.getByLabel('Collect every').selectOption('30');await page.getByRole('button',{name:'Save settings',exact:true}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
  await page.reload();await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect every')).toHaveValue('30');
  const bot=page.getByRole('region',{name:'Grok Bot connection'});
  await expect(bot.getByText('Disconnected',{exact:true})).toBeVisible();
@@ -53,7 +62,8 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await expect(page.getByText('Server worker switch is off',{exact:true}).first()).toBeVisible();
  await expect(page.getByRole('heading',{name:'Adaptive collection capacity'})).toBeVisible();
  await expect(page.getByText('No approved groups to model',{exact:true})).toBeVisible();
- await expect(page.getByText('6 batches · $2.542 in maximum holds',{exact:true})).toBeVisible();
+ await expect(page.getByText('1 batch · $0.083 in maximum holds',{exact:true})).toBeVisible();
+ await expect(page.getByText(/54 starts/)).toBeVisible();
  await expect(page.getByText(/Grok is disconnected.*No messages are sent to Grok/)).toBeVisible();
  await expect(page.getByText(/provider may omit replies or skip older posts/i)).toBeVisible();
  await expect(page.getByRole('heading',{name:'Which groups are useful?'})).toBeVisible();

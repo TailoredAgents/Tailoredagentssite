@@ -1,6 +1,16 @@
 # Social Opportunities pilot preparation
 
-## Research handoff
+## Current core watchlist
+
+Use the latest completed handoff together with the matching Watch guide pass and Conversation ranks. Pass 68 has 42 core and 156 broader groups. The current target is the complete core tier. Do not pad it from the broader tier. The older 34-group exercise below is retained for historical comparisons only.
+
+1. Keep the research file outside the repository. Prepare a JSON object with `tier` equal to `A · Core`, positive integer `pass`, integer `expected` from Watch guide and `groups` in rank order. Each row needs contiguous `rank`, `key`, `name`, canonical `url`, `cases`, `weeks`, `rules`, `visibility` equal to `public` and `enabled` equal to false. Cross-check each key and URL with Public review and the discovery or existing directory. Investigate any slug aliases and verify the notes contain no personal data. A matching file is research evidence only.
+2. An administrator opens Public groups → Replace watchlist from core research. Check the pass, full count, URLs, retained identities and archive list in the local preview. Applying the replacement stops automatic processing, cancels queued texts, selects adaptive scheduling and saves all groups disabled. It keeps historical records, source IDs, costs, pilot counts, blocks and delivery settings. Archived rows are excluded from the current directory. A later matching URL can restore the same identity. No group receives authorization or a fast tier just because it ranked highly.
+3. The server locks settings and sources. It rejects active approvals, outstanding collection runs, stale directory membership, older or repeated passes and conflicting key/URL matches. Reconcile first. A research refresh is an explicit maintenance operation. Never sync directly into a running pilot.
+4. After approval for a single source, select Fast for a ten-minute daytime target. Confirm the permitted time window using the grant expiry. Adaptive schedules also run off hours at lower frequency. Retain the six-start pilot stop and all budget controls. Keep live Grok delivery disabled until Alex confirms the latest accepted test ID and the administrator approves fields and a daily cap.
+5. Performance & health reports publication to Grok HTTP acceptance separately from SMS. Test events are excluded. Confirm actual arrival with Alex and compare the phone timestamp to the event. A top comment from an older thread can still be absent from the returned window. A fast schedule alone cannot guarantee a first reply.
+
+## Historical 34-group research handoff
 
 Pass 55 later reported 148 proposed and 37 core groups, including G1298. That broader research update does not replace the requested 34-group ranking. The provisional snapshot below retains the Pass 54 evidence available when it was prepared. Use the final handoff for ordering and the validator to flag changes in membership.
 

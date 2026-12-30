@@ -134,6 +134,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     ...adaptiveDecision(
       {
         tier: g.tier,
+        core: g.research_rank != null,
         verified: Number(g.verified),
         empty: Number(g.empty),
         newPosts: Number(g.fresh),

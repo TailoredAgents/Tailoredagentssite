@@ -1,6 +1,7 @@
 export type Tier = 'fast' | 'standard' | 'slow';
 export type Evidence = {
   tier: Tier;
+  core?: boolean;
   verified: number;
   newPosts: number;
   peak: number;
@@ -52,8 +53,12 @@ export function monitoringWindow(g: Pick<Evidence, 'first' | 'checkpoint' | 'res
 export function adaptiveDecision(g: Evidence, now: Date) {
   const productive = g.conversations > 0 || g.useful >= 3;
   const lowReturn =
-    g.conversations === 0 && g.useful === 0 && g.verified >= 6 && (g.newPosts <= 2 || g.estimatedMicros >= 150000);
+    g.conversations === 0 &&
+    g.useful === 0 &&
+    g.verified >= 6 &&
+    (g.newPosts <= 2 || g.estimatedMicros >= 150000);
   const baseline = g.tier === 'fast' ? 15 : g.tier === 'slow' ? 180 : 60;
+  const fastCore = g.core && g.tier === 'fast' && staffed(now) && !lowReturn;
   const normal = staffed(now)
     ? productive
       ? g.conversations
@@ -68,7 +73,8 @@ export function adaptiveDecision(g: Evidence, now: Date) {
         ? 180
         : 360;
   // Back off repeated unconfirmed reads without calling those groups quiet.
-  const cadence = !productive && g.empty >= 3 && g.verified === 0 ? Math.max(180, normal) : normal;
+  const cadence =
+    !productive && g.empty >= 3 && g.verified === 0 ? Math.max(180, normal) : fastCore ? 10 : normal;
   const window = monitoringWindow(g, now);
   const hours = window.hours;
   const need = Math.max(
@@ -77,7 +83,10 @@ export function adaptiveDecision(g: Evidence, now: Date) {
     hours > 1 ? Math.min(40, 8 * hours) : 0,
   );
   const depth = [8, 16, 32, 64, 100].find((n) => n >= need) ?? 100;
-  return { cadence, nextDue: nextDue(now, cadence), depth, ...window };
+  const due = nextDue(now, cadence);
+  // Absorb seconds of cron jitter without rounding the coverage checkpoint.
+  if (fastCore && cadence === 10) due.setUTCSeconds(0, 0);
+  return { cadence, nextDue: due, depth, ...window };
 }
 // This is a hard pre-authorization, not a price prediction. The runtime ledger
 // only settles the authenticated cost. Keep space for startup and comment events.

@@ -133,7 +133,7 @@ export async function readHealth(
   ).rows[0];
   const groups = (
     await db.query(
-      `SELECT g.id,g.name,g.enabled,g.tier,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
+      `SELECT g.id,g.name,g.enabled,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
  g.first_window_at,g.restart_since,latest.gaps,latest.last_gap_at,latest.gap_from,latest.gap_to,
  latest.last_attempt,latest.last_completed,latest.coverage,latest.covered_at,sc.covered,
  COALESCE(sc.scans,0) measured_scans,COALESCE(sc.returned,0) returned,COALESCE(sc.new_posts,0) new_posts,COALESCE(sc.duplicates,0) duplicates,
@@ -156,12 +156,13 @@ export async function readHealth(
  count(*) FILTER(WHERE qualification_status='failed') failed,count(*) FILTER(WHERE qualification_status IN ('pending','working')) pending,
  count(*) FILTER(WHERE status='replied') replied,count(*) FILTER(WHERE status='converted') converted
  FROM intelligence_opportunities o WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.created_at>=now()-interval '7 days') q ON true
- WHERE g.workspace_id=$1 ORDER BY g.name,g.id`,
+ WHERE g.workspace_id=$1 AND g.archived_at IS NULL ORDER BY g.research_rank NULLS LAST,g.name,g.id`,
       [ws, s.minimum_score],
     )
   ).rows.map((r) => ({
     id: r.id as string,
     name: r.name as string,
+    core: r.research_rank != null,
     enabled: r.enabled as boolean,
     authorized: enabledSources.includes(r.id),
     tier: r.tier as string,
@@ -257,7 +258,7 @@ export async function readHealth(
     public: {
       outcomes,
       grok: await grokStatus(db, ws),
-      capacity: collectionCapacity(authorized, allowance, runs),
+      capacity: collectionCapacity(authorized, allowance, runs, new Date(), groups.filter(g=>g.core).length || undefined),
       adaptive,
       authorizedGroups: authorized.length,
       lastCoveredAt,

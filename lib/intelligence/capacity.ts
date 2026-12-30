@@ -92,6 +92,7 @@ export function collectionCapacity(
   allowance: Allowance,
   receipts: readonly Receipt[],
   now = new Date(),
+  exampleCount = 34,
 ) {
   const review = Math.max(0, REVIEW_PROTECTION - allowance.ai);
   const sms = allowance.alertsEnabled ? Math.max(0, ALERT_PROTECTION - allowance.sms) : 0;
@@ -105,7 +106,7 @@ export function collectionCapacity(
   return {
     roomMicros,
     approved: sweep(authorized),
-    hypothetical: sweep(Array.from({ length: 34 }, () => windows[0])),
+    hypothetical: sweep(Array.from({ length: exampleCount }, () => windows[0])),
     observed: observations(receipts),
   };
 }

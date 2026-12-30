@@ -23,6 +23,10 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
    UNION ALL SELECT 5,delivered_at-event_at FROM recent
    UNION ALL SELECT 6,accepted_at-event_at FROM recent WHERE tier='fast'
    UNION ALL SELECT 7,delivered_at-event_at FROM recent WHERE tier='fast'
+   UNION ALL SELECT 8,a.finished_at-h.event_at
+     FROM intelligence_grok_attempts a JOIN intelligence_grok_handoffs h
+       ON h.workspace_id=a.workspace_id AND h.id=a.handoff_id AND h.evidence_version=a.evidence_version
+     WHERE a.workspace_id=$1 AND a.status='accepted' AND a.finished_at>=now()-interval '7 days'
  ) SELECT stage,count(*) n,percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM lag)/60) median,
  max(extract(epoch FROM lag)/60) worst,count(*) FILTER(WHERE lag<=interval '15 minutes') within_target
  FROM samples WHERE lag>=interval '0 seconds' GROUP BY stage`,
@@ -61,8 +65,9 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
       'Review to SMS acceptance',
       'Publication to SMS acceptance',
       'Publication to confirmed delivery',
-      'Fast groups · publication to acceptance',
-      'Fast groups · publication to delivery',
+      'Fast groups · publication to SMS acceptance',
+      'Fast groups · publication to SMS delivery',
+      'Publication to Grok acceptance',
     ].map((label, i) => {
       const d = delays.find((row) => row.stage === i + 1);
       return {

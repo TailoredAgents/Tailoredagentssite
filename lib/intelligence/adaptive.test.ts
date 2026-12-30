@@ -16,6 +16,19 @@ const base: Evidence = {
 };
 const plan = (g: Partial<Evidence>, now = day) => adaptiveDecision({ ...base, ...g }, now);
 describe('adaptive scan plan', () => {
+  it('targets ten minutes for staffed fast core plans with normal backoff', () => {
+    const g = { tier: 'fast' as const, core: true };
+    expect(plan(g, new Date('2026-12-29T16:00:17Z'))).toMatchObject({
+      cadence: 10,
+      nextDue: new Date('2026-12-29T16:10:00Z'),
+      depth: 32,
+    });
+    expect(plan({ ...g, verified: 4, peak: 3 }).depth).toBe(8);
+    expect(plan({ ...g, verified: 6, newPosts: 1 }).cadence).toBe(45);
+    expect(plan({ ...g, empty: 3 }).cadence).toBe(180);
+    expect(plan({ ...g, tier: 'standard' }).cadence).toBe(60);
+    expect(plan(g, new Date('2026-12-29T23:05:00Z')).cadence).toBe(60);
+  });
   it('starts conservative, then uses useful yield, actual outcomes and costs', () => {
     expect(plan({})).toMatchObject({ cadence: 60, hours: 1, depth: 8 });
     expect(plan({ tier: 'fast' })).toMatchObject({ cadence: 15, depth: 32 });

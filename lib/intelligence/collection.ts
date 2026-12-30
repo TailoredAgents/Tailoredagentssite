@@ -43,7 +43,9 @@ async function reconcile() {
     )
       return;
     if (result.kind === 'found') {
-      if ((await db.query('SELECT 1 FROM intelligence_runs WHERE provider_id=$1', [result.providerId])).rowCount)
+      if (
+        (await db.query('SELECT 1 FROM intelligence_runs WHERE provider_id=$1', [result.providerId])).rowCount
+      )
         return;
       await db.query(
         `UPDATE intelligence_runs SET provider_id=$2,dataset_id=$3,status='running',start_receipt='matched_history',
@@ -68,7 +70,8 @@ async function failure(job: Job, error: unknown) {
   const rejection = start && error instanceof ApifyError && error.definitive;
   // Reads after creation can never establish that a request was free. Preserve
   // the paid identity and retry transient GETs with backoff, never repeat a POST.
-  const retry = !start && (job.status === 'running' || (error instanceof ApifyError && job.read_failures < 3));
+  const retry =
+    !start && (job.status === 'running' || (error instanceof ApifyError && job.read_failures < 3));
   const code =
     error instanceof ApifyError ? error.code : start ? 'collection_start_unknown' : 'collection_read_failed';
   await transaction(async (db) => {
@@ -101,7 +104,7 @@ async function failure(job: Job, error: unknown) {
   });
 }
 
-async function poll(job: Job) {
+async function poll(job: Job, settleBy = 0): Promise<boolean> {
   const r = (await apify('actor-runs/' + job.provider_id)).data;
   if (r?.actId !== MEMO_ACTOR_ID || r.id !== job.provider_id || r?.defaultDatasetId !== job.dataset_id)
     throw Error('invalid_provider_identity');
@@ -111,6 +114,13 @@ async function poll(job: Job) {
   const finished = Date.parse(r.finishedAt);
   const started = Date.parse(r.startedAt);
   const recent = !Number.isFinite(finished) || Date.now() - finished < 10000;
+  // A terminal response can still have preliminary charges. Re-read only
+  // this leased run once, within the existing adaptive time budget.
+  const settleDelay = finished + 10100 - Date.now();
+  if (!active && recent && settleDelay > 0 && settleDelay <= 10100 && Date.now() + settleDelay < settleBy) {
+    await new Promise((resolve) => setTimeout(resolve, settleDelay));
+    return poll(job);
+  }
   if (active || recent) {
     await getDatabasePool().query(
       `UPDATE intelligence_runs SET provider_status=$3,lease_until=NULL,updated_at=now(),error_code=$4
@@ -128,7 +138,8 @@ async function poll(job: Job) {
       ? Object.fromEntries(
           Object.entries(r.chargedEventCounts)
             .filter(
-              ([k, v]) => /^[\w.-]{1,100}$/.test(k) && typeof v === 'number' && Number.isSafeInteger(v) && v >= 0,
+              ([k, v]) =>
+                /^[\w.-]{1,100}$/.test(k) && typeof v === 'number' && Number.isSafeInteger(v) && v >= 0,
             )
             .slice(0, 100),
         )
@@ -385,7 +396,14 @@ export async function collect() {
      start_receipt='accepted',lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$4 AND status IN ('starting','unknown')`,
           [job.id, r.id, r.defaultDatasetId, job.token],
         );
-        if (!['SUCCEEDED', 'FAILED', 'TIMED-OUT', 'ABORTED'].includes(r.status)) return true;
+        if (!['SUCCEEDED', 'FAILED', 'TIMED-OUT', 'ABORTED'].includes(r.status)) {
+          if (!job.requested_since || !['READY', 'RUNNING'].includes(r.status) || Date.now() + 4000 >= until)
+            return true;
+          // Continue only the acknowledged run. lease(db, resume) cannot start a POST.
+          resume = job.id;
+          await new Promise((resolve) => setTimeout(resolve, 4000));
+          continue;
+        }
         // A fast finish may still carry preliminary billing. Give it a chance
         // to settle within this cron call, then read the authenticated run.
         const delay = Date.parse(r.finishedAt) + 10100 - Date.now();
@@ -393,8 +411,14 @@ export async function collect() {
           await new Promise((resolve) => setTimeout(resolve, delay));
         }
       } else {
-        if (!providerId(job.provider_id) || !providerId(job.dataset_id)) throw Error('invalid_provider_identity');
-        if (!(job.status === 'running' ? await poll(job) : await page(job))) return true;
+        if (!providerId(job.provider_id) || !providerId(job.dataset_id))
+          throw Error('invalid_provider_identity');
+        if (
+          !(job.status === 'running'
+            ? await poll(job, resume && job.requested_since ? until : 0)
+            : await page(job))
+        )
+          return true;
       }
       if (!job.requested_since || Date.now() > until) return true;
       resume = job.id;

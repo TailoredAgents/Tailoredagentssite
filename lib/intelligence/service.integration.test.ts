@@ -1,4 +1,5 @@
 import {qualification} from './contract';
+import {replaceCore} from './core-import';
 import {prepareGrokHandoffs} from './grok-handoff';
 import {manageGrok,runGrokDelivery} from './grok-delivery';
 import {ApifyError} from './apify-error';
@@ -281,6 +282,58 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query('UPDATE intelligence_sources SET next_due_at=now()');
  }
  const story=()=>({...raw,timeSource:'story',time:new Date(Date.now()-60000).toISOString()});
+ describe('paused core replacement',()=>{
+  function request(){
+   const groups=Array.from({length:42},(_,i)=>({key:'G'+String(i+1).padStart(4,'0'),rank:i+1,
+    name:'Example '+i,url:i?'https://www.facebook.com/groups/sample'+i+'/':group,
+    cases:2,weeks:1,rules:'Education only',visibility:'public',enabled:false}));
+   return {operation:'replaceCore',list:{tier:'A · Core',expected:42,pass:68,groups},current:[src.id],confirmPaused:true};
+  }
+  it('retains original IDs, archives history, and cannot spend or send on replacement',async()=>{
+   const original=await opportunity();
+   const next=request();
+   await db.query('UPDATE intelligence_sources SET approval_ref=NULL, approved_until=NULL');
+   await replaceCore(owner,next);
+   const first=await workspace(owner);
+   expect(first.sources).toHaveLength(42);
+   expect(first.sources[0]).toMatchObject({id:src.id,research_rank:1,research_key:'G0001'});
+   expect(first.sources.every(g=>!g.enabled&&!g.authorized)).toBe(true);
+   expect(first.settings).toMatchObject({enabled:false,adaptive:true});
+   expect(first.health.capacity.hypothetical).toMatchObject({groups:42,batches:7,totalMicros:3136000});
+   next.current=first.sources.map(s=>s.id);
+   await expect(replaceCore(owner,next)).rejects.toThrow(/pass/);
+   next.list.pass++;
+   next.list.groups[0]={...next.list.groups[0],url:'https://www.facebook.com/groups/999/'};
+   await expect(replaceCore(owner,next)).rejects.toThrow(/disagree/);
+   next.list.groups[0].key='G1000';
+   await replaceCore(owner,next);
+   const after=await workspace(owner);
+   expect(after.sources.some(s=>s.id===src.id)).toBe(false);
+   expect(after.health.groups).toHaveLength(42);
+   expect(after.items[0].id).toBe(original.id);
+   expect((await db.query('SELECT archived_at FROM intelligence_sources WHERE id=$1',[src.id])).rows[0].archived_at).toBeTruthy();
+   await runIntelligenceWorker();
+   expect(fixture.start).not.toHaveBeenCalled();
+   expect(fixture.qualify).not.toHaveBeenCalled();
+   expect(fixture.sms).not.toHaveBeenCalled();
+  });
+  it('fails closed on unauthorized, stale, malformed, partially approved and private lists',async()=>{
+   const next=request();
+   await expect(replaceCore(member,next)).rejects.toThrow();
+   await expect(replaceCore(other,next)).rejects.toThrow();
+   await expect(replaceCore(owner,next)).rejects.toThrow(/pause authorized/);
+   await db.query('UPDATE intelligence_sources SET approval_ref=NULL, approved_until=NULL');
+   await expect(replaceCore(owner,{...next,current:[]})).rejects.toThrow();
+   await expect(replaceCore(owner,{...next,confirmPaused:false})).rejects.toThrow();
+   await expect(replaceCore(owner,{...next,list:{...next.list,expected:100}})).rejects.toThrow();
+   for(const change of [{visibility:'private'},{enabled:true},{rank:2},{url:next.list.groups[1].url},{key:'G0002'},{approval_ref:'bad'}]){
+    const modified=request();
+    Object.assign(modified.list.groups[0],change);
+    await expect(replaceCore(owner,modified)).rejects.toThrow();
+   }
+   expect((await workspace(owner)).sources).toHaveLength(1);
+  });
+ });
  describe('Grok Bot webhook',()=>{
   const url='https://api2.cursor.sh/automations/webhook/12345678-abcd-5000-8000-123456789abc';
   const key='secret-fictional-test-key';
@@ -379,6 +432,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     expect(body).not.toHaveProperty('source_url');
     expect(body).not.toHaveProperty('pain');
     expect((await state())).toMatchObject({accepted:1,used:1,limit:1});
+    expect((await workspace(owner)).health.outcomes.stages[7]).toMatchObject({count:1,within:1});
     expect((await workspace(owner)).health.grok.delivered).toBe(0);
     await fresh('4003');await runIntelligenceWorker();
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -462,6 +516,19 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   fixture.apify.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce(dataset(rows));
   await runIntelligenceWorker();
  }
+ it('checks an acknowledged running scan without paying for a second start',async()=>{
+  await adaptive();
+  const run={id:'run10001',defaultDatasetId:'dataset10001',actId:'k2EGGSGLdqsrWoS6q'};
+  fixture.start.mockResolvedValueOnce({...run,status:'RUNNING'});
+  fixture.apify.mockResolvedValueOnce({data:{...run,status:'SUCCEEDED',usageTotalUsd:.019,
+   startedAt:new Date(Date.now()-22000).toISOString(),finishedAt:new Date(Date.now()-11000).toISOString()}})
+   .mockResolvedValueOnce(dataset([story()]));
+  await runIntelligenceWorker();
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+  expect(fixture.apify.mock.calls[0][0]).toBe('actor-runs/run10001');
+  expect((await workspace(owner)).health.runs[0]).toMatchObject({cost:.019,status:'completed'});
+  expect(fixture.qualify).toHaveBeenCalledTimes(1);
+ },15000);
  it('imports and qualifies in one pass, stores the final charge, events and timing, without reclassifying overlaps',async()=>{
   await adaptive();
   const post=story();
@@ -604,7 +671,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind) VALUES($1,$2,'acknowledged')",[ws,id]);
   let outcome=(await workspace(owner)).health.outcomes;
   expect(outcome.conversations).toBe(0);expect(outcome.booked).toBe(0);
-  expect(outcome.stages.slice(2).map(s=>s.median)).toEqual([4,12,18,12,18]);
+  expect(outcome.stages.slice(2).map(s=>s.median)).toEqual([4,12,18,12,18,null]);
   expect(outcome.stages[5].within).toBe(1);expect(outcome.stages[6].within).toBe(0);
   await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind,scheduled_for) VALUES($1,$2,'replied',NULL),($1,$2,'booked',now()+interval '2 days')",[ws,id]);
   outcome=(await workspace(owner)).health.outcomes;

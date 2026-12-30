@@ -26,6 +26,8 @@ export type Opportunity={
  receipts:Receipt[];linkedin_ids:string[];
 };
 export type GroupSource={
+ research_key?:string|null;research_pass?:number|null;research_rank?:number|null;
+ research_cases?:number|null;research_weeks?:number|null;research_rules?:string|null;
  id:string;url:string;name:string;enabled:boolean;tier:'fast'|'standard'|'slow';
  approval_ref:string|null;approved_until:string|null;authorized:boolean;next_due_at:string|null;
 };
@@ -70,7 +72,8 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const count=Number((await db.query(`SELECT count(*) n FROM intelligence_opportunities o WHERE o.workspace_id=$1 AND ${where}`,args)).rows[0].n);
  const sources=(await db.query(`SELECT id,url,name,enabled,tier,CASE WHEN $2 THEN approval_ref END approval_ref,
      COALESCE(approved_until>now() AND approval_ref IS NOT NULL,false) authorized,
-     approved_until,next_due_at FROM intelligence_sources WHERE workspace_id=$1 ORDER BY created_at,id`,[ws,admin]))
+     research_key,research_pass,research_rank,research_cases,research_weeks,research_rules,
+     approved_until,next_due_at FROM intelligence_sources WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY research_rank NULLS LAST,created_at,id`,[ws,admin]))
    .rows.map((s):GroupSource=>({...s,approved_until:s.approved_until?.toISOString()??null,next_due_at:s.next_due_at?.toISOString()??null}));
  const runs=(await db.query('SELECT id,status,imported,new_posts,duplicate_posts,lookback_hours,error_code,created_at,provider_id FROM intelligence_runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 8',[ws])).rows;
  const spend=(await db.query("SELECT COALESCE(sum(reserved_micros),0) total,COALESCE(sum(actual_micros),0) confirmed,COALESCE(sum(reserved_micros) FILTER(WHERE actual_micros IS NULL),0) pending FROM intelligence_spend WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date",[ws])).rows[0];
@@ -102,9 +105,11 @@ export async function source(c:DashboardContext,input:unknown){const v=z.object(
    // Source URLs are immutable. Pausing revokes approval and resuming requires a fresh attestation.
    const r=await db.query(`UPDATE intelligence_sources SET name=$3,enabled=$4,
        approval_ref=CASE WHEN $4 THEN approval_ref END,approved_until=CASE WHEN $4 THEN approved_until END
-       WHERE workspace_id=$1 AND id=$2 AND url=$5 AND (NOT $4 OR enabled OR approved_until>now()) RETURNING id`,[c.workspace.id,v.id,v.name,v.enabled,url]);if(!r.rowCount)throw new AssistantError('not_found','Group unavailable.',404);await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'intelligence.source_updated',targetType:'intelligence_source',targetId:v.id,metadata:{enabled:v.enabled}});return;}
- const n=Number((await db.query('SELECT count(*) n FROM intelligence_sources WHERE workspace_id=$1',[c.workspace.id])).rows[0].n);if(n>=1000)throw new AssistantError('limit','This workspace has reached its 1,000 saved groups. Review the existing sources before adding more.');
- await db.query('INSERT INTO intelligence_sources(id,workspace_id,url,name,enabled) VALUES($1,$2,$3,$4,$5) ON CONFLICT(workspace_id,url) DO NOTHING',[randomUUID(),c.workspace.id,url,v.name,v.enabled]);
+       WHERE workspace_id=$1 AND id=$2 AND url=$5 AND archived_at IS NULL AND (NOT $4 OR enabled OR approved_until>now()) RETURNING id`,[c.workspace.id,v.id,v.name,v.enabled,url]);if(!r.rowCount)throw new AssistantError('not_found','Group unavailable.',404);await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'intelligence.source_updated',targetType:'intelligence_source',targetId:v.id,metadata:{enabled:v.enabled}});return;}
+ const n=Number((await db.query('SELECT count(*) n FROM intelligence_sources WHERE workspace_id=$1 AND archived_at IS NULL',[c.workspace.id])).rows[0].n);if(n>=1000)throw new AssistantError('limit','This workspace has reached its 1,000 saved groups. Review the existing sources before adding more.');
+ const found=(await db.query('SELECT id,archived_at FROM intelligence_sources WHERE workspace_id=$1 AND lower(url)=lower($2)',[c.workspace.id,url])).rows[0];
+ if(found?.archived_at)await db.query('UPDATE intelligence_sources SET archived_at=NULL,name=$2,research_rank=NULL WHERE id=$1',[found.id,v.name]);
+ else if(!found)await db.query('INSERT INTO intelligence_sources(id,workspace_id,url,name,enabled) VALUES($1,$2,$3,$4,$5)',[randomUUID(),c.workspace.id,url,v.name,v.enabled]);
  await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'intelligence.source_added',targetType:'intelligence_source'});
  });}
 const permissionSchema=z.object({
@@ -124,7 +129,7 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
      first_window_at=CASE WHEN approved_until>now() AND enabled THEN first_window_at END,
      restart_since=CASE WHEN approved_until>now() AND enabled THEN restart_since END,
      last_dispatch_at=CASE WHEN approved_until>now() AND enabled THEN last_dispatch_at END
-     WHERE workspace_id=$1 AND id=$2 AND url=$3 AND $6::timestamptz > now() RETURNING id`,
+     WHERE workspace_id=$1 AND id=$2 AND url=$3 AND archived_at IS NULL AND $6::timestamptz > now() RETURNING id`,
      [ws,v.id,v.url,v.tier,v.reference,v.until]);
    if(!result.rowCount)throw new AssistantError('invalid_approval','Check the group URL and choose a future permission expiry.',409);
    await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.source_authorized',targetType:'intelligence_source',

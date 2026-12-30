@@ -54,13 +54,16 @@ function CollectionCapacity({ data }: { data: Workspace['health']['capacity'] })
           )}
         </article>
         <article>
-          <h3>Example · {hypothetical.groups} new fast groups</h3>
+          <h3>Example · {hypothetical.groups} new fast {hypothetical.groups===1?'group':'groups'}</h3>
           <strong>
-            {hypothetical.batches} batches · {amount(hypothetical.totalMicros)} in maximum holds
+            {hypothetical.batches} {hypothetical.batches===1?'batch':'batches'} · {amount(hypothetical.totalMicros)} in maximum holds
           </strong>
           <p>
-            A 15-minute sweep would allow at most {hypothetical.secondsPerBatch?.toFixed(0)} seconds per batch on
-            average, including idle time, with no time left for review or delivery.
+            A ten-minute sweep allows about {(600/hypothetical.batches).toFixed(0)} seconds per serial batch.
+            At this depth, 54 sweeps from 9 AM to 6 PM Eastern would require {54*hypothetical.batches} starts.
+            At the <a style={{textDecoration:"underline"}} href="https://apify.com/memo23/facebook-public-group-posts-scraper/pricing" target="_blank" rel="noopener noreferrer">listed $0.008 per start</a>,
+            that’s {amount(54*hypothetical.batches*8000)} before results, extra events and off-hours checks.
+            Actual depth and batching change over time.
           </p>
         </article>
         <article>

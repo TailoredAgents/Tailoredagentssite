@@ -88,7 +88,7 @@ export function ProviderRecovery({block,busy,action}:Controls & {block:string}) 
 
 function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:boolean}) {
   return <div className={styles.group}>
-    <div><strong>{s.name}</strong><span className={styles.status}>{s.enabled&&s.authorized?'Authorized · '+s.tier:s.approved_until&&!s.authorized?'Approval expired':'No active approval'}</span></div>
+    <div><strong>{s.research_rank?'#'+s.research_rank+' · ':''}{s.name}</strong>{s.research_rank&&<small>{s.research_key} · Core pass {s.research_pass} · {s.research_cases} sampled cases across {s.research_weeks} weeks</small>}<span className={styles.status}>{s.enabled&&s.authorized?'Authorized · '+s.tier:s.approved_until&&!s.authorized?'Approval expired':'No active approval'}</span></div>
     <div><a href={s.url} target="_blank" rel="noopener noreferrer">Open group <ArrowUpRight size={14}/></a>
       {s.approved_until&&<small>Expiry {date(s.approved_until)}</small>}
       {admin&&s.enabled&&s.authorized&&<button type="button" disabled={busy} onClick={()=>action({operation:'source',id:s.id,name:s.name,url:s.url,enabled:false})}>Pause and revoke</button>}
@@ -102,9 +102,9 @@ function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:
           until:localISO(data.get('until')),publicAndAuthorized:data.has('publicAndAuthorized'),approvePaidCollection:data.has('approvePaidCollection')});
       }}>
         <p>Confirm the permission covers this exact group and collection method. Public visibility alone is insufficient.</p>
-        <p>{s.url}</p>
+        <p>{s.url}</p>{s.research_rules&&<p>Research notes · {s.research_rules}</p>}
         <label>Starting frequency for adaptive collection<select name="tier" defaultValue={s.tier}>
-          <option value="fast">Fast · proven need</option><option value="standard">Standard · hourly</option><option value="slow">Slow · exploratory</option>
+          <option value="fast">Fast · {s.research_rank?'10':'15'} min daytime target</option><option value="standard">Standard · hourly</option><option value="slow">Slow · exploratory</option>
         </select></label>
         <label>Approval reference (no credentials)<input name="reference" minLength={3} maxLength={240} defaultValue={s.approval_ref||''} required/></label>
         <label>Permission expires (your local time)<input type="datetime-local" name="until" required/></label>
@@ -119,7 +119,7 @@ function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:
 export function GroupDirectory({sources,admin,busy,action}:Controls & {sources:GroupSource[];admin:boolean}) {
   const [query,setQuery]=useState('');
   const [show,setShow]=useState(25);
-  const visible=sources.filter(s=>(s.name+' '+s.url).toLowerCase().includes(query.trim().toLowerCase()));
+  const visible=sources.filter(s=>(s.name+' '+s.url+' '+(s.research_key??'')).toLowerCase().includes(query.trim().toLowerCase()));
   return <div className={styles.sourceList}>
     <label>Find a saved group<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setShow(25)}}/></label>
     <p>{Math.min(show,visible.length)} of {visible.length} matching groups shown. {sources.length} of 1,000 saved.</p>
