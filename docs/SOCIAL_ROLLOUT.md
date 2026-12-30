@@ -8,7 +8,11 @@ Under `bd39368` the six primary grants ran from 14:39 to 15:13 Eastern. At close
 
 The final one-row receipt saved $0.008 despite one start and one item. The provider displayed $0.0095. All eight itemized bills totalled $0.1390, against $0.1375 in CRM collection spend. With AI the observation cost approximately $0.1503. Those prices describe this observation only.
 
-### Local proposal with migration 0120
+### Settlement rules using migration 0120
+
+The original reconciliation shipped in `6493b01`. The follow-up reuses `price_probe`. For successful Memo23 receipts with Apify start or dataset-item events, check the [dataset metadata](https://docs.apify.com/api/v2/dataset-get) after the existing ten-second grace. Require the exact dataset ID, run ID, one start and an unfiltered count matching the charged item count. Missing or inconsistent evidence keeps the reservation, even when both price fields agree. A verified overage still stops collection immediately.
+
+Before 30 seconds after completion, require two matching observations separated by the existing probe lease. A mature matched receipt can proceed on its first read. Pin the dataset count for pagination. A changed page count blocks import and coverage. An empty dataset alone never proves quiet coverage. This uses metadata GETs only and adds no actor starts. The 30-second threshold is a local safeguard, not a provider finality guarantee. Check the enabled actor's event names, dataset linkage and final settled amounts against the next approved sample, including any later billing changes.
 
 - Compare the authenticated [Apify run](https://docs.apify.com/api/v2/actor-run-get) total with charged counts, accounted counts when present and per-event totals. Use flat rates from that run only if available. Never guess a tier, multiply billed totals by counts, or price imported rows.
 - Incomplete or conflicting evidence keeps the original hold and blocks a new start. Adaptive scans request up to three rapid follow-ups on the same ID with at least 15 seconds between billing probes, within the existing worker deadline. Unknown totals or exhausted rapid checks use five-minute backoff. If a fully itemized bill remains stable on two reads while the summary differs, use the higher supported value and label the discrepancy. Keep the first observation and final comparison. Unresolved prices stay reserved. A verified overage pauses collection.

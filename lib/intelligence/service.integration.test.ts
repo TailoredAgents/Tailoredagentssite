@@ -670,6 +670,106 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      await runIntelligenceWorker();
      return (await workspace(owner)).health.runs[0].id;
    }
+   const metadata=(itemCount:number,actRunId='run12345')=>({data:{id:'dataset12345',actRunId,itemCount}});
+   const early=(age=12)=>({...report(.008),finishedAt:new Date(Date.now()-age*1000).toISOString(),
+     chargedEventCounts:{'apify-actor-start':1},accountedChargedEventCounts:{'apify-actor-start':1},
+     eventUsage:{'apify-actor-start':{eventTotalUsd:.008}}});
+   it.each([0,1])('holds early matching fields with %d visible rows until the late item settles',async visible=>{
+     const id=await begin();
+     fixture.apify.mockResolvedValueOnce({data:early()}).mockResolvedValueOnce(metadata(visible));
+     expect((await runIntelligenceWorker(id)).receipt).toBe(id);
+     const h=(await workspace(owner)).health;
+     expect(h.runs[0]).toMatchObject({status:'running',cost:null,held:.047});
+     expect(h.groups[0].checkpoint).toBeNull();
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     await runIntelligenceWorker();
+     expect(fixture.apify).toHaveBeenCalledTimes(2);
+     await advance();
+     fixture.apify.mockResolvedValueOnce({data:report()}).mockResolvedValueOnce(metadata(1))
+       .mockResolvedValueOnce(dataset([story()]));
+     await runIntelligenceWorker(id);
+     await runIntelligenceWorker(id);
+     const settled=(await workspace(owner)).health;
+     expect(settled.runs[0]).toMatchObject({status:'completed',cost:.0095,held:.0095});
+     expect(settled.groups[0].checkpoint).not.toBeNull();
+     expect(fixture.apify.mock.calls.map(c=>c[0])).toEqual(['actor-runs/run12345','datasets/dataset12345',
+       'actor-runs/run12345','datasets/dataset12345',expect.stringMatching(/^datasets\/dataset12345\/items\?/u)]);
+     expect(fixture.qualify).toHaveBeenCalledTimes(1);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect((await db.query("SELECT price_probe->'first' AS proof FROM intelligence_runs")).rows[0].proof)
+       .toMatchObject({total:8000,itemized:8000,datasetItems:visible});
+   });
+   it('does not settle a changed early receipt until stable and does not wait for the next scan',async()=>{
+     const id=await begin();
+     fixture.apify.mockResolvedValueOnce({data:early()}).mockResolvedValueOnce(metadata(0));
+     await runIntelligenceWorker(id);
+     await advance();
+     fixture.apify.mockResolvedValueOnce({data:{...report(),finishedAt:new Date(Date.now()-27000).toISOString()}})
+       .mockResolvedValueOnce(metadata(1));
+     expect((await runIntelligenceWorker(id)).receipt).toBe(id);
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     await advance();
+     fixture.apify.mockResolvedValueOnce({data:report()}).mockResolvedValueOnce(metadata(1))
+       .mockResolvedValueOnce(dataset([story()]));
+     await runIntelligenceWorker(id);
+     expect((await workspace(owner)).health.runs[0]).toMatchObject({status:'completed',cost:.0095});
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.qualify).toHaveBeenCalledTimes(1);
+   });
+   it('records a confirmed late overage and pauses even if dataset evidence is unavailable',async()=>{
+     const id=await begin();
+     fixture.apify.mockResolvedValueOnce({data:early()}).mockResolvedValueOnce(metadata(1));
+     await runIntelligenceWorker(id);
+     await advance();
+     const bill=report(.048);
+     bill.eventUsage['apify-default-dataset-item'].eventTotalUsd=.04;
+     fixture.apify.mockResolvedValueOnce({data:bill});
+     await runIntelligenceWorker(id);
+     const view=await workspace(owner);
+     expect(view.settings).toMatchObject({enabled:false,provider_block:'provider_over_cap'});
+     expect(view.health.runs[0]).toMatchObject({status:'failed',cost:.048});
+     expect(view.health.groups[0].checkpoint).toBeNull();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.qualify).not.toHaveBeenCalled();
+   });
+   it('allows a stable second quiet receipt without claiming source coverage',async()=>{
+     const id=await begin();
+     for(const age of [12,28]){
+       await advance();
+       fixture.apify.mockResolvedValueOnce({data:early(age)}).mockResolvedValueOnce(metadata(0));
+       if(age===28)fixture.apify.mockResolvedValueOnce(dataset([]));
+       await runIntelligenceWorker(id);
+     }
+     const h=(await workspace(owner)).health;
+     expect(h.runs[0].cost).toBe(.008);
+     expect(h.groups[0].checkpoint).toBeNull();
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+   it('keeps even mature matching totals reserved on undercount, missing or unrelated metadata',async()=>{
+     const id=await begin();
+     for(const meta of [metadata(2),metadata(2),metadata(1,'anotherRun'),{data:{}},metadata(-1)]){
+       await advance();
+       fixture.apify.mockResolvedValueOnce({data:report()}).mockResolvedValueOnce(meta);
+       await runIntelligenceWorker(id);
+       const h=(await workspace(owner)).health;
+       expect(h.runs[0]).toMatchObject({status:'running',cost:null,held:.047});
+       expect(h.groups[0].checkpoint).toBeNull();
+     }
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+   it('prevents checkpoint advancement if pagination changes after receipt validation',async()=>{
+     const id=await begin();
+     fixture.apify.mockResolvedValueOnce({data:report()}).mockResolvedValueOnce(metadata(1))
+       .mockResolvedValueOnce(dataset([]));
+     await runIntelligenceWorker(id);
+     const h=(await workspace(owner)).health;
+     expect(h.runs[0]).toMatchObject({status:'failed',cost:.0095});
+     expect(h.groups[0].checkpoint).toBeNull();
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
    it.each([.0095,.008])('rechecks a positive preliminary price and books one final charge on total %d',async total=>{
      const id=await begin();
      fixture.apify.mockResolvedValueOnce({data:report(.008)});
@@ -680,7 +780,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      await runIntelligenceWorker();
      expect(fixture.apify).toHaveBeenCalledTimes(1);
      await advance();
-     fixture.apify.mockResolvedValueOnce({data:report(total)}).mockResolvedValueOnce(dataset([story()]));
+     fixture.apify.mockResolvedValueOnce({data:report(total)}).mockResolvedValueOnce(metadata(1)).mockResolvedValueOnce(dataset([story()]));
      await runIntelligenceWorker(id);
      await runIntelligenceWorker(id);
      expect((await workspace(owner)).health.runs[0]).toMatchObject({
@@ -719,7 +819,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
    });
    it('adds the reviewed historical difference exactly once without changing the original spend or run',async()=>{
      const id=await begin();
-     fixture.apify.mockResolvedValueOnce({data:report()}).mockResolvedValueOnce(dataset([story()]));
+     fixture.apify.mockResolvedValueOnce({data:report()}).mockResolvedValueOnce(metadata(1)).mockResolvedValueOnce(dataset([story()]));
      await runIntelligenceWorker(id);
      // Recreate the prior recorder's observed value only in this isolated fixture.
      await db.query("UPDATE intelligence_spend SET reserved_micros=8000,actual_micros=8000 WHERE kind='collection'");

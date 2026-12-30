@@ -121,7 +121,8 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
     await new Promise((resolve) => setTimeout(resolve, 12000));
     return poll(job, settleBy, false, pending);
   }
-  const recent = !Number.isFinite(finished) || Date.now() - finished < 10000;
+  const receiptAge = Date.now() - finished;
+  const recent = !Number.isFinite(finished) || receiptAge < 10000;
   // A terminal response can still have preliminary charges. Re-read only
   // this leased run once, within the existing adaptive time budget.
   const settleDelay = finished + 10100 - Date.now();
@@ -141,12 +142,31 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
   const price = collectionPrice(r, job.price_probe);
   const { cost, events } = price;
   const ok = r.status === 'SUCCEEDED';
-  if (cost === null) {
+  // Memo's totals and accounted events can agree while both omit a late
+  // item. Cross-check the accepted run's unfiltered dataset, never price it.
+  let datasetItems: number | null = null;
+  let waiting: string | null = null;
+  if (ok && cost !== null && cost <= job.hold_micros &&
+      (Object.hasOwn(events, 'apify-actor-start') || Object.hasOwn(events, 'apify-default-dataset-item'))) {
+    const meta = (await apify('datasets/' + job.dataset_id)).data;
+    if (meta?.id === job.dataset_id && meta.actRunId === job.provider_id &&
+        Number.isSafeInteger(meta.itemCount) && meta.itemCount >= 0) datasetItems = meta.itemCount;
+    if (datasetItems === null || events['apify-actor-start'] !== 1 ||
+        (events['apify-default-dataset-item'] ?? 0) !== datasetItems) {
+      waiting = 'unconfirmed_dataset_count';
+    } else if (receiptAge < 30000 &&
+        (job.price_probe?.signature !== price.signature || job.price_probe?.datasetItems !== datasetItems)) {
+      // A second matching observation after the probe lease also suffices.
+      waiting = 'early_price';
+    }
+  }
+  if (cost === null || waiting) {
     // Keep the original hold. Only the existing accepted identity may be read.
     // Allow up to three rapid follow-ups, then use the ordinary backoff.
     const reads = (job.price_probe?.reads ?? 0) + 1;
     const fast = reads <= 3 && !!job.requested_since && price.total !== null;
-    const probe = { reads, signature: price.signature, total: price.total, itemized: price.itemized };
+    const probe = { reads, signature: price.signature, total: price.total, itemized: price.itemized,
+      datasetItems, waiting };
     const held = await getDatabasePool().query(
       `UPDATE intelligence_runs SET provider_status=$3,error_code='provider_cost_unknown',
         price_probe=$4::jsonb || jsonb_build_object('first',coalesce(price_probe->'first',$4::jsonb)),
@@ -178,7 +198,8 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
     const updated = await db.query(
       `UPDATE intelligence_runs SET status=$3,error_code=$4,lease_until=NULL,updated_at=now(),
    provider_status=$5,build_ref=$6,billed_events=$7::jsonb,read_failures=0,
-   price_probe=CASE WHEN price_probe IS NOT NULL THEN price_probe || $8::jsonb END
+   price_probe=CASE WHEN price_probe IS NOT NULL THEN price_probe || $8::jsonb END,
+   dataset_total=coalesce($9::integer,dataset_total)
    WHERE id=$1 AND lease_token=$2 AND status='running'`,
       [
         job.id,
@@ -189,6 +210,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
         providerId(r.buildId) ? r.buildId : null,
         JSON.stringify(events),
         JSON.stringify({finalTotal:price.total,finalItems:price.itemized,conservative:price.total!==price.itemized}),
+        datasetItems,
       ],
     );
     if (!updated.rowCount) return false;

@@ -12,7 +12,7 @@ function micros(value: unknown, count = 1) {
   return Number.isSafeInteger(rounded) && (value === 0 || rounded > 0) ? rounded : null;
 }
 
-export function collectionPrice(run: MapValue, previous?: { signature?: string } | null) {
+export function collectionPrice(run: MapValue, previous?: { signature?: string | null } | null) {
   const total = micros(run.usageTotalUsd);
   const counts = map(run.chargedEventCounts);
   const accounted = map(run.accountedChargedEventCounts);

@@ -24,7 +24,7 @@ export type Job = {
   hold_micros: number;
   error_code: string | null;
   read_failures: number;
-  price_probe: { signature?: string; reads: number } | null;
+  price_probe: { signature?: string | null; reads: number; datasetItems?: number | null } | null;
 };
 export function windowFor(job: Job) {
   return job.requested_since

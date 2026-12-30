@@ -2,7 +2,7 @@
 
 ## Local billing change
 
-See [collection price reconciliation](SOCIAL_ROLLOUT.md#collection-price-reconciliation) before applying migration 0120. Keep unresolved reservations and use the same accepted identity for price reads. An explicit historical correction is a separate admin operation. No migration replays runs, revises history or activates monitoring.
+See [collection price reconciliation](SOCIAL_ROLLOUT.md#collection-price-reconciliation) for the receipt guard using migration 0120. Keep unresolved reservations and use the same accepted identity for price and dataset checks. Early matching price fields alone cannot establish a final charge. An explicit historical correction is a separate admin operation. No migration replays runs, revises history or activates monitoring.
 
 ## Source-level receipt review
 
