@@ -4,8 +4,8 @@ import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
 import { apify, startCollection } from './provider';
 import { ApifyError } from './apify-error';
-import { normalizePost, facebookUrl, canonicalPostId } from './contract';
-import { importPost } from './ingest';
+import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime } from './contract';
+import { importPost, importReplies } from './ingest';
 import { lease, windowFor, type Job, type Source } from './dispatch';
 
 const providerId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9]{5,40}$/.test(v);
@@ -254,6 +254,10 @@ async function page(job: Job) {
         .map((g) => g.id),
     );
     const sources = job.source_snapshot;
+    const independent=!!job.requested_since && (settings.pilot_reviewed_at || settings.independent_sources);
+    const boundaries = new Map((await db.query(
+      'SELECT source_id,since_at FROM intelligence_run_sources WHERE run_id=$1',[job.id]
+    )).rows.map(r=>[r.source_id,r.since_at as Date|null]));
     const counters = sources.map((source) => ({
       source,
       returned: 0,
@@ -261,6 +265,7 @@ async function page(job: Job) {
       duplicates: 0,
       invalid: 0,
       missingText: 0,
+      outside: 0,
       control: settings.previous_pair && !settings.pilot_reviewed_at ? settings.cohort_controls?.[source.id] : null,
       matched: false,
       skipped: 0,
@@ -303,28 +308,49 @@ async function page(job: Job) {
         c.invalid++;
         continue;
       }
-      // A share preview is not authored evidence. Preserve the gap even
-      // when the row has an otherwise valid URL and publication time.
       if (typeof raw.text !== 'string' || !raw.text.trim()) {
+        // A missing caption can hide an edit. Only exclude a verified older
+        // preview outside this source's own interval, with no known parent
+        // or returned replies. Never classify the link title.
+        let id: string | undefined;
+        try {
+          const key=canonicalPostId(postIdentity(raw,source.url).key);
+          if (!raw.legacyId || String(raw.legacyId)===key) id=key;
+        } catch { /* unresolved identity stays invalid */ }
+        const since=boundaries.get(source.id);
+        const time=typeof raw.time==='string' && raw.timeSource==='story' && publicationTime(raw.time);
+        if (id && Array.isArray(raw.topComments) && raw.topComments.length) {
+          await importReplies(db,job.workspace_id,source,id,raw,job.created_at);
+        } else if (job.requested_since && since && time && Date.parse(time)<since.getTime()
+            && Date.parse(time)>=job.created_at.getTime()-job.lookback_hours*3600000
+            && (raw.text==null || typeof raw.text==='string')
+            && (raw.topComments==null || Array.isArray(raw.topComments))
+            && id && id!==c.control?.id && !(await db.query(
+              'SELECT 1 FROM intelligence_opportunities WHERE workspace_id=$1 AND canonical_post_id=$2 LIMIT 1',
+              [job.workspace_id,id])).rowCount) {
+          c.outside++;
+          continue;
+        }
         c.invalid++;
         c.missingText++;
         continue;
       }
-      try {
-        const p = normalizePost(raw, source.url);
-        if (c.control && canonicalPostId(p.url)===c.control.id && p.timeVerified && p.postedAt &&
-            Math.floor(Date.parse(p.postedAt)/60000)===Math.floor(Date.parse(c.control.minute)/60000))
-          c.matched=true;
-        if (
-          !p.timeVerified ||
-          !p.postedAt ||
-          Date.parse(p.postedAt) > Date.now() ||
-          Date.parse(p.postedAt) < job.created_at.getTime() - job.lookback_hours * 3600000
-        )
-          c.uncertain = true;
-      } catch {
+      let p;
+      try { p=normalizePost(raw,source.url) } catch {
         c.invalid++;
         continue;
+      }
+      if (c.control && canonicalPostId(p.url)===c.control.id && p.timeVerified && p.postedAt &&
+          Math.floor(Date.parse(p.postedAt)/60000)===Math.floor(Date.parse(c.control.minute)/60000))
+        c.matched=true;
+      if (!p.timeVerified || !p.postedAt || Date.parse(p.postedAt)>Date.now() ||
+          Date.parse(p.postedAt)<job.created_at.getTime()-job.lookback_hours*3600000) {
+        c.uncertain=true;
+        // Preserve updates and refusals for known threads. Unknown-time first
+        // sightings cannot become new leads during independent monitoring.
+        if (independent && !(await db.query(
+          'SELECT 1 FROM intelligence_opportunities WHERE workspace_id=$1 AND source_id=$2 AND canonical_post_id=$3',
+          [job.workspace_id,source.id,canonicalPostId(p.url)])).rowCount) { c.invalid++; continue; }
       }
       if (await importPost(job.workspace_id, source, raw, db, job.created_at)) {
         c.added++;
@@ -335,9 +361,9 @@ async function page(job: Job) {
     for (const c of counters) {
       await db.query(
         `UPDATE intelligence_run_sources SET returned=returned+$3,new_posts=new_posts+$4,duplicate_posts=duplicate_posts+$5,
-   rejected=rejected+$6,missing_text=missing_text+$9,control_matched=CASE WHEN $10::boolean IS NULL THEN NULL ELSE coalesce(control_matched,false) OR $10 END,skipped=skipped+$7,coverage=CASE WHEN $8 THEN 'uncertain' ELSE coverage END
+   rejected=rejected+$6,outside_textless=outside_textless+$11,missing_text=missing_text+$9,control_matched=CASE WHEN $10::boolean IS NULL THEN NULL ELSE coalesce(control_matched,false) OR $10 END,skipped=skipped+$7,coverage=CASE WHEN $8 THEN 'uncertain' ELSE coverage END
    WHERE run_id=$1 AND source_id=$2`,
-        [job.id, c.source.id, c.returned, c.added, c.duplicates, c.invalid, c.skipped, c.uncertain, c.missingText, c.control ? c.matched : null],
+        [job.id, c.source.id, c.returned, c.added, c.duplicates, c.invalid, c.skipped, c.uncertain, c.missingText, c.control ? c.matched : null, c.outside],
       );
     }
     // Unattributable failures compromise the whole batch, even on earlier pages.
@@ -352,7 +378,8 @@ async function page(job: Job) {
         `UPDATE intelligence_run_sources SET coverage=CASE
      WHEN skipped>0 OR NOT(source_id=ANY($2::uuid[])) THEN 'paused'
      WHEN rejected>0 THEN 'invalid' WHEN returned>=$3 THEN 'limited'
-     WHEN $4 OR control_matched IS FALSE OR coverage='uncertain' THEN 'uncertain' WHEN returned=0 THEN 'empty' ELSE 'covered' END
+     WHEN $4 OR control_matched IS FALSE OR coverage='uncertain' THEN 'uncertain'
+     WHEN returned=0 THEN 'empty' WHEN returned=outside_textless THEN 'uncertain' ELSE 'covered' END
      WHERE run_id=$1 RETURNING source_id,coverage`,
         [job.id, [...authorized], job.depth, partial],
       );
@@ -363,6 +390,16 @@ async function page(job: Job) {
         `UPDATE intelligence_run_sources SET covered_at=now() WHERE run_id=$1 AND coverage='covered'`,
         [job.id],
       );
+      // Isolate bad receipts without changing grants or erasing prior watermarks.
+      // Unknown attribution or batch truncation affects every member.
+      if (independent) {
+        await db.query(`UPDATE intelligence_sources g SET coverage_hold=x.run_id
+          FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+          WHERE x.run_id=$1 AND g.workspace_id=r.workspace_id AND g.id=x.source_id
+            AND g.last_dispatch_at=r.created_at
+            AND ($2 OR x.coverage NOT IN ('covered','limited') OR (x.coverage='limited' AND r.depth>=100))`,
+          [job.id,partial]);
+      }
       // A successful but clipped result calls for one deeper window soon.
       // Never accelerate a provider failure, charge warning or max-depth run.
       if (job.requested_since && !partial && job.depth < 100) {

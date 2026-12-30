@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {getOptionalDashboardContext} from '@/lib/dashboard/data';
 import {AssistantError,json} from '@/lib/assistant/config';
 import {body,checkOrigin,endpoint,limitRequest} from '@/lib/assistant/http';
-import {workspace,saveSettings,source,updateOpportunity,prospect,searchProspects,salesEvent,authorizeSource,resumeProvider} from '@/lib/intelligence/service';
+import {workspace,saveSettings,source,updateOpportunity,prospect,searchProspects,salesEvent,authorizeSource,resumeProvider,confirmQuiet} from '@/lib/intelligence/service';
 import {statuses} from '@/lib/intelligence/contract';
 import {manageGrok} from '@/lib/intelligence/grok-delivery';
 import {replaceCore} from '@/lib/intelligence/core-import';
@@ -19,6 +19,7 @@ export async function POST(request:Request){return endpoint(async()=>{checkOrigi
  else if(v.operation==='settings')await saveSettings(c,v);
  else if(v.operation==='source')await source(c,v);
  else if(v.operation==='authorizeSource')await authorizeSource(c,v);
+ else if(v.operation==='confirmQuiet')await confirmQuiet(c,v);
  else if(v.operation==='resumeProvider')await resumeProvider(c,v);
  else if(v.operation==='startBatchPilot'||v.operation==='startCohort')await startBatchPilot(c,v);
  else if(v.operation==='salesEvent')return json(await salesEvent(c,v));

@@ -28,7 +28,7 @@ November 1 preview verification: all three PNGs rendered at 1200 × 630 and were
 
 ## Alex discovery calls
 
-[Alex’s local booking review](ALEX_BOOKING.md) uses dedicated hours and explicit publication. The automatic four-profile hours below do not apply to Alex. The staged card has a company email and no phone field. The direct page handles explicit consent, callback number, visitor time zone and status recovery.
+[Alex’s booking page](ALEX_BOOKING.md) uses approved hours Monday through Saturday from 9 AM to 5 PM Eastern. The owner or Alex can adjust the schedule in Smart Cards. The four-profile hours below apply to the earlier cards. Alex’s card has a company email and no public phone number. The direct page handles explicit consent, callback number, visitor time zone and status recovery.
 
 ## Shared booking calendar
 

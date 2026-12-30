@@ -40,6 +40,9 @@ try {
     const sql = await readFile(resolve(migrationsDirectory, filename), "utf8");
     await client.query("BEGIN");
     try {
+      if (filename === "0118_sales_booking.sql" && process.env.TA_SALES_BOOKING_ENABLED === "true") {
+        await client.query("SET LOCAL ta.publish_alex = 'true'");
+      }
       await client.query(sql);
       await client.query(
         "INSERT INTO schema_migrations (filename) VALUES ($1)",
@@ -51,6 +54,16 @@ try {
       await client.query("ROLLBACK");
       throw error;
     }
+  }
+  // Report aggregate readiness only. No accounts, appointments, tokens or group identifiers.
+  if (process.env.TA_SALES_BOOKING_ENABLED === "true") {
+    const { rows: [state] } = await client.query(`SELECT
+      EXISTS(SELECT 1 FROM smart_card_profiles p JOIN smart_cards c ON c.workspace_id=p.workspace_id AND c.profile_slug=p.slug
+        WHERE p.slug='alex' AND p.published AND c.code='alex-personal' AND c.active) AS published,
+      NOT EXISTS(SELECT 1 FROM intelligence_settings WHERE enabled) AS collection_paused,
+      NOT EXISTS(SELECT 1 FROM intelligence_sources WHERE enabled AND approval_ref IS NOT NULL) AS no_authorized_sources,
+      NOT EXISTS(SELECT 1 FROM intelligence_grok_connections WHERE activated_at IS NOT NULL) AS delivery_off`);
+    console.log("TA_RELEASE_BOOKING " + JSON.stringify(state));
   }
   if (process.env.RENDER === "true" && process.env.VISION_INVENTORY_ENABLED !== "false") {
     await reportVisionInventory(client);

@@ -1,4 +1,5 @@
--- Fail on a conflicting identity. Publication and a schedule require explicit setup.
+-- Fail on a conflicting identity. Alex's approved public schedule is seeded once.
+-- An empty installation remains hidden. Future user edits and unpublishing survive redeploys.
 INSERT INTO smart_card_profiles(workspace_id,slug,display_name,title,email,login_email,phone,intro,published)
 VALUES ('00000000-0000-4000-8000-000000000001','alex','Alex Stanton','Sales',
  'alex@tailoredagents.com','alex@tailoredagents.com','','Let’s talk about what you want to automate and where to start.',false);
@@ -10,6 +11,33 @@ ALTER TABLE booking_schedules ADD COLUMN sales_days integer[],
  ADD CONSTRAINT alex_hours CHECK(profile_slug <> 'alex' OR
  (sales_days IS NOT NULL AND cardinality(sales_days)>0 AND sales_days <@ ARRAY[1,2,3,4,5,6,7]
   AND daily_cap IS NOT NULL AND slot_minutes=30 AND opens_minute>=180));
+
+INSERT INTO booking_schedules(workspace_id,profile_slug,opens_minute,closes_minute,slot_minutes,sales_days,daily_cap)
+VALUES('00000000-0000-4000-8000-000000000001','alex',540,1020,30,ARRAY[1,2,3,4,5,6],16);
+
+-- On the initial, explicitly enabled release, publish only with an unambiguous membership.
+-- Seed the entire first window here so an overlapping older build cannot generate Sundays.
+DO $$
+DECLARE ws constant uuid := '00000000-0000-4000-8000-000000000001';
+        today date := (now() AT TIME ZONE 'America/New_York')::date;
+BEGIN
+ IF current_setting('ta.publish_alex',true)='true' AND
+   (SELECT count(*) FROM "user" u JOIN workspace_memberships m ON u.id=m.user_id
+    JOIN workspaces w ON w.id=m.workspace_id
+    WHERE lower(u.email)='alex@tailoredagents.com' AND w.id=ws AND w.status='active'
+      AND m.role='member' AND m.status='active')=1 THEN
+   PERFORM pg_advisory_xact_lock(hashtextextended('booking-calendar:'||ws,0));
+   INSERT INTO booking_slots(id,workspace_id,profile_slug,starts_at,ends_at,status,recurring)
+   SELECT gen_random_uuid(),ws,'alex',
+     (today+d+make_interval(mins=>t)) AT TIME ZONE 'America/New_York',
+     (today+d+make_interval(mins=>t+30)) AT TIME ZONE 'America/New_York','open',true
+   FROM generate_series(0,90) d CROSS JOIN generate_series(540,990,30) t
+   WHERE extract(isodow FROM today+d) BETWEEN 1 AND 6;
+   UPDATE booking_schedules SET generated_through=today+90 WHERE workspace_id=ws AND profile_slug='alex';
+   UPDATE smart_card_profiles SET published=true WHERE workspace_id=ws AND slug='alex';
+   UPDATE smart_cards SET active=true WHERE workspace_id=ws AND code='alex-personal' AND profile_slug='alex';
+ END IF;
+END $$;
 
 CREATE TABLE sales_booking_links (
  token_hash text PRIMARY KEY, workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

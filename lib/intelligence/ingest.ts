@@ -155,6 +155,28 @@ export async function importPost(workspaceId:string,source:Source,raw:unknown,db
   if (inserted&&!p.comments.length) return true;
   const o=created.rows[0]??await observePost(db,workspaceId,source,postId,p,observedAt);
   if (!o) return false;
+  return mergeEvidence(db,o,p,inserted,observedAt);
+}
+
+// Missing parent text is never a post revision. Only retain replies on an
+// already identified thread, under its lock, using the existing author context.
+export async function importReplies(db:Writer,workspaceId:string,source:Source,postId:string,
+  raw:Record<string,unknown>,observedAt:Date) {
+  const o=(await db.query(`SELECT id,original_text AS prior_body,post_contact_declined,comments,candidate_comment_ids,author_id,
+      qualification->'assessment'->>'sourceCommentId' AS selected_comment_id
+    FROM intelligence_opportunities
+    WHERE workspace_id=$1 AND source_id=$2 AND canonical_post_id=$3 AND status<>'converted'
+      AND coalesce(post_last_observed_at,created_at)<=$4 FOR UPDATE`,[workspaceId,source.id,postId,observedAt])).rows[0];
+  if (!o) return;
+  let p;
+  try {p=normalizePost({...raw,text:o.prior_body},source.url)} catch {return}
+  if (canonicalPostId(p.url)!==postId || !p.comments.length ||
+      (o.author_id && p.authorId && o.author_id!==p.authorId)) return;
+  await mergeEvidence(db,o,p,false,observedAt);
+}
+
+async function mergeEvidence(db:Writer,o:NonNullable<Awaited<ReturnType<typeof observePost>>>,
+  p:ReturnType<typeof normalizePost>,inserted:boolean,observedAt?:Date) {
   // Older detectors can leave null or false flags. Preserve a retained refusal
   // before an edit can overwrite its only surviving text.
   if(!inserted && o.post_contact_declined!==true && closureKind(o.prior_body,true)==='declined'){

@@ -14,7 +14,7 @@ const grant=z.object({id:z.uuid(),url:z.string().url(),reference:z.string().trim
 const cohortApproval=z.object({operation:z.literal('startCohort'),groups:z.array(grant).length(6),
   evidence:z.string().trim().min(5).max(240),reviewed:z.literal(true),approvePaidCohort:z.literal(true),
   minimumScore:z.number().int().min(75).max(100),reviewTestId:z.uuid().optional(),
-  privateReviewOnly:z.literal(true).optional()}).strict();
+  privateReviewOnly:z.literal(true).optional(), independent:z.literal(true).optional()}).strict();
 const approval = z.object({
   groups: z.array(z.object({id:z.uuid(),url:z.string().url()})).length(2),
   evidence:z.string().trim().min(5).max(240),
@@ -72,15 +72,15 @@ export async function startBatchPilot(c:DashboardContext,input:unknown) {
       const ids=v.groups.map(g=>g.id).sort();
       // All six grants and the paid window are one transaction. Never erase
       // a prior watermark to make a cold group look current.
-      for(const g of v.groups) await db.query(`UPDATE intelligence_sources SET tier='fast',enabled=true,
+      for(const g of v.groups) await db.query(`UPDATE intelligence_sources SET tier='fast',enabled=true,coverage_hold=NULL,
         approval_ref=$3,approved_until=now()+interval '30 minutes',next_due_at=now()
         WHERE workspace_id=$1 AND id=$2`,[ws,g.id,g.reference]);
       const {rows:[row]}=await db.query(`UPDATE intelligence_settings SET enabled=true,provider_block=NULL,
         previous_pair=jsonb_build_object('started',batch_started_at,'until',batch_until,
           'sources',batch_sources,'test',batch_test_id),
         collection_block_reason=NULL,batch_started_at=now(),batch_until=now()+interval '30 minutes',
-        batch_sources=$2,batch_test_id=$3,alex_minimum_score=$4,cohort_controls=$5,updated_at=now()
-        WHERE workspace_id=$1 RETURNING batch_until`,[ws,ids,v.reviewTestId??null,v.minimumScore,JSON.stringify(Object.fromEntries(controls.map(g=>[g.id,{id:g.control,minute:g.minute}])))]);
+        batch_sources=$2,batch_test_id=$3,alex_minimum_score=$4,cohort_controls=$5,independent_sources=$6,updated_at=now()
+        WHERE workspace_id=$1 RETURNING batch_until`,[ws,ids,v.reviewTestId??null,v.minimumScore,JSON.stringify(Object.fromEntries(controls.map(g=>[g.id,{id:g.control,minute:g.minute}]))),!!v.independent]);
       await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.cohort_approved',
         targetType:'integration',metadata:{...v,until:row.batch_until,startingAttempts:9,maximumAttempts:12,maximumMicros:batchLimit}});
       return;

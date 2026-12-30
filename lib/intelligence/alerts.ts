@@ -23,7 +23,7 @@ export async function runAlert(now=new Date()){
  AND (o.qualification->'assessment'->>'sourceCommentId' IS NULL OR length(trim(o.qualification->>'suggestedComment'))>0)
  AND s.recipient_phone<>'' AND s.recipient_phone<>$2
  AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.id=o.source_id AND g.workspace_id=o.workspace_id
-   AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now())
+   AND g.enabled AND g.coverage_hold IS NULL AND g.approval_ref IS NOT NULL AND g.approved_until>now())
  AND NOT EXISTS(SELECT 1 FROM intelligence_sales_events se WHERE se.workspace_id=o.workspace_id AND se.opportunity_id=o.id)
  AND NOT EXISTS(SELECT 1 FROM intelligence_alerts a WHERE a.opportunity_id=o.id)
  AND NOT EXISTS(SELECT 1 FROM crm_channel_preferences p WHERE p.workspace_id=o.workspace_id AND p.channel='sms' AND p.normalized_address=s.recipient_phone AND p.status='blocked')

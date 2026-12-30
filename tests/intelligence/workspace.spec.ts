@@ -76,7 +76,12 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await page.screenshot({path:test.info().outputPath('intelligence-health-'+info.project.name+'.png'),fullPage:true});
  await page.getByRole('button',{name:'Review AI rejected',exact:true}).click();
  await expect(page.getByLabel('Show',{exact:true})).toHaveValue('irrelevant');
- await page.goto('/dashboard/intelligence?opportunity='+id);await expect(page.getByRole('heading',{name:'Invoice automation for a busy operations team'})).toBeVisible();await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('Buying intent');await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('10/100');await expect(page.getByText('Suggestion to verify',{exact:true})).toBeVisible();
+ await pool.query(`UPDATE intelligence_opportunities SET score=78,
+   qualification=jsonb_set(qualification,'{assessment,confidence}','"medium"') WHERE id=$1`,[id]);
+ await page.goto('/dashboard/intelligence?opportunity='+id);
+ await expect(page.getByText('Medium confidence · verify the need manually')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Send this draft to Alex’s Grok'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Invoice automation for a busy operations team'})).toBeVisible();await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('Buying intent');await expect(page.getByRole('region',{name:'Opportunity assessment'})).toContainText('10/100');await expect(page.getByText('Suggestion to verify',{exact:true})).toBeVisible();
  await expect(page.getByRole('link',{name:/Open relevant comment/})).toHaveAttribute('href',commentUrl);
  await expect(page.getByText(/Comment · [34] min old · Discovery/)).toBeVisible();
  await page.getByRole('button',{name:'Acknowledge',exact:true}).click();
@@ -214,6 +219,7 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  expect(submitted.operation).toBe('startCohort');
  expect(submitted.groups).toHaveLength(6);
  expect(submitted.minimumScore).toBe(75);
+ expect(submitted.independent).toBe(true);
  expect(submitted.reviewTestId).toBeUndefined();
  expect(await snapshot()).toEqual(priorCohort);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);

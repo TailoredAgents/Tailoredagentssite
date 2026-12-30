@@ -200,7 +200,9 @@ describe.skipIf(!url)('Sales booking with disposable TA calendar', () => {
       [source, workspace],
     );
     expect(await getCardProfile('alex')).toBeNull();
-    expect((await pool.query("SELECT * FROM booking_schedules WHERE profile_slug='alex'")).rowCount).toBe(0);
+    expect((await pool.query("SELECT * FROM booking_schedules WHERE profile_slug='alex'")).rows[0]).toMatchObject({
+      opens_minute:540, closes_minute:1020, sales_days:[1,2,3,4,5,6], slot_minutes:30, daily_cap:16
+    });
   }, 60000);
   beforeEach(async () => {
     vi.stubEnv('TA_EDITH_FREEBUSY_ENABLED', 'false');

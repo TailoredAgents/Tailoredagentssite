@@ -42,7 +42,7 @@ export const eligible = `SELECT o.workspace_id, o.id AS opportunity_id, o.eviden
  JOIN intelligence_settings s ON s.workspace_id=o.workspace_id AND s.enabled
  JOIN workspaces w ON w.id=o.workspace_id AND w.status='active'
  JOIN intelligence_sources g ON g.workspace_id=o.workspace_id AND g.id=o.source_id
- WHERE ($1::uuid IS NULL OR o.workspace_id=$1) AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+ WHERE ($1::uuid IS NULL OR o.workspace_id=$1) AND g.enabled AND g.coverage_hold IS NULL AND g.approval_ref IS NOT NULL AND g.approved_until>now()
  AND NOT ${requesterDeclined} AND o.qualification_status='completed' AND o.status IN ('new','reviewing') AND o.canonical_post_id IS NOT NULL
  AND o.reviewed_at IS NOT NULL AND o.event_at<=now()
  AND CASE WHEN ${reviewed} THEN ${buyer}
