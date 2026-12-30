@@ -1,5 +1,30 @@
 # Social Opportunities pilot preparation
 
+## Pass 69 comparison · December 30, 2026
+
+Pass 69 describes the existing Pass 68 directory. **Do not run core replacement for this comparison.** Keep the reference, workbook, paused baseline and generated preview outside Git. To prepare a new local preview use the following command with the three local file paths.
+
+```sh
+node --import tsx scripts/stage-intelligence-research.ts Pass-69-Monitoring-Priority.reference.json Pass-68-Core.paused.json Pass-69.preview.json
+```
+
+The offline preparer checks disabled flags, ranks, identities and the core baseline. It refuses to overwrite an existing output. In Social Opportunities, open Public groups → Compare monitoring groups and select only the generated preview. This reads the file on the device and never writes to the directory. Verify the preview against the trusted originals. The 42 current keys, ranks and URLs must still match. The 156 secondary entries stay separate. G0100 retains its slug and numeric alias 1833291973473594. Weekly manual candidates cannot be selected. Closing the tab clears the comparison. Source approvals shown are from the saved directory. Public visibility and sample activity confer no permission.
+
+The calculator repacks the selected cohort by depth and rounded lookback using the collector's batch and hold functions. It shows a cold first sweep separately. The repeating model assumes the research depths, equal start times per tier and no bursts, missed scans or empty-read backoff. It uses the handoff's $0.008 per start and $0.0015 per row, including repeated results, before extra events, AI or delivery. Fractional off-shift starts are daily equivalents.
+
+| Scenario | Staffed starts | Off-shift starts | Estimated collection USD/day |
+|---|---:|---:|---:|
+| Six fast primary | 54 | 15 | 0.9340 |
+| All 42 primary | 87 | 42.5 | 3.0431 |
+| 102 automated candidates | 117 | 85 | 4.3649 |
+
+A fully staffed nine hours offers 108 five-minute ticks before missed work and run settlement. Even 87 starts may collide when cohorts become due together. Do not infer coverage from an average. The initial pilot permits three distinct sources and six starts in total. A higher spending limit alone cannot remove scheduling or authorization gates.
+
+1. Resolve provider funding and every uncertain start against the original receipt. Reconcile existing holds separately. Keep the daily and monthly limits. Verify public collection authority, participation rules and data scope per group. Verify the earlier test ID with Alex in the intended private conversation. Keep live delivery off until independently approved.
+2. After specific approval, use one staffed hour on G0100 with at most six starts. A first hold is $0.083. The six-start model is $0.0482, excluding extras. Stop on unknown billing, missing coverage, expiry or a disputed result. A quiet hour cannot prove speed or yield. Do not reset the shared pilot counter.
+3. After reviewing receipts and obtaining continuation approval, compare E0010 and then G0087 if permitted. Together with G0100 the initial compatible depth-32 batch holds $0.229. Confirm windows remain compatible. Hold the other fast groups for role and sensitive-data review. Add standard, then slower sources only with sufficient room for the next hold and demonstrated spare worker ticks. Revisit G0082 only after another independent need. Keep manual rows outside collection.
+4. Compare an independent eligible sample to unique returned posts, edits, omissions and charges. Check publication, discovery, review, HTTP acceptance, version-matched delivery, actual phone arrival and CRM acknowledgment separately. A verified delivery receipt still cannot show that the summary was actionable. Record the message ID and observed phone time with Alex. Report median, worst, within 10 and 15 minutes and missing receipts against eligible posts. Compare total cost per genuine conversation and booked meeting. Never automatically retry uncertain sends.
+
 ## Current core watchlist
 
 Use the latest completed handoff together with the matching Watch guide pass and Conversation ranks. Pass 68 has 42 core and 156 broader groups. The current target is the complete core tier. Do not pad it from the broader tier. The older 34-group exercise below is retained for historical comparisons only.

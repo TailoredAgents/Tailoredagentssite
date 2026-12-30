@@ -6,6 +6,7 @@ import {GroupDirectory,ProviderRecovery,SalesHistory} from './sales';
 import {eventAge} from '@/lib/intelligence/sales';
 import {conversationType,urgentMinutes} from '@/lib/intelligence/freshness';
 import {IntelligenceHealth} from './health';
+import {ResearchPool} from './research-pool';
 import {GrokConnection} from './grok';import {CoreImport} from './core-import';
 import type {Workspace,Opportunity,Settings} from '@/lib/intelligence/service';
 import {statuses,signalLabels} from '@/lib/intelligence/contract';
@@ -39,6 +40,7 @@ export function IntelligenceWorkspace({initial}:{initial:Workspace}){
  {tab==='health'&&<IntelligenceHealth data={data} review={f=>{setTab('queue');void navigate(1,f,'');}}/>}
  {tab==='groups'&&<section className="intel-panel"><h2>Public Facebook groups</h2><p>New groups start paused. An administrator must verify public visibility, permission and paid use before collection. Inline comments may be incomplete.</p>
  {data.admin&&<form className="intel-source-form" onSubmit={async e=>{e.preventDefault();const form=e.currentTarget,f=new FormData(form);if(await action({operation:'source',name:f.get('name'),url:f.get('url'),enabled:false}))form.reset();}}><label>Group name<input name="name" required maxLength={100} placeholder="Georgia business owners"/></label><label>Public group URL<input name="url" type="url" required maxLength={300} placeholder="https://www.facebook.com/groups/…"/></label><button className="primary" disabled={busy}><Plus size={16}/> Add group</button></form>}
+ {data.admin&&<ResearchPool key={data.sources.map(g=>[g.id,g.research_key,g.research_rank,g.research_pass,g.url].join('|')).join(',')} data={data}/>}
  {data.admin&&<CoreImport sources={data.sources} action={action} busy={busy}/>}{data.sources.length?<GroupDirectory sources={data.sources} admin={data.admin} busy={busy} action={action}/>:<div className="intel-empty"><p>No groups added yet. Your list is ready whenever you are.</p></div>}</section>}
  {tab==='settings'&&data.admin&&<>{data.grokAdmin&&<GrokConnection key={data.grokAdmin.revision??'none'} connection={data.grokAdmin} busy={busy} action={action}/>}{data.settings.provider_block&&<ProviderRecovery key={data.settings.provider_block} block={data.settings.provider_block} busy={busy} action={action}/>}<SettingsForm key={JSON.stringify(data.settings)} data={data} busy={busy} action={action}/><section className="intel-panel"><h2>Recent collection runs</h2><p>Uncertain paid requests are held for administrator review instead of automatically charging again.</p>{data.runs.length?data.runs.map(r=><div className="intel-source" key={r.id}><div><strong>{r.status}</strong><small>{date(r.created_at)} Eastern · {r.imported} imported</small>{r.new_posts!==null&&<small>{r.new_posts} new / {r.duplicate_posts} already seen / {r.lookback_hours}-hour search window</small>}{r.error_code&&<small>{r.error_code.replaceAll('_',' ')}</small>}</div>{r.provider_id&&<a href={`https://console.apify.com/actors/runs/${r.provider_id}`} target="_blank" rel="noopener noreferrer">Review run ↗</a>}</div>):<p>No collection runs yet.</p>}</section></>}
  </>;
@@ -65,6 +67,7 @@ function OpportunityDetail({o,asOf,canEdit,busy,action}:{o:Opportunity;asOf:stri
  const replyRef=useRef<HTMLTextAreaElement>(null);
  const sourceComment=a?.sourceCommentId?o.comments.find(c=>c.id===a.sourceCommentId):null;
  return <><div className="intel-detail-heading"><span className="intel-eyebrow">{o.source_name}</span><h2>{q?.title||'Review this post'}</h2><p>{sourceComment?'Comment':'Post'} · {eventAge(o.event_at,asOf)}{q?' · '+conversationType(q):''}</p>
+ {o.contact_blocked&&<p role="alert">{o.alert_reason}</p>}
  {a?.problem&&<p>{a.problem}</p>}
  {q?.suggestedComment&&<p><button type="button" onClick={()=>replyRef.current?.focus()}>Jump to suggested reply</button></p>}
  {sourceComment&&<p><a className="intel-link" href={sourceComment.url} target="_blank" rel="noopener noreferrer">Open relevant comment <ArrowUpRight size={16}/></a></p>}
@@ -82,14 +85,14 @@ function OpportunityDetail({o,asOf,canEdit,busy,action}:{o:Opportunity;asOf:stri
  </section>:q&&<p className="intel-help">Earlier assessment: its score combined fit and buying intent. New reviews separate these signals; this saved review has not been rerun.</p>}
  {q&&<><h3>Why it’s worth a conversation</h3><p>{q.reason}</p>{q.evidence&&<blockquote>{q.evidence}{a&&<footer>{a.sourceCommentId?`From ${sourceComment?.author||'a captured commenter'}’s comment`:'From the original post'}</footer>}</blockquote>}<p><strong>Stated budget:</strong> {q.budget||'Unknown'}</p>{q.uncertainties.length>0&&<details><summary>What’s still uncertain</summary><ul>{q.uncertainties.map((u,i)=><li key={i}>{u}</li>)}</ul></details>}</>}
  {o.comments.length>0&&<details><summary>{o.comments.length} captured comments · may be incomplete</summary>{o.comments.map(c=><div className="intel-post" key={c.id}><strong>{c.author}</strong><p>{c.text}</p><a href={c.url} target="_blank" rel="noopener noreferrer">Open comment ↗</a></div>)}</details>}
- <h3>Suggested comment</h3>
+ {!o.contact_blocked&&<h3>Suggested comment</h3>}
  {q?.suggestedComment && o.draft!==q.suggestedComment&&<section className="intel-hypothesis">
    <h3>Latest suggestion</h3>
    <p>{q.suggestedComment}</p>
    <p className="intel-help">Your saved draft differs. Check who wrote the current post or comment before replying.</p>
    {canEdit&&o.status!=='converted'&&<button type="button" disabled={busy||draft===q.suggestedComment} onClick={()=>{setDraft(q.suggestedComment);setCopied(false);}}>Use latest suggestion</button>}
  </section>}
- <label><span className="sr-only">Suggested comment</span><textarea ref={replyRef} aria-label="Suggested comment" rows={5} maxLength={1200} value={draft} readOnly={!canEdit||o.status==='converted'} onChange={e=>{setDraft(e.target.value);setCopied(false);}}/></label><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(draft);setCopied(true);setCopyError(false);}catch{setCopyError(true);}}} disabled={!draft}>{copied?'Copied':'Copy comment'}</button><p className="intel-help" role="status">{copyError?'Copy was unavailable. Select and copy the text manually.':'Review group rules and edit before posting. Nothing is posted automatically.'}</p>
+ {!o.contact_blocked&&<><label><span className="sr-only">Suggested comment</span><textarea ref={replyRef} aria-label="Suggested comment" rows={5} maxLength={1200} value={draft} readOnly={!canEdit||o.status==='converted'} onChange={e=>{setDraft(e.target.value);setCopied(false);}}/></label><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(draft);setCopied(true);setCopyError(false);}catch{setCopyError(true);}}} disabled={!draft}>{copied?'Copied':'Copy comment'}</button><p className="intel-help" role="status">{copyError?'Copy was unavailable. Select and copy the text manually.':'Review group rules and edit before posting. Nothing is posted automatically.'}</p></>}
  {!o.alert_status&&<p className="intel-help">SMS alert: {o.alert_reason}</p>}
  {o.alert_status&&<p className="intel-help">SMS alert: {o.alert_status} · {o.alert_cost_micros==null ? (o.alert_cost_error==='price_check_failed' ? 'Price check delayed; reservation retained' : 'Cost pending from Twilio; reservation is not a charge') : `$${(Number(o.alert_cost_micros)/1e6).toFixed(4)} confirmed`}</p>}
  {canEdit&&o.status!=='converted'&&<form onSubmit={e=>{e.preventDefault();action({operation:'review',id:o.id,revision:o.revision,status,draft,notes});}}><label>Progress<select aria-label="Progress" value={status} onChange={e=>setStatus(e.target.value as typeof status)}>{statuses.filter(s=>s!=='converted').map(s=><option key={s} value={s}>{s}</option>)}</select></label><label>Team notes<textarea aria-label="Team notes" rows={3} maxLength={4000} value={notes} onChange={e=>setNotes(e.target.value)} placeholder="What happened? What should we do next?"/></label><button className="primary" disabled={busy}>Save review</button></form>}

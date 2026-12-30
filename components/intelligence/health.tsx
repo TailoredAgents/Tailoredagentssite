@@ -181,7 +181,8 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
         <p>
           Last 7 days · 15 minute target. Each stage uses its own recorded timestamps. {m.untimed} reviewed items
           lack a verified publication time and are excluded from publication delays. Fast group samples use the
-          current tier. Acceptance means the SMS provider took the message. Delivery requires a receipt.
+          current tier. Provider acceptance does not confirm arrival on Alex’s phone. Grok delivery
+          requires a separate receipt matching the handoff version. Confirm an actionable alert with Alex.
         </p>
         <div className="intel-health-grid">
           {m.stages.map((row, i) => (
@@ -191,7 +192,7 @@ export function IntelligenceHealth({ data, review }: { data: Workspace; review: 
               {row.count > 0 && (
                 <p>
                   Slowest {minutes(row.worst)} · {row.count} timed
-                  {i >= 3 ? ' · ' + row.within + ' within 15 min' : ''}
+                  {i >= 3 ? ' · ' + row.withinTen + ' within 10 min · ' + row.within + ' within 15 min' : ''}
                 </p>
               )}
             </article>

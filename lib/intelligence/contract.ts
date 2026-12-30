@@ -24,7 +24,7 @@ export type ThreadComment={id:string;text:string;author:string;url:string;author
 // Inspect a larger bounded sample before choosing model context. The actor
 // supplies only inline comments, which may be incomplete or out of order.
 export const maxReturnedComments=200;
-export type Post={key:string;url:string;text:string;authorName:string;authorId:string;postedAt:string|null;timeVerified:boolean;comments:ThreadComment[];candidateCommentIds?:string[]};
+export type Post={key:string;url:string;text:string;authorName:string;authorId:string;postedAt:string|null;timeVerified:boolean;comments:ThreadComment[];candidateCommentIds?:string[];postContactDeclined?:boolean;declinedCommentIds?:string[]};
 function publicationTime(value?:string|null) {
  // Require an explicit time zone. A date-only guess can incorrectly page someone.
  if (!value || !/(?:Z| UTC|[+-]\d\d:?\d\d)$/i.test(value) || !Number.isFinite(Date.parse(value))) return null;
@@ -106,7 +106,7 @@ export function qualification(value:unknown,p:Post,requireAssessment=false){
  if(q.category!=='irrelevant'&&(!q.evidence||!evidenceMatches))throw Error('qualification_evidence');
  const aiOffer=q.category==='ai_automation';
  const separateSpeaker=!!source?.authorId&&!!p.authorId&&source.authorId!==p.authorId;
- const closed=(!separateSpeaker&&closingComment(p.text,aiOffer))||
+ const closed=requesterRefused(p,a?.sourceCommentId)||(!separateSpeaker&&closingComment(p.text,aiOffer))||
    (source&&closingComment(source.text,aiOffer))||
    resolvedByAuthor(p,source?source.authorId??'':p.authorId,aiOffer);
  if(closed){
@@ -125,6 +125,13 @@ export function qualification(value:unknown,p:Post,requireAssessment=false){
   if(q.category==='irrelevant'){a.solutionFit=0;a.buyingIntent=0;q.suggestedComment='';}
  }
  return q;
+}
+// The worker resolves the durable receipts per selected speaker, including
+// same-author replies with new IDs. Never let the model decide consent.
+export function requesterRefused(p:Post,id?:string|null){
+ if(!id)return !!p.postContactDeclined;
+ const author=p.comments.find(c=>c.id===id)?.authorId;
+ return !!p.declinedCommentIds?.includes(id)||!!p.postContactDeclined&&(!author||!p.authorId||author===p.authorId);
 }
 export function closingComment(text:string,aiOffer=false) {
  return closureKind(text,aiOffer)!==null;

@@ -1,5 +1,13 @@
 # Social Opportunities
 
+## Requester refusals and staged comparison · December 30, 2026
+
+Source changes for local review use the existing schema. See [the Pass 69 runbook](SOCIAL_ROLLOUT.md) for the separate comparison file. No core replacement, checkpoint rewrite or permission change is required.
+
+A refusal stays with the original requester or the refusing comment and its identified speaker within that opportunity. The worker projects blocked targets from durable post and comment receipts, including comments outside the current AI context. The contract suppresses score and draft. The review view hides stale drafts. SMS and Grok check the selected speaker independently of the saved score. Different authenticated source IDs can distinguish a separate commenter. Names or ambiguous identities cannot prove that distinction. Novel text and a retracted resolution cannot clear an explicit refusal. No automatic reversal or override control exists. Require a separately verified, auditable reversal before reconsidering the requester. This guard does not infer identity across unrelated threads or platforms. Missing historical text without a stored flag cannot be reconstructed.
+
+Grok acceptance and confirmed delivery have separate timing samples. Only version-bound receipts dated between preparation and the current time count toward the delivery delay. There is no new receipt producer. Phone arrival and whether Alex has enough information to respond still require independent verification.
+
 ## Adaptive collection and salesperson handoff · December 29, 2026
 
 This section describes source behavior after migrations 0106–0114. Older entries below record earlier releases. Start with [pilot preparation](SOCIAL_ROLLOUT.md) and [provider evidence](SOCIAL_PROVIDER_EVALUATION.md).

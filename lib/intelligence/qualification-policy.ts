@@ -122,6 +122,9 @@ Set score to solutionFit; low-confidence priority will be capped by the server.
 Use assessment.problem to summarize what was actually described. Use assessment.possibleHelp
 for a clearly tentative solution hypothesis, never a confirmed requirement or promise.
 Use assessment.discoveryQuestion for one useful question that would validate that hypothesis.
+Never select a comment listed in declinedCommentIds or the original request when
+postContactDeclined is true. Only assess another independent requester whose own words
+show a need. If none exists, return irrelevant with no draft.
 sourceCommentId is null when evidence comes from the post, or the exact captured comment ID
 when it comes from a comment. Evaluate ONE person's need; do not attribute a commenter's
 problem or purchasing intent to the original poster, or combine unrelated speakers.

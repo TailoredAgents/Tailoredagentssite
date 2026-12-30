@@ -1,3 +1,4 @@
+import { requesterDeclined } from './refusal';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { reserve } from './service';
@@ -120,7 +121,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
    JOIN intelligence_spend sp ON r.spend_id=sp.id WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id AND r.created_at>=now()-interval '7 days'
  ) m ON true LEFT JOIN LATERAL (
    SELECT count(*) FILTER(WHERE o.score>=$3 AND o.qualification_status='completed' AND o.status<>'dismissed'
-    AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request')) useful,
+    AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request')) useful,
    count(*) FILTER(WHERE EXISTS(SELECT 1 FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind IN ('replied','booked','met','converted'))) conversations
    FROM intelligence_opportunities o WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.created_at>=now()-interval '7 days'
  ) q ON true ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,

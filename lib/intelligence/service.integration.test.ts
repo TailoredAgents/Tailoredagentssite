@@ -434,6 +434,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     expect((await state())).toMatchObject({accepted:1,used:1,limit:1});
     expect((await workspace(owner)).health.outcomes.stages[7]).toMatchObject({count:1,within:1});
     expect((await workspace(owner)).health.grok.delivered).toBe(0);
+    expect((await workspace(owner)).health.outcomes.stages[8].count).toBe(0);
     await fresh('4003');await runIntelligenceWorker();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fixture.sms).not.toHaveBeenCalled();
@@ -671,7 +672,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind) VALUES($1,$2,'acknowledged')",[ws,id]);
   let outcome=(await workspace(owner)).health.outcomes;
   expect(outcome.conversations).toBe(0);expect(outcome.booked).toBe(0);
-  expect(outcome.stages.slice(2).map(s=>s.median)).toEqual([4,12,18,12,18,null]);
+  expect(outcome.stages.slice(2).map(s=>s.median)).toEqual([4,12,18,12,18,null,null]);
   expect(outcome.stages[5].within).toBe(1);expect(outcome.stages[6].within).toBe(0);
   await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind,scheduled_for) VALUES($1,$2,'replied',NULL),($1,$2,'booked',now()+interval '2 days')",[ws,id]);
   outcome=(await workspace(owner)).health.outcomes;
@@ -835,6 +836,75 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   expect((await workspace(owner)).health.grok.ready).toBe(0);
   expect((await db.query('SELECT score FROM intelligence_opportunities')).rows[0].score).toBe(0);
  });
+ it.each(['post','comment'])('keeps requester opt-out after novel %s edits while accepting independent commenters',async kind=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  const post=story(),start=Date.now()-30000;
+  const comment=(id:string,author:string,text:string)=>({commentId:id,profileId:author,time:post.time,timeSource:'comment',text,commentUrl:post.url+'?comment_id='+id});
+  let selected:string|null=kind==='post'?null:'18';
+  const read=async(text:string,run:number,extra:ReturnType<typeof comment>[]=[] )=>{
+    const input=kind==='post'?{...post,text,topComments:extra}:{...post,topComments:[comment('18','42',text),...extra]};
+    await importPost(ws,src,input,undefined,new Date(start+run*1000));
+    await runIntelligenceWorker();
+  };
+  fixture.qualify.mockImplementation(async p=>{
+    const evidence=selected?p.comments.find((c:{id:string})=>c.id===selected).text:p.text;
+    return {qualification:qualification({...q,evidence,assessment:{...q.assessment,purposeEvidence:evidence,sourceCommentId:selected}},p,true),costMicros:2000};
+  });
+  const novel='Need a new workflow for our invoice entry team.';
+  await read(raw.text,1);
+  expect((await workspace(owner)).health.grok.ready).toBe(1);
+  await read('Please stop contacting us.',2);
+  expect((await workspace(owner)).health.grok.ready).toBe(0);
+  await read(novel,3);
+  const result=await workspace(owner,1,'all');
+  expect(result.items[0]).toMatchObject({score:0,draft:'',qualification:{suggestedComment:''}});
+  expect(result.health.grok.ready).toBe(0);
+  expect((await db.query('SELECT score,draft,qualification FROM intelligence_opportunities')).rows[0])
+    .toMatchObject({score:0,draft:'',qualification:{suggestedComment:''}});
+  await db.query("UPDATE intelligence_settings SET alerts_enabled=true");
+  await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
+  // Simulate a pre-fix high-scoring review to exercise both independent dispatch gates.
+  await db.query("UPDATE intelligence_opportunities SET score=92,draft='stale',qualification=$1",[JSON.stringify({...q,assessment:{...q.assessment,sourceCommentId:selected}})]);
+  expect(await prepareGrokHandoffs(db)).toBe(0);
+  expect(await runAlert()).toBe(false);
+  expect((await workspace(owner)).items).toHaveLength(0);
+  const blocked=(await workspace(owner,1,'all')).items[0];
+  expect(blocked).toMatchObject({contact_blocked:true,draft:'',score:0});
+  await updateOpportunity(owner,{...blocked,notes:'Preserve historical notes',draft:'do not overwrite'});
+  expect((await db.query('SELECT draft FROM intelligence_opportunities')).rows[0].draft).toBe('stale');
+  selected='19';
+  await read(novel,4,[comment('19','42','Still need invoice entry automation in our office.')]);
+  expect((await workspace(owner,1,'all')).items[0].score).toBe(0);
+  selected=null;
+  await read('Our office still needs workflow help.',5);
+  expect(fixture.sms).not.toHaveBeenCalled();
+  expect((await workspace(owner)).health.grok.ready).toBe(0);
+  selected='20';
+  await read(novel+' Additional details.',6,[comment('20','99','Our separate business needs a payment workflow.')]);
+  expect(fixture.sms).toHaveBeenCalledTimes(1);
+  expect((await workspace(owner)).health.grok.ready).toBe(1);
+  expect((await db.query('SELECT count(*)::int n FROM intelligence_opportunities')).rows[0].n).toBe(1);
+ });
+ it('preserves a legacy refusal through a commenter edit and allows the unrelated original author',async()=>{
+  await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
+  const post=story(),read=(text:string)=>importPost(ws,src,{...post,topComments:[{
+    commentId:'28',profileId:'77',text,time:post.time,timeSource:'comment',commentUrl:post.url+'?comment_id=28'
+  }]});
+  await read('Do not contact me.');
+  await db.query('UPDATE intelligence_seen_comments SET contact_declined=NULL');
+  const evidence='Our payroll needs a new intake workflow.';
+  await read(evidence);
+  fixture.qualify.mockImplementationOnce(async p=>({
+    qualification:qualification({...q,evidence,assessment:{...q.assessment,purposeEvidence:evidence,sourceCommentId:'28'}},p,true),
+    costMicros:2000,
+  }));
+  await runIntelligenceWorker();
+  expect((await db.query('SELECT score FROM intelligence_opportunities')).rows[0].score).toBe(0);
+  await read('Still need a workflow for payroll intake.');
+  fixture.qualify.mockImplementationOnce(async p=>({qualification:qualification(q,p,true),costMicros:2000}));
+  await runIntelligenceWorker();
+  expect((await workspace(owner)).health.grok.ready).toBe(1);
+ });
  it('recognizes a same-ID comment reopening with new wording immediately but keeps an old replay out',async()=>{
   await db.query("UPDATE intelligence_settings SET next_run_at=now()+interval '6 hours'");
   const post=story(),time=new Date(Date.now()-7200000).toISOString();
@@ -915,6 +985,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await expect(receipt(ws2,handoff.evidence_version)).rejects.toThrow();
   await expect(receipt(ws,handoff.evidence_version+1)).rejects.toThrow();
   await receipt(ws,handoff.evidence_version);
+  expect((await workspace(owner)).health.outcomes.stages[8]).toMatchObject({count:1,withinTen:1,within:1});
   await expect(receipt(ws,handoff.evidence_version)).rejects.toThrow();
   await runIntelligenceWorker();
   expect((await workspace(owner)).health.grok).toEqual({ready:0,delivered:1});

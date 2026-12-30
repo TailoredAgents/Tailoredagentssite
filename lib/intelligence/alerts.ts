@@ -1,3 +1,4 @@
+import { requesterDeclined } from './refusal';
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import {getDatabasePool} from '@/lib/dashboard/db';
@@ -16,7 +17,7 @@ export async function runAlert(now=new Date()){
  JOIN workspaces w ON w.id=o.workspace_id AND w.status='active'
  JOIN workspace_memberships m ON m.workspace_id=o.workspace_id AND m.user_id=s.recipient_user_id AND m.status='active'
  JOIN sms_numbers n ON n.workspace_id=o.workspace_id AND n.account_sid=$1 AND n.phone=$2 AND n.status='active'
- WHERE o.qualification_status='completed' AND o.score>=s.minimum_score AND o.qualification->>'category'<>'irrelevant' AND o.status IN ('new','reviewing')
+ WHERE NOT ${requesterDeclined} AND o.qualification_status='completed' AND o.score>=s.minimum_score AND o.qualification->>'category'<>'irrelevant' AND o.status IN ('new','reviewing')
  AND o.event_at BETWEEN $3::timestamptz-($4::int*interval '1 minute') AND $3::timestamptz
  AND o.qualification->'assessment'->>'postPurpose'=ANY($5::text[]) AND length(trim(o.draft))>0
  AND (o.qualification->'assessment'->>'sourceCommentId' IS NULL OR length(trim(o.qualification->>'suggestedComment'))>0)
@@ -31,8 +32,9 @@ export async function runAlert(now=new Date()){
  // The selecting statement may have started before another sender committed. With the
  // opportunity/settings locks now held, use a fresh snapshot before reserving or sending.
  const gate=(await db.query(`SELECT EXISTS(SELECT 1 FROM intelligence_alerts WHERE opportunity_id=$1) AS already,
+ EXISTS (SELECT 1 FROM intelligence_opportunities o WHERE o.id=$1 AND ${requesterDeclined}) AS blocked,
  (SELECT count(*) FROM intelligence_alerts WHERE workspace_id=$2 AND (created_at AT TIME ZONE 'America/New_York')::date=($3::timestamptz AT TIME ZONE 'America/New_York')::date) AS today`,[o.id,o.workspace_id,now.toISOString()])).rows[0];
- if(gate.already||Number(gate.today)>=5)return null;
+ if(gate.blocked||gate.already||Number(gate.today)>=5)return null;
  if(freshnessBlock(o,now.getTime()))return null;
  const text=opportunityAlertText(o,config.baseUrl,now.getTime());
  if(text.length>600)return null;

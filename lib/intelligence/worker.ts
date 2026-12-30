@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getDatabasePool } from '@/lib/dashboard/db';
 import { transaction, reserve, lockSettings } from './service';
 import { qualifyPost } from './provider';
+import { refusalProjection } from './refusal';
 import { type Post } from './contract';
 import { runAlert } from './alerts';
 import { reconcileSmsCosts } from './sms-costs';
@@ -25,7 +26,7 @@ async function qualify() {
   const job = await transaction(async (db) => {
     const o = (
       await db.query(
-        `SELECT o.*,s.focus FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now() WHERE s.enabled AND o.canonical_post_id IS NOT NULL AND o.qualification_status='pending' AND o.status<>'dismissed' ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF o SKIP LOCKED`,
+        `SELECT o.*,s.focus,${refusalProjection} FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now() WHERE s.enabled AND o.canonical_post_id IS NOT NULL AND o.qualification_status='pending' AND o.status<>'dismissed' ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF o SKIP LOCKED`,
       )
     ).rows[0];
     if (!o) return null;
@@ -48,6 +49,8 @@ async function qualify() {
     postedAt: job.posted_at?.toISOString() ?? null,
     timeVerified: job.time_verified,
     comments: job.comments,
+    postContactDeclined: job.requester_declined,
+    declinedCommentIds: job.declined_comments,
     candidateCommentIds: job.candidate_comment_ids || [],
   };
   try {

@@ -1,3 +1,4 @@
+import { requesterDeclined } from './refusal';
 import type { PoolClient } from 'pg';
 import { urgentMinutes, actionablePurposes } from './freshness';
 
@@ -27,8 +28,12 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
      FROM intelligence_grok_attempts a JOIN intelligence_grok_handoffs h
        ON h.workspace_id=a.workspace_id AND h.id=a.handoff_id AND h.evidence_version=a.evidence_version
      WHERE a.workspace_id=$1 AND a.status='accepted' AND a.finished_at>=now()-interval '7 days'
+   UNION ALL SELECT 9,d.delivered_at-h.event_at
+     FROM intelligence_grok_receipts d JOIN intelligence_grok_handoffs h
+       ON h.workspace_id=d.workspace_id AND h.id=d.handoff_id AND h.evidence_version=d.evidence_version
+     WHERE d.workspace_id=$1 AND d.delivered_at BETWEEN greatest(now()-interval '7 days',h.prepared_at) AND now()
  ) SELECT stage,count(*) n,percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM lag)/60) median,
- max(extract(epoch FROM lag)/60) worst,count(*) FILTER(WHERE lag<=interval '15 minutes') within_target
+ max(extract(epoch FROM lag)/60) worst,count(*) FILTER(WHERE lag<=interval '10 minutes') within_ten,count(*) FILTER(WHERE lag<=interval '15 minutes') within_target
  FROM samples WHERE lag>=interval '0 seconds' GROUP BY stage`,
       [ws],
     )
@@ -50,7 +55,7 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
  (SELECT count(*) FROM intelligence_opportunities WHERE workspace_id=$1 AND reviewed_at>=now()-interval '7 days' AND event_at IS NULL) untimed,
  (SELECT count(*) FROM intelligence_opportunities o JOIN intelligence_sources g ON g.id=o.source_id AND g.workspace_id=o.workspace_id
  WHERE o.workspace_id=$1 AND g.enabled AND g.approved_until>now() AND o.qualification_status='completed' AND o.score>=$2
- AND o.status IN ('new','reviewing') AND o.event_at BETWEEN now()-$3*interval '1 minute' AND now()
+ AND NOT ${requesterDeclined} AND o.status IN ('new','reviewing') AND o.event_at BETWEEN now()-$3*interval '1 minute' AND now()
  AND o.qualification->'assessment'->>'postPurpose'=ANY($4::text[]) AND o.qualification->>'category'<>'irrelevant' AND length(trim(o.draft))>0
  AND NOT EXISTS(SELECT 1 FROM intelligence_sales_events e WHERE e.opportunity_id=o.id AND e.workspace_id=$1)
  AND NOT EXISTS(SELECT 1 FROM intelligence_alerts a WHERE a.opportunity_id=o.id)) waiting
@@ -68,6 +73,7 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
       'Fast groups · publication to SMS acceptance',
       'Fast groups · publication to SMS delivery',
       'Publication to Grok acceptance',
+      'Publication to confirmed Grok delivery',
     ].map((label, i) => {
       const d = delays.find((row) => row.stage === i + 1);
       return {
@@ -75,6 +81,7 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
         count: Number(d?.n ?? 0),
         median: d ? Number(d.median) : null,
         worst: d ? Number(d.worst) : null,
+        withinTen: Number(d?.within_ten ?? 0),
         within: Number(d?.within_target ?? 0),
       };
     }),

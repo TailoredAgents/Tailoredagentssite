@@ -1,6 +1,7 @@
 import {test,expect} from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import pg from 'pg';
+import {syntheticPool} from './research-fixture';
 import {randomUUID} from 'node:crypto';
 const pool=new pg.Pool({connectionString:'postgresql://ta_test@127.0.0.1:55473/ta_reporting_browser_test',max:1}),ws='00000000-0000-4000-8000-000000000001';
 test.afterAll(async()=>pool.end());
@@ -99,4 +100,49 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
  const axe=await new AxeBuilder({page}).include('.intelligence').withTags(['wcag2a','wcag2aa','wcag21aa']).analyze();expect(axe.violations).toEqual([]);
  await page.getByRole('button',{name:'Create or link prospect',exact:true}).click();await expect(page.getByLabel('Contact name',{exact:true})).toHaveValue('Synthetic commenter');await page.getByRole('button',{name:'Create prospect',exact:true}).click();await expect(page.getByRole('link',{name:'Open connected prospect'})).toBeVisible();expect((await pool.query('SELECT source FROM leads WHERE submission_id=$1',['intelligence:'+id])).rows[0].source).toBe('manual');
+
+ // Exercise the actual admin file control against an existing directory and sales history.
+ const preview=syntheticPool();
+ await pool.query(`INSERT INTO intelligence_sources(id,workspace_id,url,name,enabled,research_key,research_pass,research_rank)
+   SELECT gen_random_uuid(),$1,r.url,r.name,false,r."sourceKey",68,r."rank68"
+   FROM jsonb_to_recordset($2) AS r(url text,name text,"sourceKey" text,"rank68" int)`,[ws,JSON.stringify(preview.primary.slice(1))]);
+ await pool.query("UPDATE intelligence_sources SET checkpoint_at=now(),approval_ref='fictional',approved_until=now()+interval '1 hour',enabled=true WHERE id=$1",[src]);
+ const snapshot=async()=> (await pool.query(`SELECT
+   (SELECT jsonb_agg(s ORDER BY s.id) FROM intelligence_sources s) directory,
+   (SELECT jsonb_agg(o ORDER BY o.id) FROM intelligence_opportunities o) queue,
+   (SELECT jsonb_agg(s) FROM intelligence_settings s) settings,
+   (SELECT jsonb_agg(e ORDER BY e.created_at,e.kind) FROM intelligence_sales_events e) sales,
+   (SELECT count(*) FROM intelligence_runs) runs,(SELECT count(*) FROM intelligence_spend) spend`)).rows;
+ const prior=await snapshot();
+ await page.goto('/dashboard/intelligence');
+ await page.getByRole('button',{name:'Public groups',exact:true}).click();
+ const posts:string[]=[];
+ page.on('request',r=>{if(r.method()==='POST' && r.url().includes('/api/intelligence'))posts.push(r.url());});
+ await page.getByText('Compare monitoring groups',{exact:true}).click();
+ const choose=(value:unknown)=>page.getByLabel('Research preview file').setInputFiles({name:'fictional.preview.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+ await choose(preview);
+ const panel=page.getByRole('region',{name:'Cohort comparison'});
+ await panel.getByRole('button',{name:'Compare all automated'}).click();
+ await expect(panel.getByText(/117 staffed starts/)).toBeVisible();
+ await expect(panel.getByText(/Exceeds serial worker/)).toBeVisible();
+ await panel.getByRole('button',{name:'Compare fast groups'}).click();
+ await expect(panel.getByText(/largest hold .0.448/)).toBeVisible();
+ await panel.getByLabel('Research list').selectOption('Secondary');
+ await expect(panel.getByText(/156 matching/)).toBeVisible();
+ await expect(panel.getByLabel(/Fictional group 198/)).toBeDisabled();
+ await panel.getByLabel('Filter by group, key or tier').fill('G0043');
+ await panel.getByLabel(/Fictional group 43/).check();
+ await expect(panel.getByText(/7 selected across both/)).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await choose({...preview,enabled:true});
+ await expect(page.getByText(/Check the disabled preview/)).toBeVisible();
+ await expect(panel).toHaveCount(0);
+ expect(posts).toEqual([]);
+ expect(await snapshot()).toEqual(prior);
+ // A pre-fix comment review may have a high score and a stored suggestion.
+ await pool.query("INSERT INTO intelligence_seen_comments(opportunity_id,comment_id,contact_declined) VALUES($1,'885',true)",[id]);
+ await page.goto('/dashboard/intelligence?opportunity='+id);
+ await expect(page.getByRole('alert').filter({hasText:'Do not contact'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Copy comment'})).toHaveCount(0);
+ await expect(page.getByLabel('Suggested comment',{exact:true})).toHaveCount(0);
 });

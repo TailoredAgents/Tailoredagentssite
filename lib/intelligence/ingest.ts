@@ -113,7 +113,7 @@ async function observeComments(db:Writer,opportunityId:string,old:ThreadComment[
 // Lock before comparing so simultaneous imports see the last committed edit.
 async function observePost(db:Writer,workspaceId:string,source:Source,postId:string,p:ReturnType<typeof normalizePost>,observedAt?:Date) {
   const result=await db.query(`WITH locked AS (
-    SELECT id,post_prior_hashes,post_candidate_hash,post_contact_declined,author_id,posted_at,time_verified,
+    SELECT id,original_text AS prior_body,post_prior_hashes,post_candidate_hash,post_contact_declined,author_id,posted_at,time_verified,
       intelligence_comment_fingerprint(original_text) AS previous,
       intelligence_comment_fingerprint($4) AS incoming,
       coalesce(post_last_observed_at,created_at) AS last_run,
@@ -137,7 +137,7 @@ async function observePost(db:Writer,workspaceId:string,source:Source,postId:str
     post_changed_at=CASE WHEN c.action='replace' THEN now() ELSE o.post_changed_at END,
     original_text=CASE WHEN c.action='replace' THEN $4 ELSE o.original_text END
   FROM compared c WHERE o.id=c.id
-  RETURNING o.id,o.comments,o.candidate_comment_ids,o.author_id,c.action='replace' AS changed,
+  RETURNING o.id,c.prior_body,o.post_contact_declined,o.comments,o.candidate_comment_ids,o.author_id,c.action='replace' AS changed,
     o.qualification->'assessment'->>'sourceCommentId' AS selected_comment_id`,
     [workspaceId,postId,source.id,p.text,observedAt??null,p.authorId,closureKind(p.text,true),p.timeVerified?p.postedAt:null]);
   return result.rows[0];
@@ -155,6 +155,15 @@ export async function importPost(workspaceId:string,source:Source,raw:unknown,db
   if (inserted&&!p.comments.length) return true;
   const o=created.rows[0]??await observePost(db,workspaceId,source,postId,p,observedAt);
   if (!o) return false;
+  // 0112 added nullable flags. Preserve a retained pre-migration refusal
+  // before an edit can overwrite its only surviving text.
+  if(!inserted && o.post_contact_declined!==true && closureKind(o.prior_body,true)==='declined'){
+    await db.query('UPDATE intelligence_opportunities SET post_contact_declined=true WHERE id=$1',[o.id]);
+  }
+  const legacy=(o.comments??[]).filter((c:ThreadComment)=>closureKind(c.text,true)==='declined');
+  if(legacy.length)await db.query(`UPDATE intelligence_seen_comments SET contact_declined=true
+    WHERE opportunity_id=$1 AND contact_declined IS NULL AND comment_id=ANY($2::text[])`,
+    [o.id,legacy.map((c:ThreadComment)=>c.id)]);
   const {incoming,edits}=p.comments.length
     ? await observeComments(db,o.id,o.comments??[],p.comments,observedAt)
     : {incoming:[],edits:new Set<string>()};
@@ -162,7 +171,9 @@ export async function importPost(workspaceId:string,source:Source,raw:unknown,db
   const selected=o.comments?.find((c:ThreadComment)=>c.id===o.selected_comment_id);
   const speakers=new Set<string>([o.author_id||p.authorId,selected?.authorId].filter(Boolean));
   const merged=mergeComments(o.comments??[],incoming,new Set(incoming.map(c=>c.id)),o.candidate_comment_ids??[],edits,speakers);
-  if (!inserted&&!o.changed&&!merged.changed) return false;
+  // Even a refusal outside the model's retained window must retire stale work.
+  const refused=incoming.some(c=>closureKind(c.text,true)==='declined');
+  if (!inserted&&!o.changed&&!merged.changed&&!refused) return false;
   // Keep a running lease valid for cost settlement. Its result will be discarded
   // if another observation arrived, and the updated snapshot gets one new review.
   await db.query(`UPDATE intelligence_opportunities SET comments=$2::jsonb,candidate_comment_ids=$3,

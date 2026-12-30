@@ -1,4 +1,5 @@
 import 'server-only';
+import { requesterDeclined } from './refusal';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import type {PoolClient} from 'pg';
@@ -21,7 +22,7 @@ export type Opportunity={
  comments:Post['comments'];posted_at:string|null;time_verified:boolean;qualification_status:string;
  qualification:Qualification|null;score:number|null;error_code:string|null;status:typeof statuses[number];
  draft:string;notes:string;revision:number;lead_id:string|null;created_at:string;source_name:string;
- alert_status:string|null;alert_cost_micros:number|null;alert_cost_error:string|null;alert_reason:string;
+ contact_blocked?:boolean;alert_status:string|null;alert_cost_micros:number|null;alert_cost_error:string|null;alert_reason:string;
  reviewed_at:string|null;event_at:string|null;event_discovered_at:string|null;acknowledged_at:string|null;handled_at:string|null;
  receipts:Receipt[];linkedin_ids:string[];
 };
@@ -49,11 +50,11 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const saved=(await db.query('SELECT * FROM intelligence_settings WHERE workspace_id=$1',[ws])).rows[0];
  const previous=admin?(await db.query('SELECT user_id,phone FROM sms_alert_settings WHERE workspace_id=$1',[ws])).rows[0]:null;
  const settings:Settings={...defaults,...saved,monthly_limit_micros:Number(saved?.monthly_limit_micros??defaults.monthly_limit_micros),recipient_user_id:admin?(saved?.recipient_user_id??previous?.user_id??''):'',recipient_phone:admin?(saved?.recipient_phone??previous?.phone??''):''};
- const where=filter==='active'?"o.status NOT IN ('dismissed','converted') AND (o.qualification IS NULL OR o.qualification->>'category'<>'irrelevant')":filter==='all'?'true':filter==='irrelevant'?"o.qualification->>'category'='irrelevant'":filter==='failed'?"o.qualification_status='failed'":'o.status=$2';
+ const where=filter==='active'?`o.status NOT IN ('dismissed','converted') AND (o.qualification IS NULL OR (o.qualification->>'category'<>'irrelevant' AND NOT ${requesterDeclined}))`:filter==='all'?'true':filter==='irrelevant'?"o.qualification->>'category'='irrelevant'":filter==='failed'?"o.qualification_status='failed'":'o.status=$2';
  const args=['active','all','irrelevant','failed'].includes(filter)?[ws]:[ws,filter];
  // Revision fingerprints, confirmation candidates and worker leases stay server-side.
  const select=`SELECT o.id,o.source_id,o.post_url,o.original_text,o.author_name,o.author_id,o.comments,
-    o.posted_at,o.time_verified,o.qualification_status,o.qualification,o.score,o.error_code,o.status,
+    o.posted_at,o.time_verified,o.qualification_status,${requesterDeclined} AS contact_blocked,o.qualification,o.score,o.error_code,o.status,
     o.draft,o.notes,o.revision,o.lead_id,o.created_at,o.reviewed_at,o.event_at,o.event_discovered_at,
     s.name source_name,a.status alert_status,sp.actual_micros alert_cost_micros,a.cost_error_code alert_cost_error,
     (SELECT created_at FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind='acknowledged') acknowledged_at,
@@ -82,7 +83,13 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const allowance=await readAllowance(db,ws,settings),dailyUsed=allowance.daily/1e6;
  const health=await readHealth(db,ws,saved,settings,allowance);
  const connection=await connectionStatus(db,ws);
- for(const item of [...items,...(detail?[detail]:[])])item.alert_reason=explainAlert(item,health.alertGate,settings);
+ for(const item of [...items,...(detail?[detail]:[])]){
+   if(item.contact_blocked){
+     item.alert_reason='Contact declined or requester identity unverified. Do not contact.';
+     item.score=0;item.draft='';
+     if(item.qualification)item.qualification={...item.qualification,score:0,category:'irrelevant',suggestedComment:'',reason:item.alert_reason};
+   }else item.alert_reason=explainAlert(item,health.alertGate,settings);
+ }
 
  return {grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,dailyLimit:1.5,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
 });}
@@ -163,9 +170,9 @@ export async function salesEvent(c:DashboardContext,input:unknown) {
 export async function updateOpportunity(c:DashboardContext,input:unknown){const v=z.object({id:z.uuid(),revision:z.number().int(),status:z.enum(statuses).exclude(['converted']),draft:z.string().max(1200),notes:z.string().max(4000)}).parse(input);return transaction(async db=>{
  await access(db,c,'write');
  const r=await db.query(`WITH prev AS (
-   SELECT id,status FROM intelligence_opportunities
+   SELECT id,status,${requesterDeclined} blocked FROM intelligence_opportunities o
    WHERE workspace_id=$1 AND id=$2 AND revision=$3 AND status<>'converted' FOR UPDATE
- ) UPDATE intelligence_opportunities o SET status=$4,draft=$5,notes=$6,revision=o.revision+1,updated_at=now()
+ ) UPDATE intelligence_opportunities o SET status=$4,draft=CASE WHEN prev.blocked THEN o.draft ELSE $5 END,notes=$6,revision=o.revision+1,updated_at=now()
    FROM prev WHERE prev.id=o.id RETURNING prev.status previous_status`,[c.workspace.id,v.id,v.revision,v.status,v.draft,v.notes]);
  if(!r.rowCount)throw new AssistantError('conflict','This opportunity changed. Refresh before saving.',409);
  // Saving notes on a historical record must never manufacture a new outcome.

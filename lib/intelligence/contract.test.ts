@@ -15,6 +15,15 @@ describe('resolution and opt-out safeguards',()=>{
  const need={...raw.topComments[0],profileId:'42'};
  const edited={...need,text:closed};
  const blocked={score:0,category:'irrelevant',suggestedComment:'',assessment:{signal:'irrelevant',solutionFit:0,buyingIntent:0}};
+ it('honors a stored refusal even when a new request scores highly and has no closing words',()=>{
+   const text='Need a better workflow for our invoicing team.';
+   const p={...normalizePost({...raw,text,topComments:[]},source),postContactDeclined:true};
+   expect(qualification(optimistic(text),p,true)).toMatchObject(blocked);
+   const reply={...normalizePost({...raw,topComments:[{...need,text,profileId:'99'}]},source),postContactDeclined:true};
+   expect(qualification(optimistic(text,'88'),reply,true).score).toBe(99);
+   expect(qualification(optimistic(text,'88'),{...reply,declinedCommentIds:['88']},true)).toMatchObject(blocked);
+   expect(qualification(optimistic(text,'88'),{...reply,comments:[{...reply.comments[0],authorId:''}]},true)).toMatchObject(blocked);
+ });
  it.each([closed,'Update: we found someone!','EDIT — Position filled.','We no longer need help.',
    'Please do not contact me.','Thanks, no more DMs','Update: resolved','please stop messaging us'])(
   'suppresses optimistic assessment for direct and appended resolution %s',text=>{

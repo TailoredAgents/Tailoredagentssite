@@ -4,6 +4,7 @@ import { freshnessBlock, opportunityAlertText } from './freshness';
 import { metrics } from './metrics';
 import { collectionHold, monitoringWindow } from './adaptive';
 import { collectionCapacity } from './capacity';
+import { requesterDeclined } from './refusal';
 import { grokStatus } from './grok-handoff';
 import { allowanceDecision, REVIEW_PROTECTION, ALERT_PROTECTION, type Allowance } from './allowance';
 
@@ -124,10 +125,10 @@ export async function readHealth(
  count(*) FILTER(WHERE qualification_status='working') working,
  count(*) FILTER(WHERE qualification_status='failed') failed,
  count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'='irrelevant') rejected,
- count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant') relevant,
- count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant' AND score>=$2) matches,
+ count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant' AND NOT ${requesterDeclined}) relevant,
+ count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant' AND score>=$2 AND NOT ${requesterDeclined}) matches,
  count(*) FILTER(WHERE status='replied') replied,count(*) FILTER(WHERE status='converted') converted
- FROM intelligence_opportunities WHERE workspace_id=$1`,
+ FROM intelligence_opportunities o WHERE workspace_id=$1`,
       [ws, s.minimum_score],
     )
   ).rows[0];
@@ -150,8 +151,8 @@ export async function readHealth(
  LEFT JOIN LATERAL(SELECT count(*) FILTER(WHERE x.coverage='covered') covered,count(*) scans,sum(x.returned) returned,sum(x.new_posts) new_posts,sum(x.duplicate_posts) duplicates,sum(x.rejected) rejected_rows,sum(x.skipped) skipped
  FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id AND r.workspace_id=g.workspace_id WHERE x.source_id=g.id AND r.created_at>=now()-interval '7 days') sc ON true
  LEFT JOIN LATERAL(SELECT count(*) total,
- count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant') relevant,
- count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant' AND score>=$2) matches,
+ count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant' AND NOT ${requesterDeclined}) relevant,
+ count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'<>'irrelevant' AND score>=$2 AND NOT ${requesterDeclined}) matches,
  count(*) FILTER(WHERE qualification_status='completed' AND qualification->>'category'='irrelevant') rejected,
  count(*) FILTER(WHERE qualification_status='failed') failed,count(*) FILTER(WHERE qualification_status IN ('pending','working')) pending,
  count(*) FILTER(WHERE status='replied') replied,count(*) FILTER(WHERE status='converted') converted
