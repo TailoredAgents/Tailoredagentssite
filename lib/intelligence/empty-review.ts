@@ -1,0 +1,75 @@
+import 'server-only';
+import {getDatabasePool} from '@/lib/dashboard/db';
+import {lockSettings, transaction} from './service';
+import {readRunLog} from './provider';
+import {filteredWindow} from './filtered-window';
+
+// Inspect only the latest held receipt within this ongoing authorization.
+// No speculative replay of failed, partial, observation or old pilot work.
+const candidates = `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
+  r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
+  x.since_at AS since, x.source_id, g.url,
+  CASE WHEN x.recovery_of IS NULL THEN 1 ELSE prev.empty_step+1 END AS step,
+  EXISTS(SELECT 1 FROM intelligence_opportunities o
+    WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.time_verified
+      AND o.posted_at BETWEEN x.since_at AND r.created_at) AS missing
+ FROM intelligence_sources g
+ JOIN intelligence_settings s ON s.workspace_id=g.workspace_id
+ JOIN workspaces w ON w.id=g.workspace_id AND w.status='active'
+ JOIN intelligence_runs r ON r.id=g.coverage_hold AND r.workspace_id=g.workspace_id
+ JOIN intelligence_run_sources x ON x.run_id=r.id AND x.source_id=g.id
+ JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
+ LEFT JOIN intelligence_run_sources prev ON prev.run_id=x.recovery_of AND prev.source_id=x.source_id
+ WHERE s.enabled AND s.adaptive AND s.pilot_reviewed_at<=r.created_at AND s.provider_block IS NULL
+   AND g.enabled AND g.archived_at IS NULL AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+   AND g.watch_opened_at<=r.created_at AND g.last_dispatch_at=r.created_at
+   AND r.created_at BETWEEN now()-interval '4 hours' AND now()
+   AND r.start_receipt='accepted' AND r.status='completed' AND r.provider_status='SUCCEEDED'
+   AND r.error_code='collection_coverage_uncertain' AND r.requested_since IS NOT NULL
+   AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url))
+   AND r.dataset_total=r.item_offset AND r.dataset_total<500
+   AND r.billed_events->>'apify-actor-start'='1'
+   AND coalesce(r.billed_events->>'apify-default-dataset-item','0')=r.dataset_total::text
+   AND (SELECT sum(z.returned) FROM intelligence_run_sources z WHERE z.run_id=r.id)=r.dataset_total
+   AND (SELECT count(*) FROM intelligence_run_sources z WHERE z.run_id=r.id)=jsonb_array_length(r.source_snapshot)
+   AND sp.observation_id IS NULL AND sp.actual_micros>0 AND sp.actual_micros=sp.reserved_micros
+   AND sp.actual_micros<r.hold_micros*0.98
+   AND NOT EXISTS(SELECT 1 FROM intelligence_observations obs WHERE obs.workspace_id=r.workspace_id AND obs.closed_at IS NULL)
+   AND x.coverage='empty' AND x.returned=0 AND x.skipped=0 AND x.rejected=0 AND NOT x.access_issue
+   AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL AND x.since_at IS NOT NULL
+   AND x.empty_review IS NULL AND x.recovery_after IS NULL
+   AND (x.recovery_of IS NULL OR prev.empty_step IS NOT NULL)`;
+
+export async function reviewEmptyReceipt() {
+  if (!process.env.APIFY_API_TOKEN?.trim()) return;
+  const run=(await getDatabasePool().query(candidates+' ORDER BY r.created_at LIMIT 1')).rows[0];
+  if (!run) return;
+  // One bounded GET outside all locks. The compare-and-set below also handles
+  // a second worker, a new permission, or human corroboration during the read.
+  const log=await readRunLog(run.provider_id).catch(()=>null);
+  await transaction(async db=>{
+    await lockSettings(db,run.workspace_id);
+    const rows=(await db.query(candidates+`
+      AND r.id=$1 AND r.provider_id=$2 AND r.workspace_id=$3 ORDER BY g.id FOR UPDATE OF g,x`,
+      [run.id,run.provider_id,run.workspace_id])).rows;
+    for(const row of rows) {
+      const evidence=filteredWindow(log??'',row);
+      const reason=evidence.kind==='access'?'access':row.missing?'missing':
+        evidence.kind!=='filtered'?'unproven':row.step>2?'exhausted':'filtered';
+      // Keep the hold. Only the existing dispatch lease may consume this
+      // one-shot eligibility, under the usual per-batch reservation.
+      const result=await db.query(`UPDATE intelligence_run_sources x SET
+        empty_review=$3, access_issue=($3='access'), filtered_latest=$4,
+        empty_step=CASE WHEN $3='filtered' THEN $5::smallint END,
+        recovery_after=CASE WHEN $3='filtered' THEN r.created_at+
+          greatest(x.cadence_minutes,CASE WHEN $5::smallint=1 THEN 60 ELSE 180 END)*interval '1 minute' END
+        FROM intelligence_runs r WHERE r.id=x.run_id AND x.run_id=$1 AND x.source_id=$2
+          AND x.empty_review IS NULL RETURNING x.recovery_after`,
+        [row.id,row.source_id,reason,evidence.kind==='filtered'?evidence.latest:null,row.step]);
+      if (result.rows[0]?.recovery_after) await db.query(`UPDATE intelligence_sources
+        SET next_due_at=greatest(next_due_at,$3::timestamptz)
+        WHERE id=$1 AND coverage_hold=$2 AND approved_until>$3`,
+        [row.source_id,row.id,result.rows[0].recovery_after]);
+    }
+  });
+}

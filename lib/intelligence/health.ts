@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { recoverable } from './recovery';
 import { getTwilioConfiguration } from '@/lib/twilio/config';
 import { freshnessBlock, opportunityAlertText } from './freshness';
 import { metrics } from './metrics';
@@ -149,7 +150,8 @@ export async function readHealth(
   const groups = (
     await db.query(
       `SELECT g.id,g.name,g.enabled,g.coverage_hold,
- CASE WHEN g.enabled AND g.approved_until>now() AND g.watch_opened_at<=g.last_dispatch_at
+ (SELECT e.empty_review FROM intelligence_run_sources e WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) empty_review,
+ CASE WHEN g.enabled AND g.approved_until>now() AND g.coverage_hold IS NOT NULL AND ${recoverable('g',true)}
    THEN (SELECT x.recovery_after FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
          WHERE x.source_id=g.id AND x.run_id=g.coverage_hold AND r.created_at=g.last_dispatch_at
            AND x.recovery_after<g.approved_until) END recovery_at,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
@@ -182,6 +184,7 @@ export async function readHealth(
     id: r.id as string,
     name: r.name as string,
     core: r.research_rank != null,
+    researchRank: r.research_rank as number|null,
     enabled: r.enabled as boolean,
     authorized: enabledSources.includes(r.id),
     tier: r.tier as string,
@@ -189,6 +192,7 @@ export async function readHealth(
     depth: r.scan_depth as number | null,
     cadence: r.cadence_minutes as number | null,
     held: !!r.coverage_hold,
+    emptyReview: r.empty_review as string|null,
     recoveryAt: iso(r.recovery_at),
     coverage: r.coverage as string | null,
     covered: Number(r.covered),
@@ -229,7 +233,7 @@ export async function readHealth(
  sp.reserved_micros+coalesce(delta.reserved_micros,0) reserved_micros,
  r.depth,r.start_receipt,r.provider_status,r.build_ref,r.billed_events,r.requested_since,r.history_checked_at,r.hold_micros,
  (SELECT jsonb_agg(jsonb_build_object('name',g.name,'sourceId',g.id,'held',coalesce(g.coverage_hold=x.run_id AND g.enabled AND g.approved_until>now(),false),'quiet',x.quiet_verified_at IS NOT NULL,
-    'accessIssue',x.access_issue,'photos',cardinality(x.photo_ids),'beforeOpen',x.before_open,
+    'accessIssue',x.access_issue,'emptyReview',x.empty_review,'photos',cardinality(x.photo_ids),'beforeOpen',x.before_open,
     'recoveryAfter',CASE WHEN g.enabled AND g.approved_until>x.recovery_after AND g.last_dispatch_at=r.created_at AND g.watch_opened_at<=r.created_at THEN x.recovery_after END,
     'recovery',x.recovery_of IS NOT NULL,'outside',x.outside_textless,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
  FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
@@ -268,6 +272,7 @@ export async function readHealth(
       held: boolean;
       quiet: boolean;
       accessIssue: boolean;
+      emptyReview: string|null;
       photos: number;
       beforeOpen: number;
       recoveryAfter: string|null;
@@ -313,6 +318,8 @@ export async function readHealth(
       },
       adaptive,
       authorizedGroups: authorized.length,
+      schedulableGroups: schedulable.length,
+      latestCovered: authorized.filter(g=>!g.held && g.coverage==='covered').length,
       lastCoveredAt,
       pilot: !saved?.pilot_reviewed_at,
       pairUntil,

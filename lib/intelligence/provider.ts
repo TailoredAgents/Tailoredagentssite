@@ -12,9 +12,23 @@ export function qualificationInput(post:Post,focus:string){
  if(Buffer.byteLength(value(),'utf8')>50000)throw Error('qualification_input_too_large');return value();
 }
 export async function boundedJson(response:Response,max=2_000_000){
+ return JSON.parse(await boundedText(response,max));
+}
+async function boundedText(response:Response,max:number){
  if(!response.ok||!response.body)throw Error('provider_unavailable');const reader=response.body.getReader(),chunks:Uint8Array[]=[];let size=0;
  try{for(;;){const r=await reader.read();if(r.done)break;size+=r.value.length;if(size>max){await reader.cancel();throw Error('provider_response_too_large');}chunks.push(r.value);}}finally{reader.releaseLock();}
- return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+ return new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks));
+}
+// Only a completed, authenticated run. Never persist or print the log, which can include cursors.
+export async function readRunLog(id:string) {
+ const token=process.env.APIFY_API_TOKEN?.trim();
+ if(!token || !/^[A-Za-z0-9]{5,40}$/.test(id)) throw Error('invalid_log_request');
+ const response=await fetch('https://api.apify.com/v2/actor-runs/'+id+'/log',{
+   method:'GET',headers:{authorization:'Bearer '+token},redirect:'error',cache:'no-store',
+   signal:AbortSignal.timeout(3500),
+ });
+ if(response.status!==200){await response.body?.cancel();throw Error('incomplete_log');}
+ return boundedText(response,1_000_000);
 }
 export async function apify(path:string,body?:unknown,pagination=false){
  const token=process.env.APIFY_API_TOKEN?.trim();if(!token)throw new ApifyError(401);

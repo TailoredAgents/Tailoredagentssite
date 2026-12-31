@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Ongoing Social Opportunities** — [Filtered empty windows](SOCIAL_ROLLOUT.md#filtered-empty-windows) describes migration 0126. The scheduler can reserve up to two later checks for a positively identified filtered result under an existing active grant. An empty result never advances coverage. Research rank, permission, scheduling and verified coverage are separate. No permission, budget, outbound channel or historical checkpoint is changed by the migration. Verify actual behavior from live receipts after release.
+
 **Social Opportunities budget option** — [Owner spending limits](SOCIAL_ROLLOUT.md#owner-spending-limits) documents migration 0125 and a separate, inactive option for $12 per Eastern day and $250 per Eastern month. Normal limits remain $1.50 and up to $50. Neither the migration nor a budget decision starts monitoring, grants access, enables a second batch or changes delivery. Local verification provides no production approval.
 
 **Social Opportunities capacity option** — [Two serial batches](SOCIAL_ROLLOUT.md#two-serial-batches) describes a disabled-by-default worker option, its timing limits and preflight. It changes no allowance, authorization, watch deadline or delivery configuration. Local tests do not establish production throughput.

@@ -1,4 +1,5 @@
 import {ReviewFailure} from './review-error';
+const receiptLog=vi.hoisted(()=>vi.fn());
 import {observationPlan} from './observation-plan';
 import * as cadence from './adaptive';
 import {reconcileUndercharge} from './price-adjustment';
@@ -19,7 +20,7 @@ vi.mock('server-only',()=>({}));
 vi.mock('@/lib/dashboard/data',()=>({getOptionalDashboardContext:async()=>fixture.context}));
 vi.mock('@/lib/twilio/config',()=>({getTwilioConfiguration:()=>fixture.config,TWILIO_MESSAGE_SID:/^SM[0-9a-f]{32}$/i}));
 vi.mock('@/lib/twilio/provider',()=>({createSms:fixture.sms,fetchSms:fixture.fetchSms,fetchSmsCost:fixture.cost,TwilioProviderError:class extends Error{outcome='unknown';}}));
-vi.mock('./provider',()=>({startCollection:fixture.start,apify:fixture.apify,qualifyPost:fixture.qualify}));
+vi.mock('./provider',()=>({startCollection:fixture.start,apify:fixture.apify,qualifyPost:fixture.qualify,readRunLog:receiptLog}));
 import {workspace,saveSettings,source,updateOpportunity,prospect,transaction,reserve,defaults} from './service';
 import {runIntelligenceWorker,importPost} from './worker';
 import {runAlert,receiveIntelligenceAlertStatus} from './alerts';
@@ -1055,6 +1056,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
    });
  });
  describe('ongoing grant renewals',()=>{
+   beforeEach(()=>{receiptLog.mockReset();});
    it('uses the PostgreSQL day and serializes pending holds inside the effective combined cap',async()=>{
      await db.query("UPDATE intelligence_settings SET pilot_reviewed_at=now(),alerts_enabled=false WHERE workspace_id=$1",[ws]);
      const inside=(await db.query("SELECT now() >= '2026-12-30 18:24:05-05'::timestamptz AND clock_timestamp() < '2026-12-31 00:00:00-05'::timestamptz AS active")).rows[0].active;
@@ -1078,6 +1080,105 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        last_dispatch_at=now()-interval '8 hours'`);
    });
    const photo=()=>({...story(),text:null,photoCount:1});
+   const filteredLog=(id='12345')=>{
+     const time=new Date().toISOString(),old=new Date(Date.now()-12*3600000).toISOString();
+     return [
+       time+' ACTOR: Pulling container image of build build1234 from registry.',
+       time+' [GROUP_FEED] Group '+id+': fetched 15 post(s) covering '+old+' → '+old+', but none survived the active filter(s): newer-than=1 hour.',
+       time+' [GROUP_FEED] Processed 1/1 group(s).',
+       time+' Crawl finished.',
+       time+' [MAIN] Dataset item count: 0',
+       time+' [MAIN] zeroReason=filtered_out',
+     ].join('\n');
+   };
+   const emptyScan=async(i=1,log=filteredLog())=>{
+     const id='run1000'+i,defaultDatasetId='dataset1000'+i;
+     const bill={id,defaultDatasetId,status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',
+       eventUsage:{'apify-actor-start':{eventTotalUsd:.008}},usageTotalUsd:.008,
+       startedAt:new Date(Date.now()-65000).toISOString(),finishedAt:new Date(Date.now()-40000).toISOString(),
+       chargedEventCounts:{'apify-actor-start':1},buildId:'build1234'};
+     fixture.start.mockResolvedValueOnce(bill);
+     fixture.apify.mockResolvedValueOnce({data:bill}).mockResolvedValueOnce({data:{id:defaultDatasetId,actRunId:id,itemCount:0}})
+       .mockResolvedValueOnce(dataset([]));
+     receiptLog.mockResolvedValueOnce(log);
+     await runIntelligenceWorker();
+   };
+   it('defers a positively identified filtered empty without claiming quiet or coverage',async()=>{
+     await grant();
+     const old=await state();
+     await emptyScan();
+     const row=(await workspace(owner)).health.runs[0].groups[0];
+     expect(row).toMatchObject({coverage:'empty',quiet:false,held:true,returned:0});
+     expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+     expect(row.recoveryAfter).toBeTruthy();
+     expect(receiptLog).toHaveBeenCalledWith('run10001');
+     const get=async()=>await (await GET(new Request('http://localhost:3100/api/intelligence'))).json();
+     expect((await get()).health).toMatchObject({authorizedGroups:1,schedulableGroups:1,latestCovered:0});
+     expect(Date.parse(row.recoveryAfter!)).toBeGreaterThan(Date.now()+59*60000);
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     await recoverDue();
+     await emptyScan(2);
+     const second=(await get()).health.runs[0].groups[0];
+     expect(second).toMatchObject({coverage:'empty',recovery:true,held:true,quiet:false});
+     expect(Date.parse(second.recoveryAfter)).toBeGreaterThan(Date.now()+179*60000);
+     await recoverDue();
+     await emptyScan(3);
+     await recoverDue();
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(3);
+     expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+     expect((await get()).health).toMatchObject({authorizedGroups:1,schedulableGroups:0,latestCovered:0,
+       groups:[{held:true,emptyReview:'exhausted',recoveryAt:null}]});
+     expect((await workspace(owner)).used).toBeCloseTo(.024);
+     expect(fixture.qualify).not.toHaveBeenCalled();
+     expect(fixture.sms).not.toHaveBeenCalled();
+   });
+   it.each(['access','unavailable','partial','wrong group','unattributed','missing post','lost receipt','expired','budget','renewed','unknown cost'])('never spends again for filtered %s',async kind=>{
+     await grant();
+     if(kind==='missing post')await importPost(ws,src,story());
+     const log=filteredLog(kind==='wrong group'?'123456':'12345');
+     if(kind==='unavailable')receiptLog.mockRejectedValueOnce(Error('not available'));
+     await emptyScan(1,kind==='partial'?log.split('\n').slice(0,2).join('\n'):
+       kind==='access'?log+'\n'+new Date().toISOString()+' [GROUP_FEED] login wall for '+group:
+       kind==='unattributed'?log+'\n'+new Date().toISOString()+' access denied':log);
+     const held=await state();
+     if(kind==='lost receipt')await db.query("UPDATE intelligence_runs SET status='failed'");
+     if(kind==='unknown cost')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+     if(kind==='expired'||kind==='renewed')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+     if(kind==='renewed') await grant();
+     if(kind==='budget')await db.query('UPDATE intelligence_settings SET monthly_limit_micros=1');
+     await recoverDue();await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect((await state()).coverage_hold).toEqual(held.coverage_hold);
+     expect(held.coverage_hold).toBeTruthy();
+     if(kind==='access'||kind==='unattributed')expect((await workspace(owner)).health.runs[0].groups[0].accessIssue).toBe(true);
+     if(kind==='missing post')expect((await workspace(owner)).health.groups[0].emptyReview).toBe('missing');
+   });
+   it.each([true,false])('keeps strict quiet proof for a dated item in the wider actor interval (access warning %s)',async access=>{
+     await grant();
+     const old=await state();
+     const newest=new Date(Date.now()-45*60000).toISOString();
+     await importPost(ws,src,{...story(),time:newest});
+     await emptyScan(1,filteredLog()+(access?'\n'+new Date().toISOString()+' [GROUP_FEED] login wall for '+group:''));
+     const run=(await workspace(owner)).health.runs[0];
+     const submitted=await POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+       headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
+         operation:'confirmQuiet',runId:run.id,sourceId:src.id,providerId:'run10001',
+         newest,inspected:15,verified:true,
+       })}));
+     expect(submitted.status).toBe(409);
+     expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+     expect(run.groups[0]).toMatchObject({coverage:'empty',held:true,quiet:false,accessIssue:access});
+     await recoverDue();
+     await scan([{...story(),url:group+'posts/888/'}],2);
+     expect(fixture.start).toHaveBeenCalledTimes(access?1:2);
+     if(!access){
+       expect((await workspace(owner)).health.groups[0]).toMatchObject({coverage:'covered',held:false});
+       expect((await db.query('SELECT gap_from,recovery_of FROM intelligence_run_sources WHERE recovery_of IS NOT NULL')).rows)
+         .toEqual([{gap_from:old.checkpoint_at,recovery_of:run.id}]);
+     }
+   });
    const recoverDue=async()=>{
      // Compress the cooldown only. Leave the original checkpoint, run, permission and ledger intact.
      await db.query("UPDATE intelligence_run_sources SET recovery_after=now()-interval '1 minute' WHERE recovery_after IS NOT NULL");

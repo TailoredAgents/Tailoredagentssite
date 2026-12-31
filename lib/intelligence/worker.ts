@@ -9,6 +9,7 @@ import { type Post } from './contract';
 import { runAlert } from './alerts';
 import { reconcileSmsCosts } from './sms-costs';
 import { collect } from './collection';
+import { reviewEmptyReceipt } from './empty-review';
 import { twoSlots } from './serial-slots';
 import { sweepObservations, withinObservation } from './observation';
 import { prepareGrokHandoffs } from './grok-handoff';
@@ -165,6 +166,8 @@ async function workerPass(receipt?:string,after?:string) {
       .then(async staged => ({ staged, sent: await runGrokDelivery() }))
       .catch(() => null),
   ]);
+  // Active receipts and review or delivery take priority over inspecting old evidence.
+  if (!waiting) await reviewEmptyReceipt().catch(()=>console.warn('Empty receipt review unavailable. Source hold preserved.'));
   return {
     receipt: waiting,
     ...(firstBatch ? {firstBatch} : {}),

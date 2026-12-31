@@ -150,7 +150,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
             <h3>Collection</h3>
             <strong>
               {h.collectionBlock ||
-                `${h.groups.filter((g) => g.authorized && g.covered > 0).length} of ${h.authorizedGroups} approved groups covered in 7 days`}
+                `${h.latestCovered} covered on last check · ${h.schedulableGroups} scheduled · ${h.authorizedGroups} authorized`}
             </strong>
             <p>
               Next due {date(h.nextRunAt)}
@@ -159,7 +159,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                   <br />
                   {
                     h.groups.filter(
-                      (g) => g.authorized && g.due && Date.parse(g.due) < Date.parse(h.asOf) - 300000,
+                      (g) => g.authorized && (!g.held || g.recoveryAt) && g.due && Date.parse(g.due) < Date.parse(h.asOf) - 300000,
                     ).length
                   }{' '}
                   groups overdue by over 5 minutes
@@ -335,12 +335,18 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
             .map((g) => (
               <article key={g.id}>
                 <h3>{g.name}</h3>
+                {g.researchRank!=null && <p>Research rank #{g.researchRank}</p>}
                 <span>
                   {g.authorized ? g.tier : g.enabled ? 'Approval required' : 'Paused'} · {g.measured_scans}{' '}
                   measured scan attempts
                 </span>
                 <p>
                   {g.held && <strong>{g.recoveryAt ? `Coverage gap · one fresh check eligible ${date(g.recoveryAt)} · ` : 'Held for source review · '}</strong>}
+                  {g.held && g.emptyReview==='filtered' && 'Only older posts sampled. Coverage remains unknown. '}
+                  {g.held && g.emptyReview==='access' && 'Access warning. Verify normal access before resuming. '}
+                  {g.held && g.emptyReview==='unproven' && 'Check the provider receipt and group identity. '}
+                  {g.held && g.emptyReview==='missing' && 'A known post was missing. Check the source. '}
+                  {g.held && g.emptyReview==='exhausted' && 'Two fresh checks used. Verify the feed before resuming. '}
                   {g.covered} covered · latest {g.coverage?.replaceAll('_', ' ') || 'unmeasured'}
                   <br />
                   Last covered {date(g.lastCovered)}
@@ -466,7 +472,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                         : g.returned === 0
                           ? g.quiet ? ' · quiet verified by administrator, checkpoint unchanged' : ' · no returned rows, coverage unknown'
                           : ''}
-                      {data.admin && data.settings.enabled && g.held && !g.accessIssue && g.coverage==='empty' && !g.quiet &&
+                      {data.admin && data.settings.enabled && g.held && !g.accessIssue && g.emptyReview!=='missing' && g.coverage==='empty' && !g.quiet &&
                         <QuietReview runId={r.id} sourceId={g.sourceId} action={action}/>}
                     </li>
                   ))}

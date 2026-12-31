@@ -216,6 +216,9 @@ export async function confirmQuiet(c:DashboardContext,input:unknown) {
        AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>clock_timestamp()
        AND r.provider_id=$4 AND r.status='completed' AND r.provider_status='SUCCEEDED' AND sp.actual_micros>0
        AND NOT x.access_issue AND x.coverage='empty' AND x.returned=0 AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL
+       AND x.empty_review IS DISTINCT FROM 'missing'
+       AND NOT EXISTS (SELECT 1 FROM intelligence_opportunities known WHERE known.source_id=x.source_id
+          AND known.workspace_id=r.workspace_id AND known.time_verified AND known.posted_at BETWEEN x.since_at AND r.created_at)
        AND $5::timestamptz < least(x.since_at,r.created_at-r.lookback_hours*interval '1 hour')
      RETURNING g.next_due_at`,[ws,v.sourceId,v.runId,v.providerId,v.newest,!!s.pilot_reviewed_at]);
    if(!result.rowCount)throw fail();
