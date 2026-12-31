@@ -6,7 +6,7 @@ import * as holiday from './holiday';
 import {reconcileUndercharge} from './price-adjustment';
 const paid=(amount:number)=>({usageTotalUsd:amount,chargedEventCounts:{start:1},eventUsage:{start:{eventTotalUsd:amount}}});
 import {cohort} from './cohort';
-import {qualification} from './contract';
+import {qualification,normalizePost} from './contract';
 import {replaceCore} from './core-import';
 import {prepareGrokHandoffs} from './grok-handoff';
 import {manageGrok,runGrokDelivery} from './grok-delivery';
@@ -387,6 +387,27 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     await prepareGrokHandoffs(db);
     return post;
   }
+  it.each([
+    [65,0,1,'owner_need',0],[70,0,1,'owner_need',0],[74,100,1,'owner_need',0],
+    [75,0,1,'owner_need',1],[79,0,29,'owner_need',1],[79,100,31,'owner_need',0],
+    [79,100,1,'general_discussion',0],[79,100,1,'vendor_promotion',0],
+  ] as const)('audit fit %i intent %i age %i purpose %s',async(fit,intent,minutes,purpose,expected)=>{
+    await db.query("UPDATE intelligence_settings SET minimum_score=75,adaptive=true,pilot_reviewed_at=now(),alerts_enabled=false");
+    await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '1 hour'");
+    const text='My team spends every morning copying invoices between systems.';
+    const post={...story(),text,time:new Date(Date.now()-minutes*60000).toISOString()};
+    const result=qualification({...q,evidence:text,assessment:{...q.assessment,postPurpose:purpose,
+      confidence:'medium',solutionFit:fit,buyingIntent:intent,purposeEvidence:text}},normalizePost(post,group),true);
+    await importPost(ws,src,post);
+    await db.query(`UPDATE intelligence_opportunities SET qualification_status='completed',score=$1,qualification=$2,
+      reviewed_at=clock_timestamp(),event_at=posted_at,event_discovered_at=created_at,draft=$3`,
+      [result.score,JSON.stringify(result),result.suggestedComment]);
+    expect(await prepareGrokHandoffs(db)).toBe(expected);
+    expect(await prepareGrokHandoffs(db)).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fixture.start).not.toHaveBeenCalled();
+    expect(fixture.qualify).not.toHaveBeenCalled();
+  });
   async function manualPair(){
     await save();await test((await state()).revision!);
     const connection=await state();
@@ -694,6 +715,53 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
    it('does not promote a burst of pre-opening imports',async()=>{
      await scan(Array.from({length:5},(_,i)=>({...story(),time:new Date(Date.now()-1200000).toISOString(),url:group+'posts/'+(6000+i)+'/'})));
      expect((await pace()).quick).toBe(false);
+   });
+   it.each(['fresh','before opening','old receipt','gap','unsettled','denied','different watch','different source','over budget'])('remembers a clipped burst after a deeper complete check (%s)',async kind=>{
+     await db.query("UPDATE intelligence_sources SET checkpoint_at=now()-interval '60 minutes',watch_opened_at=now()-interval '2 hours'");
+     fixture.qualify.mockResolvedValue({qualification:{...q,score:50,assessment:{...q.assessment,solutionFit:50}},costMicros:1000});
+     const rows=Array.from({length:16},(_,i)=>({...story(),url:group+'posts/'+(8300+i)+'/'}));
+     if(kind==='before opening')await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '30 seconds'");
+     await scan(rows);
+     const first=(await workspace(owner)).health.runs[0];
+     expect(first.groups[0].coverage).toBe('limited');
+     expect((await db.query('SELECT new_posts-before_open AS n FROM intelligence_run_sources')).rows[0].n)
+       .toBe(kind==='before opening'?0:16);
+     if(kind==='old receipt')await db.query("UPDATE intelligence_runs SET created_at=now()-interval '50 minutes'");
+     if(kind==='gap')await db.query("UPDATE intelligence_run_sources SET since_at=since_at-interval '5 minutes'");
+     if(kind==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+     if(kind==='denied')await db.query('UPDATE intelligence_run_sources SET access_issue=true');
+     if(kind==='different watch')await db.query("UPDATE intelligence_sources SET watch_opened_at=now()");
+     if(kind==='different source'){
+       const id=randomUUID();
+       await db.query("INSERT INTO intelligence_sources(id,workspace_id,url,name) VALUES($1,$2,$3,'Other owners')",
+         [id,ws,group.replace('12345','343434')]);
+       await db.query("UPDATE intelligence_run_sources SET source_id=$1",[id]);
+     }
+     await db.query("UPDATE intelligence_sources SET next_due_at=now()-interval '1 minute'");
+     // Changing the watch or source removes the old depth history too.
+     const repeats=kind.startsWith('different')?10:16;
+     await scan([...rows.slice(0,repeats),{...story(),url:group+'posts/9911/'}],2);
+     const h=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+     expect(h.runs[0].groups[0]).toMatchObject({coverage:'covered',returned:repeats+1});
+     expect((await db.query('SELECT new_posts,duplicate_posts FROM intelligence_runs ORDER BY created_at DESC LIMIT 1')).rows[0])
+       .toMatchObject({new_posts:1,duplicate_posts:repeats});
+     expect(fixture.start).toHaveBeenCalledTimes(2);
+     expect(fixture.sms).not.toHaveBeenCalled();
+     const timing=await pace();
+     expect(timing.quick).toBe(['fresh','over budget'].includes(kind) && timing.daytime);
+     if(kind==='over budget'){
+       await db.query('UPDATE intelligence_settings SET monthly_limit_micros=40000');
+       await db.query("UPDATE intelligence_sources SET next_due_at=now()-interval '1 minute'");
+       await runIntelligenceWorker();
+       expect(fixture.start).toHaveBeenCalledTimes(2);
+     }
+     if(kind==='fresh' && timing.daytime){
+       await db.query("UPDATE intelligence_sources SET next_due_at=now()-interval '1 minute'");
+       await scan([rows[0]],3);
+       const feed=(await workspace(owner)).health.groups[0];
+       expect(feed.cadenceReason).toBe('Recent burst of new posts');
+       expect(fixture.start).toHaveBeenCalledTimes(3);
+     }
    });
    it('moves the next check forward after a current qualified need',async()=>{
      await scan([story()]);

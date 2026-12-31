@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Busy groups** — [Follow-up after a full scan](SOCIAL_ROLLOUT.md#follow-up-after-a-full-scan) explains how a deeper, complete check can retain evidence of a recent burst after duplicates are removed. Verify the next due time on a new qualifying sequence. The release does not reschedule historical scans.
+
 **December 31, 2026 · Mixed group results** — [Provider warnings](SOCIAL_ROLLOUT.md#returned-rows-and-provider-warnings) explains when a login screen on one group can coexist with an independently identified older sample from another. Check scheduled and verified counts separately. The warned group stays on hold.
 
 **December 31, 2026 · Late collection charges** — [Two serial batches](SOCIAL_ROLLOUT.md#two-serial-batches) describes how a normal worker that finishes the preceding interval’s clean run can use the remaining time for different due groups. A price check alone cannot start a scan. Measure real delay and the amount reserved separately from actual cost.

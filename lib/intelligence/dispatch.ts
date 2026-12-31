@@ -1,4 +1,5 @@
 import { recoverable } from './recovery';
+import { confirmedBurst } from './promote';
 import { twoSlots } from './serial-slots';
 import { requesterDeclined } from './refusal';
 import type { PoolClient } from 'pg';
@@ -185,7 +186,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
    count(DISTINCT (r.created_at AT TIME ZONE 'America/New_York')::date) FILTER(WHERE x.coverage='covered') covered_days,
    extract(epoch FROM (max(r.created_at) FILTER(WHERE x.coverage='covered') -
      min(r.created_at) FILTER(WHERE x.coverage='covered')))/3600 span_hours,
-   bool_or(x.coverage='covered' AND x.new_posts-x.before_open>=5 AND r.created_at>=now()-interval '45 minutes') surge,
+   bool_or(${confirmedBurst}) surge,
    count(*) FILTER(WHERE x.coverage='empty') empty,
    sum(x.new_posts-x.before_open) FILTER(WHERE x.coverage='covered') fresh,
    max(x.returned) FILTER(WHERE r.created_at>=now()-interval '24 hours') peak,

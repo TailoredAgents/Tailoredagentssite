@@ -1,5 +1,11 @@
 # Social Opportunities pilot preparation
 
+## Follow-up after a full scan
+
+When a group reaches its row limit, the next deeper scan may find mostly repeats. During an ongoing watch from 9 AM to 10 PM Eastern, the scheduler can bring the next ordinary check forward to the ten-minute slot once that deeper scan confirms coverage. Both scans must be within 45 minutes. The immediately preceding scan for the same group and watch must have settled within its reservation, hit the limit with at least five new posts since opening, and recorded no access warning, skipped rows or rejected rows for that group. The deeper check must cover the earlier interval, show at least five repeats and have no recorded gap or recovery link.
+
+Check the two source receipts, then the next due time in Performance & health. The earlier result stays limited. Repeats provide evidence of activity and do not count as new leads. The ordinary permission, spending and scheduling checks still apply. Existing due times stay in place until new evidence arrives. No manual run is needed.
+
 ## January 5 review
 
 For Tailored Agents only, the holiday exception runs from December 31, 2026 at 2:39:47 PM through the January 5, 2027 review at 1 PM Eastern, exclusive. The review time is an operating choice. There is no annual recurrence. Leave healthy feeds and private human review running. Compare real in-window activity, useful discussions, coverage gaps and cost at review.
