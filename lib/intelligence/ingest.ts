@@ -236,4 +236,5 @@ export async function finishReview(db:Writer,job:ReviewLease,q:Qualification) {
     await db.query(`UPDATE intelligence_opportunities SET qualification_status='pending',lease_token=NULL,lease_until=NULL,error_code=NULL
       WHERE id=$1 AND lease_token=$2 AND qualification_status='working' AND evidence_version<>$3`,[job.id,job.token,job.evidence_version]);
   }
+  return !!result.rowCount;
 }

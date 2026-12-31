@@ -24,7 +24,7 @@ describe('adaptive scan plan', () => {
       depth: 32,
     });
     expect(plan({ ...g, verified: 4, peak: 3 }).depth).toBe(8);
-    expect(plan({ ...g, verified: 6, newPosts: 1 }).cadence).toBe(45);
+    expect(plan({ ...g, verified: 6, newPosts: 1 }).cadence).toBe(10);
     expect(plan({ ...g, empty: 3 }).cadence).toBe(180);
     expect(plan({ ...g, tier: 'standard' }).cadence).toBe(60);
     expect(plan(g, new Date('2026-12-29T23:05:00Z')).cadence).toBe(60);
@@ -37,16 +37,31 @@ describe('adaptive scan plan', () => {
     expect(plan({...g,tier:'standard'},evening).cadence).toBe(180);
     expect(plan(g,new Date('2026-12-31T03:01:05Z')).cadence).toBe(60);
   });
-  it('starts conservative, then uses useful yield, actual outcomes and costs', () => {
+  it('starts conservative and never reduces cadence based on spending alone', () => {
     expect(plan({})).toMatchObject({ cadence: 60, hours: 1, depth: 8 });
     expect(plan({ tier: 'fast' })).toMatchObject({ cadence: 15, depth: 32 });
     expect(plan({ tier: 'slow' }).cadence).toBe(180);
     expect(plan({ useful: 3 }).cadence).toBe(15);
     expect(plan({ conversations: 1 }).cadence).toBe(10);
-    expect(plan({ verified: 6, newPosts: 15, estimatedMicros: 180000 }).cadence).toBe(180);
-    expect(plan({ verified: 7, newPosts: 2 }).cadence).toBe(180);
+    expect(plan({ verified: 6, newPosts: 15, estimatedMicros: 180000 }).cadence).toBe(60);
+    expect(plan({ verified: 7, newPosts: 2 }).cadence).toBe(60);
     expect(plan({ empty: 8 }).cadence).toBe(180);
     expect(plan({ empty: 8, verified: 2 }).cadence).toBe(60);
+  });
+  it('protects new sources and busy groups from a short or costly sample',()=>{
+    const fast={tier:'fast' as const,core:true,verified:6,newPosts:20,estimatedMicros:150000};
+    expect(plan(fast).cadence).toBe(10);
+    const quiet={...fast,verified:20,newPosts:2,coveredDays:3,spanHours:48};
+    expect(plan({...quiet,spanHours:47}).cadence).toBe(10);
+    expect(plan({...quiet,coveredDays:2}).cadence).toBe(10);
+    expect(plan({...quiet,newPosts:40}).cadence).toBe(10);
+    expect(plan(quiet).cadence).toBe(30);
+    expect(plan({...quiet,tier:'standard'}).cadence).toBe(120);
+    expect(plan({...quiet,useful:1}).cadence).toBe(10);
+    expect(plan({...quiet,tier:'slow',surge:true}).cadence).toBe(10);
+    expect(plan({...quiet,tier:'slow',recentNeed:true}).cadence).toBe(10);
+    expect(plan({...quiet,recentNeed:true},new Date('2026-12-31T00:30:00Z')).cadence).toBe(10);
+    expect(plan({...quiet,surge:true},new Date('2026-12-31T04:30:00Z')).cadence).toBe(60);
   });
   it('protects bursts from the recorded 14 and 15 post peaks and grows clipped windows', () => {
     for (const peak of [14, 15]) expect(plan({ peak }).depth).toBe(32);

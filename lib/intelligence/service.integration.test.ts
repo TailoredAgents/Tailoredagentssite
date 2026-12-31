@@ -661,6 +661,34 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   fixture.apify.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce(dataset(rows));
   await runIntelligenceWorker();
  }
+ describe('ongoing pace',()=>{
+   beforeEach(async()=>{
+     await db.query("UPDATE intelligence_settings SET adaptive=true,pilot_reviewed_at=now(),alerts_enabled=false");
+     await db.query("UPDATE intelligence_sources SET tier='standard',watch_opened_at=now()-interval '10 minutes'");
+   });
+   const pace=async()=>(await db.query(`SELECT next_due_at<=last_dispatch_at+interval '10 minutes' quick,
+     extract(hour FROM now() AT TIME ZONE 'America/New_York') BETWEEN 9 AND 21 daytime
+     FROM intelligence_sources WHERE id=$1`,[src.id])).rows[0];
+   it('brings a covered burst forward without making a second start or claiming pre-opening activity',async()=>{
+     await scan(Array.from({length:5},(_,i)=>({...story(),url:group+'posts/'+(5000+i)+'/'})));
+     const state=await pace();
+     expect(state.quick).toBe(state.daytime);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     const feed=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health.groups[0];
+     expect(feed.cadenceReason).toMatch(/Assigned priority|Off-hours/);
+   });
+   it('does not promote a burst of pre-opening imports',async()=>{
+     await scan(Array.from({length:5},(_,i)=>({...story(),time:new Date(Date.now()-1200000).toISOString(),url:group+'posts/'+(6000+i)+'/'})));
+     expect((await pace()).quick).toBe(false);
+   });
+   it('moves the next check forward after a current qualified need',async()=>{
+     await scan([story()]);
+     await runIntelligenceWorker();
+     const state=await pace();
+     expect(state.quick).toBe(state.daytime);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+ });
  describe('timed observation',()=>{
    afterEach(()=>vi.restoreAllMocks());
    const send=(input:unknown)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
@@ -1108,6 +1136,71 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      receiptLog.mockResolvedValueOnce(log);
      await runIntelligenceWorker();
    };
+   describe('owner reviewed additions',()=>{
+     const revision=randomUUID(),newGroup={name:'New owners',url:group.replace('12345','98765'),previous:null,tier:'standard'};
+     const prior=()=>({name:'Synthetic group',url:src.url,tier:'standard',previous:{id:src.id,provider:'run10001'}});
+     const submit=(groups:unknown[],changes={})=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+       headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
+       operation:'authorizeGroups',groups,revision,reference:'Synthetic owner permission',publicAndAuthorized:true,
+       approvePaidCollection:true,verifiedDistinct:true,until:new Date(Date.now()+86400000).toISOString(),...changes})}));
+     beforeEach(async()=>{await db.query('UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1',[revision]);});
+     async function expired(){
+       await grant();await emptyScan();
+       await db.query('UPDATE intelligence_run_sources SET empty_review=NULL,recovery_after=NULL,filtered_latest=NULL,empty_step=NULL');
+       await source(owner,{id:src.id,name:'Synthetic group',url:src.url,enabled:false});
+       receiptLog.mockReset();
+     }
+     it('preserves a gap and grants only one prospective check after a verified renewal',async()=>{
+       await expired();
+       const old=await state();
+       receiptLog.mockResolvedValueOnce(filteredLog());
+       expect((await submit([prior()])).status).toBe(200);
+       expect(await state()).toEqual(old);
+       expect((await workspace(owner)).health).toMatchObject({authorizedGroups:1,schedulableGroups:1,latestCovered:0});
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       await emptyScan(2);
+       expect(fixture.start).toHaveBeenCalledTimes(2);
+       expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+       expect((await workspace(owner)).health).toMatchObject({schedulableGroups:0,latestCovered:0});
+       expect((await submit([prior()])).status).toBe(409);
+     });
+     it('resumes ordinary scheduling only when the prospective window was actually covered',async()=>{
+       await expired();
+       receiptLog.mockResolvedValueOnce(filteredLog());
+       expect((await submit([prior()])).status).toBe(200);
+       await emptyScan(2,'',[story()]);
+       const h=(await workspace(owner)).health;
+       expect(h).toMatchObject({authorizedGroups:1,latestCovered:1,schedulableGroups:1});
+       expect(h.groups[0]).toMatchObject({held:false,gaps:expect.any(Number)});
+       expect(h.groups[0].gaps).toBeGreaterThan(0);
+       expect(fixture.start).toHaveBeenCalledTimes(2);
+     });
+     it('rejects login warnings, unknown charges and conflicting aliases without partial grants',async()=>{
+       await expired();
+       receiptLog.mockResolvedValueOnce(filteredLog()+'\n'+new Date().toISOString()+' login wall');
+       expect((await submit([newGroup,prior()])).status).toBe(409);
+       receiptLog.mockResolvedValueOnce(filteredLog('87654'));
+       expect((await submit([newGroup,prior()])).status).toBe(409);
+       await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+       expect((await submit([prior()])).status).toBe(409);
+       expect((await workspace(owner)).sources).toHaveLength(1);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+     });
+     it('validates the owner, approval, limits and atomic duplicate handling at the route',async()=>{
+       fixture.context=member;expect((await submit([newGroup])).status).toBe(403);fixture.context=owner;
+       expect((await submit([newGroup],{approvePaidCollection:false})).status).toBe(400);
+       expect((await submit([newGroup],{revision:randomUUID()})).status).toBe(409);
+       expect((await submit([newGroup,{...newGroup,url:src.url,name:'Different'}])).status).toBe(409);
+       expect((await submit([{...newGroup,url:group.replace('12345','30317457767')}])).status).toBe(409);
+       const groups=Array.from({length:20},(_,i)=>({...newGroup,name:'Fictional '+i,url:group.replace('12345',String(90000+i))}));
+       expect((await submit([...groups,newGroup])).status).toBe(400);
+       const results=await Promise.all([submit(groups),submit(groups)]);
+       expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+       expect((await workspace(owner)).sources).toHaveLength(21);
+       expect((await workspace(owner)).health.authorizedGroups).toBe(20);
+       expect(fixture.start).not.toHaveBeenCalled();
+     });
+   });
    it.each(['photo','unknown','denied','orphan'])('isolates a %s in a mixed filtered batch without treating unproven rejection as a photo',async kind=>{
      await grant();
      const extra=async(slug:string)=>{

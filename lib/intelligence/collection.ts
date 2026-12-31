@@ -10,6 +10,7 @@ import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationT
 import { accessIssue } from './recovery';
 import { importPost, importReplies } from './ingest';
 import { lease, windowFor, type Job, type Source } from './dispatch';
+import {promoteNextSlot} from './promote';
 
 const providerId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9]{5,40}$/.test(v);
 const urls = (job: Job) => job.source_snapshot.map((g) => g.url);
@@ -481,6 +482,8 @@ async function page(job: Job) {
     AND (g.checkpoint_at IS NULL OR g.checkpoint_at<r.created_at)`,
         [job.id, covered],
       );
+      if (settings.adaptive && settings.pilot_reviewed_at && !partial && covered.length && total>=5)
+        await promoteNextSlot(db,job.workspace_id,{run:job.id});
     }
     await db.query(
       `UPDATE intelligence_runs SET dataset_total=$9,item_offset=item_offset+$3,imported=imported+$4,status=$5,error_code=coalesce($6,error_code),

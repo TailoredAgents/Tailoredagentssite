@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { getDatabasePool } from '@/lib/dashboard/db';
 import { transaction, reserve, lockSettings } from './service';
 import { ReviewFailure } from './review-error';
+import {promoteNextSlot} from './promote';
 import { qualifyPost } from './provider';
 import { refusalProjection } from './refusal';
 import { type Post } from './contract';
@@ -78,7 +79,7 @@ async function qualify(receipt?:string) {
     const result = await qualifyPost(p, job.focus),
       q = result.qualification;
     await transaction(async (db) => {
-      await lockSettings(db, job.workspace_id);
+      const settings=await lockSettings(db, job.workspace_id);
       if (result.costMicros !== null) {
         await db.query('UPDATE intelligence_spend SET reserved_micros=$2,actual_micros=$2 WHERE id=$1', [
           job.spend,
@@ -89,7 +90,8 @@ async function qualify(receipt?:string) {
             job.workspace_id,
           ]);
       }
-      await finishReview(db, job, q);
+      if (await finishReview(db, job, q) && settings.adaptive && settings.pilot_reviewed_at && q.score>=settings.minimum_score)
+        await promoteNextSlot(db,job.workspace_id,{post:job.id});
     });
   } catch (error) {
     const code=error instanceof ReviewFailure ? error.code : 'qualification_failed';

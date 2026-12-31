@@ -150,6 +150,8 @@ export async function readHealth(
   const groups = (
     await db.query(
       `SELECT g.id,g.name,g.enabled,g.coverage_hold,
+ (SELECT item->>'reason' FROM intelligence_runs r CROSS JOIN LATERAL jsonb_array_elements(r.source_snapshot) item
+   WHERE r.workspace_id=g.workspace_id AND r.created_at=g.last_dispatch_at AND item->>'id'=g.id::text LIMIT 1) cadence_reason,
  (SELECT e.empty_review FROM intelligence_run_sources e WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) empty_review,
  CASE WHEN g.enabled AND g.approved_until>now() AND g.coverage_hold IS NOT NULL AND ${recoverable('g',true)}
    THEN (SELECT x.recovery_after FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
@@ -191,6 +193,7 @@ export async function readHealth(
     due: iso(r.next_due_at),
     depth: r.scan_depth as number | null,
     cadence: r.cadence_minutes as number | null,
+    cadenceReason: r.cadence_reason as string|null,
     held: !!r.coverage_hold,
     emptyReview: r.empty_review as string|null,
     recoveryAt: iso(r.recovery_at),
@@ -234,7 +237,7 @@ export async function readHealth(
  r.depth,r.start_receipt,r.provider_status,r.build_ref,r.billed_events,r.requested_since,r.history_checked_at,r.hold_micros,
  (SELECT jsonb_agg(jsonb_build_object('name',g.name,'sourceId',g.id,'held',coalesce(g.coverage_hold=x.run_id AND g.enabled AND g.approved_until>now(),false),'quiet',x.quiet_verified_at IS NOT NULL,
     'accessIssue',x.access_issue,'emptyReview',x.empty_review,'photos',cardinality(x.photo_ids),'beforeOpen',x.before_open,
-    'recoveryAfter',CASE WHEN g.enabled AND g.approved_until>x.recovery_after AND g.last_dispatch_at=r.created_at AND g.watch_opened_at<=r.created_at THEN x.recovery_after END,
+    'recoveryAfter',CASE WHEN g.enabled AND g.approved_until>x.recovery_after AND g.last_dispatch_at=r.created_at AND (g.watch_opened_at<=r.created_at OR g.watch_opened_at=x.recovery_after) THEN x.recovery_after END,
     'recovery',x.recovery_of IS NOT NULL,'outside',x.outside_textless,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
  FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
  LEFT JOIN intelligence_spend delta ON delta.adjusts_spend_id=sp.id

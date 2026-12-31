@@ -14,7 +14,10 @@ export function recoverable(source: string, scheduled=false) {
     JOIN intelligence_spend charge ON charge.id=prev.spend_id
     WHERE prior.source_id=${source}.id AND prior.run_id=${source}.coverage_hold
       AND prev.workspace_id=${source}.workspace_id AND prev.created_at=${source}.last_dispatch_at
-      AND ${source}.watch_opened_at<=prev.created_at AND prior.recovery_after<${source}.approved_until
+      AND (${source}.watch_opened_at<=prev.created_at OR
+        (prior.coverage='empty' AND prior.recovery_of IS NULL AND prior.empty_review='filtered'
+          AND prior.recovery_after=${source}.watch_opened_at))
+      AND prior.recovery_after<${source}.approved_until
       ${scheduled ? '' : 'AND prior.recovery_after<=now()'}
       AND prev.status='completed' AND prev.provider_status='SUCCEEDED'
       AND charge.observation_id IS NULL AND charge.actual_micros>0

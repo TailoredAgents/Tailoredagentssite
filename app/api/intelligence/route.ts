@@ -6,6 +6,7 @@ import {workspace,changeBudget,saveSettings,source,updateOpportunity,prospect,se
 import {statuses} from '@/lib/intelligence/contract';
 import {manageGrok} from '@/lib/intelligence/grok-delivery';
 import {replaceCore} from '@/lib/intelligence/core-import';
+import {authorizeGroups} from '@/lib/intelligence/group-approval';
 import {startBatchPilot} from '@/lib/intelligence/batch-pilot';
 import {manageObservation} from '@/lib/intelligence/observation-actions';
 export const runtime='nodejs';
@@ -21,6 +22,7 @@ export async function POST(request:Request){return endpoint(async()=>{checkOrigi
  else if(v.operation==='settings')await saveSettings(c,v);
  else if(v.operation==='source')await source(c,v);
  else if(v.operation==='authorizeSource')await authorizeSource(c,v);
+ else if(v.operation==='authorizeGroups')await authorizeGroups(c,v);
  else if(v.operation==='confirmQuiet')await confirmQuiet(c,v);
  else if(v.operation==='resumeProvider')await resumeProvider(c,v);
  else if(v.operation==='startBatchPilot'||v.operation==='startCohort')await startBatchPilot(c,v);

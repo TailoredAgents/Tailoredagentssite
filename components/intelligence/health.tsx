@@ -359,6 +359,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                   <p>
                     {g.cadence ? g.cadence + ' min cadence' : g.depth ? 'Daytime schedule' : 'Awaiting dispatch'} ·{' '}
                     {g.depth ? g.depth + ' posts per scan' : 'Depth pending'}
+                    {g.cadenceReason && <> · {g.cadenceReason}</>}
                     <br />
                     Next due {date(h.adaptive ? g.due : h.nextRunAt)}
                   </p>

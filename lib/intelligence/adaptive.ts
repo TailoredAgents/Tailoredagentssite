@@ -3,12 +3,16 @@ export type Evidence = {
   tier: Tier;
   core?: boolean;
   verified: number;
+  coveredDays?: number;
+  spanHours?: number;
+  surge?: boolean;
+  recentNeed?: boolean;
   newPosts: number;
   peak: number;
   clipped: boolean;
   useful: number;
   conversations: number;
-  estimatedMicros: number;
+  estimatedMicros?: number;
   empty: number;
   checkpoint: Date | null;
   first: Date | null;
@@ -52,35 +56,38 @@ export function monitoringWindow(g: Pick<Evidence, 'first' | 'checkpoint' | 'res
 
 export function adaptiveDecision(g: Evidence, now: Date) {
   const productive = g.conversations > 0 || g.useful >= 3;
-  const lowReturn =
-    g.conversations === 0 &&
-    g.useful === 0 &&
-    g.verified >= 6 &&
-    (g.newPosts <= 2 || g.estimatedMicros >= 150000);
+  // Price is enforced at reservation. It is not evidence of low demand.
+  const boost = !!(g.surge || g.recentNeed);
+  const lowReturn = !g.conversations && !g.useful && !boost &&
+    g.verified >= 12 && (g.coveredDays ?? 0) >= 3 && (g.spanHours ?? 0) >= 48 && g.newPosts <= 2;
   const baseline = g.tier === 'fast' ? 15 : g.tier === 'slow' ? 180 : 60;
-  // A staffed fast source has two five-minute slots per cycle. In the
-  // evening, require actual useful yield or repeated substantial volume.
+  // Preserve fast evening coverage for productive groups.
   const hour = Number(clock.format(now));
-  const evening = hour >= 18 && hour < 22 && g.verified >= 2 &&
-    (productive || (g.peak >= 5 && g.newPosts >= 8 && g.useful > 0));
+  const evening = hour >= 18 && hour < 22 && (productive || g.useful > 0);
   const fastCore = g.tier === 'fast' && !lowReturn &&
-    ((staffed(now) && (g.core || productive)) || evening);
+    ((staffed(now) && (g.core || productive || g.useful>0)) || evening);
   const normal = staffed(now)
     ? productive
       ? g.conversations
         ? 10
         : 15
       : lowReturn
-        ? Math.min(360, baseline * 3)
+        ? Math.min(360, baseline * 2)
         : baseline
-    : productive || g.tier === 'fast'
+    : productive || boost || g.tier === 'fast'
       ? 60
       : g.tier === 'standard'
         ? 180
         : 360;
   // Back off repeated unconfirmed reads without calling those groups quiet.
-  const cadence =
-    !productive && g.empty >= 3 && g.verified === 0 ? Math.max(180, normal) : fastCore ? 10 : normal;
+  const backoff = !productive && !boost && !g.useful && g.empty >= 3 && g.verified === 0;
+  const accelerated = boost && hour>=9 && hour<22;
+  const cadence = backoff ? Math.max(180, normal) : accelerated || fastCore ? 10 : normal;
+  const reason = backoff ? 'Repeated unverified windows' :
+    accelerated ? g.recentNeed ? 'Recent qualified need' : 'Recent burst of new posts' :
+    !staffed(now) && !fastCore ? 'Off-hours schedule' :
+    lowReturn ? 'At most two new posts over three or more covered days' :
+    productive || fastCore && g.useful ? 'Useful discussions or sales activity' : 'Assigned priority';
   const window = monitoringWindow(g, now);
   const hours = window.hours;
   const need = Math.max(
@@ -91,12 +98,12 @@ export function adaptiveDecision(g: Evidence, now: Date) {
   const depth = [8, 16, 32, 64, 100].find((n) => n >= need) ?? 100;
   const due = nextDue(now, cadence);
   // Absorb seconds of cron jitter without rounding the coverage checkpoint.
-  if (cadence === 10 || (g.tier === 'fast' && cadence === 60)) {
+  if (cadence <= 15 || (g.tier === 'fast' && cadence === 60)) {
     // A 09:01 invocation is the 09:00 slot. Avoid sliding its next check
     // out to 09:15. Never schedule faster than one slot.
     due.setUTCMinutes(Math.floor(due.getUTCMinutes()/5)*5,0,0);
   }
-  return { cadence, nextDue: due, depth, ...window };
+  return { cadence, reason, nextDue: due, depth, ...window };
 }
 // This is a hard pre-authorization, not a price prediction. The runtime ledger
 // only settles the authenticated cost. Keep space for startup and comment events.

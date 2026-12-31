@@ -6,7 +6,7 @@ import {filteredWindow} from './filtered-window';
 
 // Inspect only the latest held receipt within this ongoing authorization.
 // No speculative replay of failed, partial, observation or old pilot work.
-const candidates = `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
+export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
   x.since_at AS since, x.source_id, g.url,
   CASE WHEN x.recovery_of IS NULL THEN 1 ELSE prev.empty_step+1 END AS step,
@@ -21,9 +21,12 @@ const candidates = `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS b
  JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
  LEFT JOIN intelligence_run_sources prev ON prev.run_id=x.recovery_of AND prev.source_id=x.source_id
  WHERE s.enabled AND s.adaptive AND s.pilot_reviewed_at<=r.created_at AND s.provider_block IS NULL
-   AND g.enabled AND g.archived_at IS NULL AND g.approval_ref IS NOT NULL AND g.approved_until>now()
-   AND g.watch_opened_at<=r.created_at AND g.last_dispatch_at=r.created_at
-   AND r.created_at BETWEEN now()-interval '4 hours' AND now()
+   AND g.archived_at IS NULL AND g.last_dispatch_at=r.created_at
+   AND ${renewal ? `NOT g.enabled AND g.approval_ref IS NULL AND g.approved_until IS NULL
+     AND x.recovery_of IS NULL AND r.created_at<now() AND r.error_code='collection_coverage_uncertain'` :
+     `g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+     AND g.watch_opened_at<=r.created_at AND r.created_at BETWEEN now()-interval '4 hours' AND now()
+     AND prev.recovery_after IS DISTINCT FROM g.watch_opened_at`}
    AND r.start_receipt='accepted' AND r.status='completed' AND r.provider_status='SUCCEEDED'
    AND r.requested_since IS NOT NULL
    -- A sibling's textless photo can set the run warning. Require every
@@ -50,6 +53,7 @@ const candidates = `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS b
    AND (x.recovery_of IS NULL OR prev.empty_step IS NOT NULL)`;
 
 export async function reviewEmptyReceipt() {
+  const candidates=filteredCandidates();
   if (!process.env.APIFY_API_TOKEN?.trim()) return;
   const run=(await getDatabasePool().query(candidates+' ORDER BY r.created_at LIMIT 1')).rows[0];
   if (!run) return;

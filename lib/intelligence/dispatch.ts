@@ -169,20 +169,26 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
  ) SELECT g.*,m.*,q.* FROM due g
  LEFT JOIN LATERAL (
    SELECT count(*) FILTER(WHERE x.coverage='covered') verified,
+   count(DISTINCT (r.created_at AT TIME ZONE 'America/New_York')::date) FILTER(WHERE x.coverage='covered') covered_days,
+   extract(epoch FROM (max(r.created_at) FILTER(WHERE x.coverage='covered') -
+     min(r.created_at) FILTER(WHERE x.coverage='covered')))/3600 span_hours,
+   bool_or(x.coverage='covered' AND x.new_posts-x.before_open>=5 AND r.created_at>=now()-interval '45 minutes') surge,
    count(*) FILTER(WHERE x.coverage='empty') empty,
    sum(x.new_posts-x.before_open) FILTER(WHERE x.coverage='covered') fresh,
    max(x.returned) FILTER(WHERE r.created_at>=now()-interval '24 hours') peak,
-   bool_or(x.coverage='limited' AND r.created_at>=now()-interval '6 hours') clipped,
-   sum((sp.actual_micros+coalesce(delta.actual_micros,0))/greatest(1,jsonb_array_length(r.source_snapshot))) micros
+   bool_or(x.coverage='limited' AND r.created_at>=now()-interval '6 hours') clipped
    FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
-   JOIN intelligence_spend sp ON r.spend_id=sp.id
-   LEFT JOIN intelligence_spend delta ON delta.adjusts_spend_id=sp.id
-   WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id AND r.created_at>=now()-interval '7 days'
+   WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id
+     AND r.created_at>=greatest(g.watch_opened_at,now()-interval '7 days')
  ) m ON true LEFT JOIN LATERAL (
-   SELECT count(*) FILTER(WHERE o.score>=$3 AND o.qualification_status='completed' AND o.status<>'dismissed'
-    AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request')) useful,
+   SELECT count(*) FILTER(WHERE qualified) useful,
+   bool_or(qualified AND o.event_at>=now()-interval '60 minutes') recent_need,
    count(*) FILTER(WHERE EXISTS(SELECT 1 FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind IN ('replied','booked','met','converted'))) conversations
-   FROM intelligence_opportunities o WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.created_at>=now()-interval '7 days'
+   FROM intelligence_opportunities o CROSS JOIN LATERAL (SELECT
+     o.score>=$3 AND o.qualification_status='completed' AND o.status NOT IN ('dismissed','converted')
+     AND o.event_at BETWEEN greatest(g.watch_opened_at,now()-interval '7 days') AND now()
+     AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request') AS qualified) signal
+   WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND greatest(o.created_at,o.event_at)>=now()-interval '7 days'
  ) q ON true ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
       [ws, s.adaptive, s.minimum_score, !!s.adaptive && !pilot, after ?? null],
     )
@@ -205,13 +211,16 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
         tier: g.tier,
         core: g.research_rank != null,
         verified: Number(g.verified),
+        coveredDays: Number(g.covered_days),
+        spanHours: Number(g.span_hours),
+        surge: !!g.surge,
+        recentNeed: !!g.recent_need,
         empty: Number(g.empty),
         newPosts: Number(g.fresh),
         peak: Number(g.peak),
         clipped: !!g.clipped,
         useful: Number(g.useful),
         conversations: Number(g.conversations),
-        estimatedMicros: Number(g.micros),
         checkpoint: g.checkpoint_at,
         first: g.first_window_at,
         restart: g.coverage_hold ? boundary : cohort && (!g.restart_since || g.restart_since<boundary) ? boundary : g.restart_since,
@@ -276,7 +285,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   }
   const since = s.adaptive ? new Date(Math.min(...selected.map((g) => g.since.getTime()))) : null;
   const id = randomUUID(),
-    sources = selected.map(({ id, url }) => ({ id, url }));
+    sources = selected.map(({ id, url, reason }) => s.adaptive ? { id, url, reason } : { id, url });
   const result = await db.query(
     `INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,lease_token,lease_until,lookback_hours,new_posts,duplicate_posts,requested_since,depth,hold_micros)
  VALUES($1,$2,$3,$4::jsonb,$5,now()+interval '2 minutes',$6,0,0,$7,$8,$9) RETURNING *`,
