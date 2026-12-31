@@ -25,7 +25,16 @@ const candidates = `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS b
    AND g.watch_opened_at<=r.created_at AND g.last_dispatch_at=r.created_at
    AND r.created_at BETWEEN now()-interval '4 hours' AND now()
    AND r.start_receipt='accepted' AND r.status='completed' AND r.provider_status='SUCCEEDED'
-   AND r.error_code='collection_coverage_uncertain' AND r.requested_since IS NOT NULL
+   AND r.requested_since IS NOT NULL
+   -- A sibling's textless photo can set the run warning. Require every
+   -- rejected item to be accounted for on a different, identified source.
+   AND (r.error_code='collection_coverage_uncertain' OR
+     (r.error_code='some_rows_rejected' AND EXISTS (
+       SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND sib.source_id<>g.id AND sib.rejected>0
+     ) AND NOT EXISTS (
+       SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND sib.rejected>0
+       AND (sib.access_issue OR sib.rejected<>cardinality(sib.photo_ids) OR sib.rejected<>sib.missing_text)
+     )))
    AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url))
    AND r.dataset_total=r.item_offset AND r.dataset_total<500
    AND r.billed_events->>'apify-actor-start'='1'

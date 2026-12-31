@@ -1091,18 +1091,53 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        time+' [MAIN] zeroReason=filtered_out',
      ].join('\n');
    };
-   const emptyScan=async(i=1,log=filteredLog())=>{
+   const emptyScan=async(i=1,log=filteredLog(),rows:unknown[]=[])=>{
      const id='run1000'+i,defaultDatasetId='dataset1000'+i;
      const bill={id,defaultDatasetId,status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',
        eventUsage:{'apify-actor-start':{eventTotalUsd:.008}},usageTotalUsd:.008,
        startedAt:new Date(Date.now()-65000).toISOString(),finishedAt:new Date(Date.now()-40000).toISOString(),
        chargedEventCounts:{'apify-actor-start':1},buildId:'build1234'};
+     if(rows.length)Object.assign(bill,{
+       usageTotalUsd:.008+rows.length*.0015,
+       chargedEventCounts:{...bill.chargedEventCounts,'apify-default-dataset-item':rows.length},
+       eventUsage:{...bill.eventUsage,'apify-default-dataset-item':{eventTotalUsd:rows.length*.0015}},
+     });
      fixture.start.mockResolvedValueOnce(bill);
-     fixture.apify.mockResolvedValueOnce({data:bill}).mockResolvedValueOnce({data:{id:defaultDatasetId,actRunId:id,itemCount:0}})
-       .mockResolvedValueOnce(dataset([]));
+     fixture.apify.mockResolvedValueOnce({data:bill}).mockResolvedValueOnce({data:{id:defaultDatasetId,actRunId:id,itemCount:rows.length}})
+       .mockResolvedValueOnce(dataset(rows));
      receiptLog.mockResolvedValueOnce(log);
      await runIntelligenceWorker();
    };
+   it.each(['photo','unknown','denied','orphan'])('isolates a %s in a mixed filtered batch without treating unproven rejection as a photo',async kind=>{
+     await grant();
+     const extra=async(slug:string)=>{
+       const url=group.replace('12345',slug);
+       await db.query(`INSERT INTO intelligence_sources
+         (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+         VALUES($1,$2,$3,$4,true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
+         [randomUUID(),ws,url,slug]);
+       return url;
+     };
+     const a=await extra('23456'),b=await extra('34567');
+     await emptyScan(1,filteredLog().replace('1/1','3/3').replace('count: 0','count: 2')
+       .replace('[MAIN] zeroReason=filtered_out','✓ 2 row(s) delivered.'),[
+       kind==='orphan'?{}:{...photo(),inputUrl:a,url:a+'posts/997/',
+         ...(kind==='unknown'?{photoCount:0}:kind==='denied'?{errorMessage:'Login wall'}:{})},
+       {...story(),inputUrl:b,url:b+'posts/998/'},
+     ]);
+     const h=(await workspace(owner)).health;
+     if(kind==='orphan'){
+       expect(h.groups.every(g=>g.held && !g.recoveryAt)).toBe(true);
+       expect(receiptLog).not.toHaveBeenCalled();
+       return;
+     }
+     expect(h.runs[0].error).toBe('some_rows_rejected');
+     expect(h.groups.find(g=>g.name==='34567')).toMatchObject({coverage:'covered',held:false});
+     expect(h.groups.find(g=>g.name==='23456')).toMatchObject({coverage:'invalid',held:true});
+     expect(h.groups.find(g=>g.id===src.id)).toMatchObject({coverage:'empty',held:true,emptyReview:kind==='photo'?'filtered':null});
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.qualify).toHaveBeenCalledTimes(1);
+   });
    it('defers a positively identified filtered empty without claiming quiet or coverage',async()=>{
      await grant();
      const old=await state();
