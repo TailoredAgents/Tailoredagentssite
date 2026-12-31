@@ -9,7 +9,7 @@ import {getDatabasePool,insertAuditLog} from '@/lib/dashboard/db';
 import {AssistantError} from '@/lib/assistant/config';
 import {phoneSchema} from '@/lib/sms/validation';
 import {getTwilioConfiguration} from '@/lib/twilio/config';
-import {allowanceDecision,readAllowance} from './allowance';
+import {allowanceDecision,budgetWorkspace,expandedLimits,readAllowance} from './allowance';
 import {readHealth,explainAlert} from './health';
 import {facebookUrl,statuses,type Post,type Qualification} from './contract';
 import type {Receipt} from './sales';
@@ -17,7 +17,7 @@ import {salesReceipt,saveSalesEvent} from './sales-actions';
 import {connectionStatus,reviewPreviews,type reviewPacket} from './grok-handoff';
 
 export const defaults={enabled:false,alerts_enabled:false,monthly_limit_micros:50_000_000,minimum_score:80,interval_minutes:360,recipient_user_id:'',recipient_phone:'',focus:'Custom AI agents, business automation, connected software, integrations, websites and referral or white-label partnerships.'};
-export type Settings=typeof defaults & {adaptive?:boolean;provider_block?:string|null;
+export type Settings=typeof defaults & {budget_revision?:string|null;expanded_budget?:boolean;adaptive?:boolean;provider_block?:string|null;
  independent_sources?:boolean;cohort_controls?:Record<string,{id:string;minute:string}>;previous_pair?:{started:string;until:string;sources:string[]}|null;alex_minimum_score?:number;pilot_reviewed_at?:Date|null;batch_started_at?:Date|null;batch_until?:Date|null;batch_sources?:string[]|null;batch_test_id?:string|null};
 export const boundedPair=(s:Settings)=>!!s.batch_started_at&&!s.pilot_reviewed_at;
 export type Opportunity={
@@ -60,13 +60,18 @@ async function batchRoom(db:PoolClient, ws:string, amount:number) {
 export async function reserve(db:PoolClient,ws:string,kind:'collection'|'ai'|'sms',micros:number){
  const s=await lockSettings(db,ws);
  const allowance=await readAllowance(db,ws,s);
- if(!s.enabled||allowanceDecision(allowance,kind,micros))return null;
+ if(!s.enabled||(s.expanded_budget&&kind==='sms')||allowanceDecision(allowance,kind,micros))return null;
  if(boundedPair(s)&&(kind==='sms'||!await batchRoom(db,ws,micros)))return null;
  const windowId=await observationReservation(db,ws,kind,micros);
  if(windowId===false)return null;
  const id=randomUUID();
- await db.query("INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,observation_id) VALUES($1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4,$5)",[id,ws,kind,micros,windowId]);
- return id;
+ // If the lock or observation check crossed Eastern midnight, let the next
+ // worker reserve against the new period instead of charging yesterday.
+ const inserted=await db.query(`INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,observation_id,created_at)
+   SELECT $1,$2,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,$3,$4,$5,now()
+   WHERE date_trunc('day',now(),'America/New_York')=date_trunc('day',clock_timestamp(),'America/New_York')`,
+   [id,ws,kind,micros,windowId]);
+ return inserted.rowCount===1?id:null;
 }
 export async function workspace(c:DashboardContext,page=1,filter='active',selected?:string){return transaction(async db=>{
  const role=await access(db,c),ws=c.workspace.id,admin=['owner','admin'].includes(role);
@@ -101,10 +106,9 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
      approved_until,next_due_at FROM intelligence_sources WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY research_rank NULLS LAST,created_at,id`,[ws,admin]))
    .rows.map((s):GroupSource=>({...s,approved_until:s.approved_until?.toISOString()??null,next_due_at:s.next_due_at?.toISOString()??null}));
  const runs=(await db.query('SELECT id,status,imported,new_posts,duplicate_posts,lookback_hours,error_code,created_at,provider_id FROM intelligence_runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 8',[ws])).rows;
- const spend=(await db.query("SELECT COALESCE(sum(reserved_micros),0) total,COALESCE(sum(actual_micros),0) confirmed,COALESCE(sum(reserved_micros) FILTER(WHERE actual_micros IS NULL),0) pending FROM intelligence_spend WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date",[ws])).rows[0];
- const used=Number(spend.total)/1e6,confirmed=Number(spend.confirmed)/1e6,pending=Number(spend.pending)/1e6;
- const members=admin?(await db.query(`SELECT u.id,u.name FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id WHERE m.workspace_id=$1 AND m.status='active' ORDER BY u.name`,[ws])).rows as {id:string;name:string}[]:[];
  const allowance=await readAllowance(db,ws,settings),dailyUsed=allowance.daily/1e6;
+ const used=allowance.monthly/1e6,confirmed=allowance.confirmed/1e6,pending=allowance.pending/1e6;
+ const members=admin?(await db.query(`SELECT u.id,u.name FROM "user" u JOIN workspace_memberships m ON m.user_id=u.id WHERE m.workspace_id=$1 AND m.status='active' ORDER BY u.name`,[ws])).rows as {id:string;name:string}[]:[];
  const health=await readHealth(db,ws,saved,settings,allowance);
  const connection=await connectionStatus(db,ws);
  const visible=[...items,...(detail?[detail]:[])];
@@ -119,13 +123,44 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
    }else item.alert_reason=explainAlert(item,health.alertGate,settings);
  }
 
- return {observation:admin?await observation(db,ws):null,grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,dailyLimit:allowance.dailyLimit/1e6,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
+ return {observation:admin?await observation(db,ws):null,grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,canManageBudget:ws===budgetWorkspace&&role==='owner',monthlyLimit:allowance.monthlyLimit/1e6,dailyLimit:allowance.dailyLimit/1e6,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
 });}
 export type Workspace=Awaited<ReturnType<typeof workspace>>;
-const settingsSchema=z.object({adaptive:z.boolean().optional(),enabled:z.boolean(),alerts_enabled:z.boolean(),monthly_limit_micros:z.number().int().min(0).max(50_000_000),minimum_score:z.number().int().min(0).max(100),interval_minutes:z.number().int().min(30).max(1440),recipient_user_id:z.string().max(200),recipient_phone:z.string().max(30),focus:z.string().trim().min(10).max(1500)});
+const budgetSchema=z.object({
+ operation:z.literal('budget'),revision:z.uuid().nullable(),confirm:z.literal(true),
+ choice:z.enum(['12/day-250/month','restore']),
+}).strict();
+export async function changeBudget(c:DashboardContext,input:unknown){
+ const v=budgetSchema.parse(input),ws=c.workspace.id,expand=v.choice==='12/day-250/month';
+ return transaction(async db=>{
+   if(await access(db,c,'admin')!=='owner'||ws!==budgetWorkspace)
+     throw new AssistantError('access_denied','Only a Tailored Agents owner can change these limits.',403);
+   const s=await lockSettings(db,ws);
+   await requireNoObservation(db,ws);
+   if(v.revision!==s.budget_revision||expand===s.expanded_budget)
+     throw new AssistantError('budget_changed','Refresh to check the current limits.',409);
+   if(expand&&(s.enabled||s.alerts_enabled||!s.adaptive||!s.pilot_reviewed_at||Number(s.monthly_limit_micros)!==defaults.monthly_limit_micros))
+     throw new AssistantError('budget_unavailable','Pause monitoring first. Reviewed adaptive scheduling, SMS off and a saved $50 monthly limit are required.',409);
+   const before=await readAllowance(db,ws,s),revision=randomUUID();
+   await db.query(`UPDATE intelligence_settings SET expanded_budget=$2,budget_revision=$3,
+     enabled=false,updated_at=now() WHERE workspace_id=$1`,[ws,expand,revision]);
+   const after=await readAllowance(db,ws,{...s,expanded_budget:expand});
+   await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.budget_changed',
+     targetType:'integration',metadata:{choice:v.choice,revision,previous:v.revision,wasEnabled:s.enabled,
+       oldDailyMicros:before.dailyLimit,oldMonthlyMicros:before.monthlyLimit,
+       dailyMicros:after.dailyLimit,monthlyMicros:after.monthlyLimit,
+       committedDayMicros:before.daily,committedMonthMicros:before.monthly,pendingMicros:before.pending}});
+ });
+}
+
+const settingsSchema=z.object({budget_revision:z.uuid().nullable().optional(),adaptive:z.boolean().optional(),enabled:z.boolean(),alerts_enabled:z.boolean(),monthly_limit_micros:z.number().int().min(0).max(50_000_000),minimum_score:z.number().int().min(0).max(100),interval_minutes:z.number().int().min(30).max(1440),recipient_user_id:z.string().max(200),recipient_phone:z.string().max(30),focus:z.string().trim().min(10).max(1500)});
 export async function saveSettings(c:DashboardContext,input:unknown){const v=settingsSchema.parse(input);if(v.recipient_phone)v.recipient_phone=phoneSchema.parse(v.recipient_phone);return transaction(async db=>{
  await access(db,c,'admin');const current=await lockSettings(db,c.workspace.id);
  await requireNoObservation(db,c.workspace.id);
+ if((v.budget_revision??null)!==(current.budget_revision??null))
+   throw new AssistantError('budget_changed','The spending limits changed. Refresh before saving.',409);
+ if(current.expanded_budget&&(v.alerts_enabled||v.adaptive===false||v.monthly_limit_micros!==defaults.monthly_limit_micros))
+   throw new AssistantError('budget_active','Restore the standard budget before changing the monthly limit, schedule mode or SMS.',409);
  if(boundedPair(current)&&v.enabled&&(v.alerts_enabled||v.adaptive===false||!current.enabled))
    throw new AssistantError('pilot_limits','A paused batch pilot cannot restart or change delivery mode.',409);
  if(boundedPair(current)&&!v.enabled){
@@ -144,7 +179,7 @@ export async function saveSettings(c:DashboardContext,input:unknown){const v=set
    AND EXISTS (SELECT 1 FROM intelligence_settings s WHERE s.workspace_id=g.workspace_id AND NOT s.enabled AND s.pilot_reviewed_at IS NOT NULL)`,[c.workspace.id,v.enabled]);
  await db.query(`UPDATE intelligence_settings SET enabled=$2,alerts_enabled=$3,monthly_limit_micros=$4,minimum_score=$5,interval_minutes=$6,recipient_user_id=NULLIF($7,''),recipient_phone=$8,focus=$9,adaptive=COALESCE($10,adaptive),next_run_at=CASE WHEN interval_minutes<>$6 OR adaptive IS DISTINCT FROM COALESCE($10,adaptive) OR (NOT enabled AND $2) THEN LEAST(next_run_at,now()) ELSE next_run_at END,updated_at=now() WHERE workspace_id=$1`,[c.workspace.id,v.enabled,v.alerts_enabled,v.monthly_limit_micros,v.minimum_score,v.interval_minutes,v.recipient_user_id,v.recipient_phone,v.focus,v.adaptive??null]);
  await db.query(`UPDATE intelligence_alerts SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND status='queued' AND (NOT $2 OR NOT $3 OR recipient_user_id<>$4 OR recipient_phone<>$5)`,[c.workspace.id,v.enabled,v.alerts_enabled,v.recipient_user_id,v.recipient_phone]);
- await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'intelligence.settings_saved',targetType:'integration',metadata:{enabled:v.enabled,alerts:v.alerts_enabled,limit:v.monthly_limit_micros,adaptive:v.adaptive}});
+ await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'intelligence.settings_saved',targetType:'integration',metadata:{enabled:v.enabled,alerts:v.alerts_enabled,limit:current.expanded_budget?expandedLimits.monthly:v.monthly_limit_micros,adaptive:v.adaptive}});
  });}
 export async function source(c:DashboardContext,input:unknown){const v=z.object({id:z.uuid().optional(),url:z.string().max(300),name:z.string().trim().min(1).max(100),enabled:z.boolean()}).parse(input);let url:string;try{url=facebookUrl(v.url,true);}catch{throw new AssistantError('source','Enter a direct public Facebook group URL.');}return transaction(async db=>{
  await access(db,c,'admin');await lockSettings(db,c.workspace.id);

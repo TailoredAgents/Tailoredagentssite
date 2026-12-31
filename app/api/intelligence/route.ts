@@ -2,7 +2,7 @@ import {z} from 'zod';
 import {getOptionalDashboardContext} from '@/lib/dashboard/data';
 import {AssistantError,json} from '@/lib/assistant/config';
 import {body,checkOrigin,endpoint,limitRequest} from '@/lib/assistant/http';
-import {workspace,saveSettings,source,updateOpportunity,prospect,searchProspects,salesEvent,authorizeSource,resumeProvider,confirmQuiet} from '@/lib/intelligence/service';
+import {workspace,changeBudget,saveSettings,source,updateOpportunity,prospect,searchProspects,salesEvent,authorizeSource,resumeProvider,confirmQuiet} from '@/lib/intelligence/service';
 import {statuses} from '@/lib/intelligence/contract';
 import {manageGrok} from '@/lib/intelligence/grok-delivery';
 import {replaceCore} from '@/lib/intelligence/core-import';
@@ -17,6 +17,7 @@ export async function GET(request:Request){return endpoint(async()=>{const c=awa
 export async function POST(request:Request){return endpoint(async()=>{checkOrigin(request,true);const c=await context();await limitRequest(request,'intelligence-write',30);const v=await body(request,request.headers.get('x-core-list')==='1'?1500000:20000);
  if(v.operation==='grok')return json(await manageGrok(c,v.connection));
  if(v.operation==='replaceCore')await replaceCore(c,v);
+ else if(v.operation==='budget')await changeBudget(c,v);
  else if(v.operation==='settings')await saveSettings(c,v);
  else if(v.operation==='source')await source(c,v);
  else if(v.operation==='authorizeSource')await authorizeSource(c,v);

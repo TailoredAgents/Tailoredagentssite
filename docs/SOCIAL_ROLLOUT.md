@@ -1,5 +1,18 @@
 # Social Opportunities pilot preparation
 
+## Owner spending limits
+
+Migration 0125 adds a disabled option and a revision for stale requests. It leaves all existing limits, groups, permissions, holds, reservations, history and delivery configuration in place. The standard daily limit is $1.50 with the prior Dec 30, 2026 Eastern exception ending at midnight. The normal monthly setting remains capped at $50. A lower saved amount cannot be overridden through the option.
+
+Before any increase, obtain explicit approval for the exact amounts and duration. Verify the release, provider funds and unsettled receipts. This option stays in effect until restored. It is unsuitable for a one-day increase. The $250 monthly limit can bind before the end of the month, even at $12 per day. Provider subscriptions, unrelated usage and recipient costs are separate.
+
+1. Use the Tailored Agents owner account. Pause collection, let accepted work settle and check the prior observation is closed. Confirm ongoing adaptive mode after pilot review, SMS off and the saved $50 limit.
+2. In Social Opportunities → Settings & activity → Owner spending limits, check the exact $12 daily and $250 monthly choice and select **Apply higher limits**. Refresh. Confirm the same totals in Performance & health and check monitoring is still paused. A stale page must refresh. This action changes no source or alert rights. Check the separate second batch switch independently.
+3. Review the audit entry for the actor, previous and current limits, revision, current commitments and outstanding monthly reservations. Start work separately only within the authorized source and delivery scope. Timed observations are unavailable under the higher limits.
+4. To revert, confirm **Pause and restore limits** in that same control. Verify the standard daily and monthly limits before any software rollback. Keep the additive columns. A code downgrade by itself would leave the saved choice in place for a later upgrade. Reconcile any accepted work without starting a replacement. Exceeding the restored limit blocks new spend until sufficient room returns.
+
+The server checks the current owner role and locks the same settings row for limit changes and each reservation. Failed reviews with known costs settle once. Unknown charges retain their full reservations in the original periods. The higher option also protects the unused daily AI reserve when the month has less room than the day. The dashboard uses the same totals as the worker. Eastern midnight starts a new day, and the first day of the Eastern month starts a new monthly total. A request that waited across midnight must start a fresh transaction. No reset deletes earlier charges.
+
 ## Two serial batches
 
 The optional web setting `LEAD_INTELLIGENCE_SECOND_BATCH=true` is for the internal TA workspace in reviewed ongoing adaptive mode with SMS off and no open timed observation. It defaults off. Keep it off unless the exact release and added processing have been approved. It supplies no group permission, funds, budget changes or new alert rights. With the option off use the ordinary one-batch capacity plan. The web route and scheduled command must both support the protocol before activation.

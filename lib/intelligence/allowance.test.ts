@@ -23,6 +23,12 @@ describe('protected daily processing room',()=>{
   expect(allowanceDecision({...a,monthly:49999999},'ai',10000)).toContain('Monthly');
   expect(collectionCapacity([],a,[],new Date()).roomMicros).toBe(250000);
  });
+ it('keeps ordinary dates at the normal limit across the Eastern year and summer day boundaries',()=>{
+   for(const date of ['2026-12-31T23:59:59-05:00','2027-01-01T00:00:00-05:00','2027-07-01T00:00:00-04:00']){
+     const t=new Date(date);
+     expect(dailyLimitFor('00000000-0000-4000-8000-000000000001',true,false,t,t)).toBe(1500000);
+   }
+ });
  it('allows the first scan but keeps room for review and an alert',()=>{
   expect(allowanceDecision(base,'collection',500000)).toBeNull();
   expect(allowanceDecision({...base,daily:500000},'collection',500000)).toContain('protected');

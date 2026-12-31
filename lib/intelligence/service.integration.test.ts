@@ -810,6 +810,162 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.sms).not.toHaveBeenCalled();
    });
  });
+ const budgetRequest=(revision:string|null=null,choice='12/day-250/month',extra:Record<string,unknown>={})=>
+   POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+     headers:{origin:'http://localhost:3100','content-type':'application/json'},
+     body:JSON.stringify({operation:'budget',revision,choice,confirm:true,...extra})}));
+ async function expand(){
+   await db.query("UPDATE intelligence_settings SET enabled=false,adaptive=true,pilot_reviewed_at=now() WHERE workspace_id=$1",[ws]);
+   expect((await budgetRequest()).status).toBe(200);
+   const {settings}=await workspace(owner);
+   expect(settings.enabled).toBe(false);
+   await saveSettings(owner,{...settings,enabled:true});
+   return settings.budget_revision!;
+ }
+ describe('optional budget',()=>{
+   const charge=(kind:'collection'|'ai',amount:number)=>transaction(tx=>reserve(tx,ws,kind,amount));
+   it('rejects bypasses, stale owner access, other workspaces and unreviewed settings',async()=>{
+     const initial=await workspace(owner);
+     expect(initial).toMatchObject({monthlyLimit:50,dailyLimit:1.5,canManageBudget:true,settings:{expanded_budget:false}});
+     expect((await budgetRequest()).status).toBe(409);
+     await expect(saveSettings(owner,{...defaults,monthly_limit_micros:250_000_000})).rejects.toThrow();
+     await db.query('UPDATE intelligence_settings SET enabled=false,adaptive=true');
+     expect((await budgetRequest()).status).toBe(409);
+     await db.query('UPDATE intelligence_settings SET pilot_reviewed_at=now(),monthly_limit_micros=49000000');
+     expect((await budgetRequest()).status).toBe(409);
+     await db.query('UPDATE intelligence_settings SET monthly_limit_micros=50000000');
+     for(const bad of [{confirm:false},{choice:'unlimited'},{amount:250}])expect((await budgetRequest(null,undefined,bad)).ok).toBe(false);
+     fixture.context=other;
+     expect((await budgetRequest()).status).toBe(403);
+     fixture.context=owner;
+     await db.query("UPDATE workspace_memberships SET role='admin' WHERE user_id=$1",[owner.user.id]);
+     expect((await budgetRequest()).status).toBe(403);
+     expect(await workspace(owner)).toMatchObject({canManageBudget:false,monthlyLimit:50});
+     expect(fixture.start).not.toHaveBeenCalled();
+   });
+   it('serializes owner changes, rejects stale saves and logs both decisions with the original pending spend',async()=>{
+     await db.query("UPDATE intelligence_settings SET enabled=false,adaptive=true,pilot_reviewed_at=now()");
+     await db.query(`INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros)
+       VALUES(gen_random_uuid(),$1,date_trunc('month',now() AT TIME ZONE 'America/New_York')::date,'ai',20000)`,[ws]);
+     const before=await workspace(owner);
+     const results=await Promise.all([budgetRequest(),budgetRequest()]);
+     expect(results.map(r=>r.status).sort()).toEqual([200,409]);
+     const view=await (await GET(new Request('http://localhost:3100/api/intelligence'))).json();
+     expect(view).toMatchObject({monthlyLimit:250,dailyLimit:12,dailyUsed:.02,pending:.02,used:.02,
+       settings:{enabled:false,alerts_enabled:false,monthly_limit_micros:50000000,expanded_budget:true}});
+     expect(view.health.capacity.roomMicros).toBe(11750000);
+     expect(view.sources).toEqual(before.sources);
+     await expect(saveSettings(owner,{...before.settings,enabled:true})).rejects.toThrow(/Refresh/);
+     await expect(saveSettings(owner,{...view.settings,alerts_enabled:true})).rejects.toThrow(/Restore/);
+     await expect(saveSettings(owner,{...view.settings,adaptive:false})).rejects.toThrow(/Restore/);
+     expect((await budgetRequest(view.settings.budget_revision,'restore')).status).toBe(200);
+     expect((await budgetRequest()).status).toBe(409);
+     expect(await workspace(owner)).toMatchObject({monthlyLimit:50,dailyLimit:before.dailyLimit,used:.02,pending:.02,settings:{enabled:false}});
+     const audit=await db.query("SELECT actor_user_id,metadata FROM audit_logs WHERE action='intelligence.budget_changed'");
+     expect(audit.rows).toHaveLength(2);
+     for(const row of audit.rows)expect(row).toMatchObject({actor_user_id:owner.user.id,metadata:{pendingMicros:20000}});
+     expect(audit.rows.map(r=>r.metadata.dailyMicros).sort((a,b)=>a-b)).toEqual([before.dailyLimit*1e6,12000000]);
+     expect(fixture.start).not.toHaveBeenCalled();
+   });
+   it('reserves to the exact daily edge under contention, then rolls back without erasing holds or replaying',async()=>{
+     const revision=await expand();
+     const requests=await Promise.all([charge('collection',11750000),charge('collection',11750000)]);
+     expect(requests.filter(Boolean)).toHaveLength(1);
+     expect(await charge('collection',1)).toBeNull();
+     expect(await transaction(tx=>reserve(tx,ws,'sms',1))).toBeNull();
+     expect(await charge('ai',250000)).toBeTruthy();
+     expect(await charge('ai',1)).toBeNull();
+     const active=await workspace(owner);
+     expect(active).toMatchObject({dailyUsed:12,used:12,pending:12,confirmed:0});
+     expect((await budgetRequest(revision,'restore')).status).toBe(200);
+     await expect(saveSettings(owner,active.settings)).rejects.toThrow(/Refresh/);
+     const after=await workspace(owner);
+     expect(after).toMatchObject({monthlyLimit:50,dailyUsed:12,pending:12,settings:{enabled:false}});
+     await saveSettings(owner,{...after.settings,enabled:true});
+     expect(await charge('ai',1)).toBeNull();
+     expect((await db.query('SELECT 1 FROM intelligence_spend')).rowCount).toBe(2);
+   });
+   it('rejects a reservation delayed past Eastern midnight, then starts new daily and monthly periods',async()=>{
+     await expand();
+     // Substitute fixed timestamps only in this test connection's SQL. Exercise
+     // real Postgres time-zone conversion, settings lock and ledger insertion.
+     const at=(start:string,wall=start)=>transaction(tx=>{
+       const client=new Proxy(tx,{get(target,key){
+         if(key!=='query')return Reflect.get(target,key);
+         return (sql:string,values:unknown[])=>target.query(sql
+           .replaceAll('now()',`TIMESTAMPTZ '${start}'`)
+           .replaceAll('clock_timestamp()',`TIMESTAMPTZ '${wall}'`),values);
+       }});
+       return reserve(client,ws,'ai',12000000);
+     });
+     const last='2027-01-01T04:59:59Z',first='2027-01-01T05:00:00Z';
+     expect(await at(last,first)).toBeNull();
+     expect(await at(last)).toBeTruthy();
+     expect(await at(last)).toBeNull();
+     expect(await at(first)).toBeTruthy();
+     expect(await at('2027-01-02T05:00:00Z')).toBeTruthy();
+     expect((await db.query("SELECT month::text FROM intelligence_spend ORDER BY created_at")).rows)
+       .toEqual([{month:'2026-12-01'},{month:'2027-01-01'},{month:'2027-01-01'}]);
+   });
+   it('claims and settles concurrent reviews once each without locking against another reviewer',async()=>{
+     await expand();
+     await db.query("UPDATE intelligence_sources SET next_due_at=now()+interval '1 day'");
+     for(let i=0;i<12;i++)await importPost(ws,src,{...story(),url:group+'posts/'+(8000+i)+'/'});
+     const results=await Promise.all(Array.from({length:4},()=>runIntelligenceWorker()));
+     expect(results.map(r=>r.failed)).toEqual([0,0,0,0]);
+     expect(fixture.qualify).toHaveBeenCalledTimes(12);
+     expect(fixture.start).not.toHaveBeenCalled();
+     expect(new Set(fixture.qualify.mock.calls.map(([post])=>post.url)).size).toBe(12);
+     expect(await workspace(owner)).toMatchObject({pending:0,confirmed:.024,dailyUsed:.024});
+   });
+   it('renders the same limits in the dashboard, owner control and health view',async()=>{
+     const {createElement}=await import('react');
+     const {renderToStaticMarkup}=await import('react-dom/server');
+     const {BudgetOption,IntelligenceWorkspace}=await import('@/components/intelligence/workspace');
+     const {IntelligenceHealth}=await import('@/components/intelligence/health');
+     const check=async(daily:string,monthly:string)=>{
+       const data=await workspace(owner);
+       const ownerForm=renderToStaticMarkup(createElement(BudgetOption,{data,busy:false,action:async()=>null}));
+       expect(ownerForm).toContain(daily+' daily / '+monthly+' monthly');
+       const dashboard=renderToStaticMarkup(createElement(IntelligenceWorkspace,{initial:data}));
+       expect(dashboard).toContain(daily);
+       expect(dashboard).toContain(monthly);
+       const health=renderToStaticMarkup(createElement(IntelligenceHealth,{data,action:async()=>null,review:()=>{}}));
+       expect(health).toContain(daily);
+       expect(health).toContain(monthly);
+     };
+     await check('$1.50','$50.00');
+     await expand();
+     await check('$12.00','$250.00');
+   });
+   it('keeps the smaller monthly room and AI protection, retaining unknown prior-month receipts',async()=>{
+     await expand();
+     await db.query(`INSERT INTO intelligence_spend(id,workspace_id,month,kind,reserved_micros,created_at)
+       SELECT gen_random_uuid(),$1,date_trunc('month',at_time AT TIME ZONE 'America/New_York')::date,'collection',cost,at_time
+       FROM (VALUES (date_trunc('month',now(),'America/New_York')-interval '1 second',20000),
+         (date_trunc('day',now(),'America/New_York'),249500000)) AS t(at_time,cost)`,[ws]);
+     // Move the current-month commitment out of today's window, keeping its original billing month.
+     await db.query("UPDATE intelligence_spend SET created_at=created_at-interval '1 second' WHERE reserved_micros=249500000");
+     expect(await workspace(owner)).toMatchObject({used:249.5,pending:249.5,dailyUsed:0,health:{capacity:{roomMicros:250000}}});
+     expect(await charge('collection',250001)).toBeNull();
+     expect(await charge('collection',250000)).toBeTruthy();
+     expect(await charge('ai',250000)).toBeTruthy();
+     expect(await charge('ai',1)).toBeNull();
+     expect((await db.query("SELECT 1 FROM intelligence_spend WHERE reserved_micros=20000 AND actual_micros IS NULL")).rowCount).toBe(1);
+   });
+   it.each([null,325])('settles only known failed AI costs under the higher limits (%s)',async cost=>{
+     await expand();
+     const spy=vi.spyOn(console,'warn').mockImplementation(()=>{});
+     try {
+       fixture.qualify.mockRejectedValueOnce(new ReviewFailure('review_output_invalid',cost));
+       await scan([story()]);await runIntelligenceWorker();
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(await workspace(owner)).toMatchObject({dailyLimit:12,monthlyLimit:250,pending:cost===null ? .01 : 0,
+         confirmed:(20000+(cost??0))/1e6,used:(20000+(cost??10000))/1e6});
+     } finally {spy.mockRestore()}
+   });
+ });
  describe('optional serial slots',()=>{
    beforeEach(async()=>{
      vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
@@ -858,7 +1014,17 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect((await db.query("SELECT count(*)::int n FROM intelligence_opportunities")).rows[0].n).toBe(100);
      expect((await db.query("SELECT sum(actual_micros)::int cost FROM intelligence_spend WHERE kind='collection'")).rows[0].cost).toBe(160000);
    });
-   it('reserves two disjoint batches once against 100 sources despite racing workers and replays',async()=>{
+   it('checks current expanded headroom again before a second batch',async()=>{
+     await expand();
+     const id=await first();
+     const a=await workspace(owner);
+     expect(a.dailyLimit).toBe(12);
+     expect(await transaction(tx=>reserve(tx,ws,'ai',12000000-Math.round(a.dailyUsed*1e6)))).toBeTruthy();
+     await runIntelligenceWorker(undefined,id);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+   it.each([false,true])('reserves two disjoint batches once against 100 sources despite racing workers and replays (expanded %s)',async expanded=>{
+     if(expanded)await expand();
      const id=await first();
      await Promise.all([runIntelligenceWorker(undefined,id),runIntelligenceWorker(undefined,id)]);
      await runIntelligenceWorker(undefined,id);

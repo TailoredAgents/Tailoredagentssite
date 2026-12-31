@@ -27,12 +27,19 @@ async function qualify(receipt?:string) {
       WHERE qualification_status='working' AND lease_until<now()`,
   );
   const job = await transaction(async (db) => {
-    const o = (
-      await db.query(
-        `SELECT o.*,s.focus,${refusalProjection} FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now() WHERE s.enabled AND ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id WHERE r.id=$1 AND r.workspace_id=o.workspace_id AND x.source_id=o.source_id AND r.status='completed'
-          AND g.last_dispatch_at=r.created_at AND o.evidence_discovered_at BETWEEN r.created_at AND r.updated_at)) AND o.canonical_post_id IS NOT NULL AND o.qualification_status='pending' AND o.status<>'dismissed' ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF o SKIP LOCKED`,[receipt??null],
-      )
-    ).rows[0];
+    // Settlement locks the budget before updating the opportunity. Claim in
+    // that same order. After waiting, reselect against a fresh snapshot so
+    // parallel reviewers can still claim distinct posts in priority order.
+    const eligible = `FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>clock_timestamp() WHERE s.enabled AND ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id WHERE r.id=$1 AND r.workspace_id=o.workspace_id AND x.source_id=o.source_id AND r.status='completed'
+          AND g.last_dispatch_at=r.created_at AND o.evidence_discovered_at BETWEEN r.created_at AND r.updated_at)) AND o.canonical_post_id IS NOT NULL AND o.qualification_status='pending' AND o.status<>'dismissed'`;
+    const workspace = (await db.query(
+      `SELECT o.workspace_id ${eligible} ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF s`, [receipt??null],
+    )).rows[0];
+    if (!workspace) return null;
+    const o = (await db.query(
+      `SELECT o.*,s.focus,${refusalProjection} ${eligible} AND o.workspace_id=$2
+       ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF o SKIP LOCKED`, [receipt??null,workspace.workspace_id],
+    )).rows[0];
     if (!o) return null;
     const spend = await reserve(db, o.workspace_id, 'ai', 10000);
     if (!spend) return null;

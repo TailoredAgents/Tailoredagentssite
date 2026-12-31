@@ -1,5 +1,5 @@
 import { adaptiveDecision, batch, collectionHold, type Tier } from './adaptive';
-import { ALERT_PROTECTION, DAILY_LIMIT, REVIEW_PROTECTION, type Allowance } from './allowance';
+import { DAILY_LIMIT, monthlyProtection, protectedRoom, type Allowance } from './allowance';
 
 type Source = { authorized: boolean; tier: string };
 type Receipt = {
@@ -113,10 +113,11 @@ export function collectionCapacity(
   now = new Date(),
   exampleCount = 34,
 ) {
-  const review = Math.max(0, REVIEW_PROTECTION - allowance.ai);
-  const sms = allowance.alertsEnabled ? Math.max(0, ALERT_PROTECTION - allowance.sms) : 0;
-  const dailyRoom = (allowance.dailyLimit ?? DAILY_LIMIT) - allowance.daily - review - sms;
-  const roomMicros = Math.max(0, Math.min(dailyRoom, allowance.monthlyLimit - allowance.monthly));
+  const dailyRoom = (allowance.dailyLimit ?? DAILY_LIMIT) - allowance.daily;
+  const roomMicros = Math.max(0, Math.min(
+    dailyRoom - protectedRoom(allowance, 'collection'),
+    allowance.monthlyLimit - allowance.monthly - monthlyProtection(allowance, 'collection'),
+  ));
   const tiers = ['fast', 'standard', 'slow'] as const;
   const windows = tiers.map((tier) => firstWindow(tier, now));
   const authorized = tiers.flatMap((tier, index) =>

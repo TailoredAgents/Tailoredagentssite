@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**Social Opportunities budget option** — [Owner spending limits](SOCIAL_ROLLOUT.md#owner-spending-limits) documents migration 0125 and a separate, inactive option for $12 per Eastern day and $250 per Eastern month. Normal limits remain $1.50 and up to $50. Neither the migration nor a budget decision starts monitoring, grants access, enables a second batch or changes delivery. Local verification provides no production approval.
+
 **Social Opportunities capacity option** — [Two serial batches](SOCIAL_ROLLOUT.md#two-serial-batches) describes a disabled-by-default worker option, its timing limits and preflight. It changes no allowance, authorization, watch deadline or delivery configuration. Local tests do not establish production throughput.
 
 **December 30, 2026 · Social Opportunities coverage and timing** — [Coverage recovery and capacity](SOCIAL_ROLLOUT.md#coverage-recovery-and-capacity) explains how new monitoring windows exclude earlier leads from automatic alerts, how to check an empty feed, and when an isolated photo gap allows one deferred check. Migration 0124 grants no access, clears no holds and leaves prior charges unchanged.

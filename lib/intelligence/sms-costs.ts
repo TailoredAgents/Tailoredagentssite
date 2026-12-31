@@ -2,6 +2,7 @@ import 'server-only';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {getTwilioConfiguration} from '@/lib/twilio/config';
 import {fetchSmsCost} from '@/lib/twilio/provider';
+import {readAllowance} from './allowance';
 import {lockSettings,transaction} from './service';
 
 /** Read-only provider requests. Never creates/retries a message, even after a timeout. */
@@ -31,12 +32,12 @@ export async function reconcileSmsCosts() {
    }
    if(!Number.isSafeInteger(r.costMicros)||r.costMicros<0)throw Error('invalid_cost');
    await transaction(async db=>{
-    await lockSettings(db,job.workspace_id);
+    const settings=await lockSettings(db,job.workspace_id);
     // Keep the original month. Repeated checks/callbacks cannot subtract twice.
     await db.query("UPDATE intelligence_spend SET actual_micros=$3,reserved_micros=$3 WHERE id=$1 AND workspace_id=$2 AND kind='sms' AND actual_micros IS NULL",[job.spend_id,job.workspace_id,r.costMicros]);
     await db.query('UPDATE intelligence_alerts SET cost_error_code=NULL WHERE id=$1',[job.id]);
-    await db.query(`UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1 AND monthly_limit_micros<
-    (SELECT COALESCE(sum(reserved_micros),0) FROM intelligence_spend WHERE workspace_id=$1 AND month=date_trunc('month',now() AT TIME ZONE 'America/New_York')::date)`,[job.workspace_id]);
+    const a=await readAllowance(db,job.workspace_id,settings);
+    if(a.monthly>a.monthlyLimit)await db.query('UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1',[job.workspace_id]);
    });
   } catch {await pool.query("UPDATE intelligence_alerts SET cost_error_code='price_check_failed' WHERE id=$1",[job.id]);}
  }));

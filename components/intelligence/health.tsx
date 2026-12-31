@@ -277,7 +277,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
         <p>
           Today: <strong>${data.dailyUsed.toFixed(2)} / ${data.dailyLimit.toFixed(2)}</strong>. This month:{' '}
           <strong>
-            ${data.used.toFixed(2)} / ${(data.settings.monthly_limit_micros / 1e6).toFixed(2)}
+            ${data.used.toFixed(2)} / ${data.monthlyLimit.toFixed(2)}
           </strong>
           .
         </p>

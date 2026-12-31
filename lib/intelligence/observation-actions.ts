@@ -33,7 +33,7 @@ export async function manageObservation(c:DashboardContext,input:unknown) {
         targetType:'integration',metadata:{id:v.id}});
       return;
     }
-    if((last&&!last.closed)||v.previous!==(last?.id??null)||last?.pending||
+    if(s.expanded_budget||(last&&!last.closed)||v.previous!==(last?.id??null)||last?.pending||
       s.enabled||s.alerts_enabled||!s.adaptive||!s.pilot_reviewed_at||s.provider_block||s.minimum_score!==75||
       process.env.LEAD_INTELLIGENCE_ENABLED!=='true'||!process.env.APIFY_API_TOKEN?.trim()||!process.env.OPENAI_API_KEY?.trim())
       throw fail('Refresh and check monitoring, the prior observation, worker, delivery and score settings.');
