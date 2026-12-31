@@ -42,6 +42,10 @@ export function GrokConnection({ connection: c, busy, action }: Props) {
           </>
         )}
       </p>
+      {active && c.summary && (
+        <p>New verified needs get priority for 30 minutes. During ongoing monitoring, eligible open needs can
+          reach Alex for private review up to two hours after the post or qualifying comment. No backlog.</p>
+      )}
       {active && c.limit && c.used >= c.limit && (
         <p className="intel-error">
           Daily Grok limit reached. Only fresh opportunities can qualify tomorrow.

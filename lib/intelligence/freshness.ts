@@ -15,6 +15,7 @@ type Signal = {
   comments?: {id:string;url:string}[];
 };
 export const urgentMinutes = 30;
+export const privateSummaryMinutes = 120;
 export const actionablePurposes = ['owner_need','referral_need','partnership_request'];
 
 export function conversationType(q?: Summary | null) {

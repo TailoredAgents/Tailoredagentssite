@@ -408,6 +408,141 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
     expect(fixture.start).not.toHaveBeenCalled();
     expect(fixture.qualify).not.toHaveBeenCalled();
   });
+  describe('ongoing private summary window',()=>{
+    const ago=(minutes:number)=>new Date(Date.now()-minutes*60000).toISOString();
+    async function ongoing(){
+      await activate(true,10);
+      await db.query("UPDATE intelligence_settings SET adaptive=true,pilot_reviewed_at=now(),alerts_enabled=false,minimum_score=75");
+      await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '4 hours',next_due_at=now()+interval '2 hours'");
+      await db.query("UPDATE intelligence_grok_connections SET activated_at=now()-interval '4 hours',summary_window_started_at=now()-interval '3 hours'");
+    }
+    const ready=async()=>(await workspace(owner)).health.grok.ready;
+    it.each([[29.9,75,true],[30.1,75,true],[119.9,75,true],[120.1,99,false],[55,74,false]] as const)(
+      'reviews a verified need at %i minutes and fit %i without buying language',async(age,fit,allowed)=>{
+        await ongoing();
+        const body={...story(),time:ago(age),text:'My team is stuck copying invoices by hand.'};
+        await importPost(ws,src,body);
+        fixture.qualify.mockImplementationOnce(async p=>({qualification:qualification({...q,evidence:body.text,
+          assessment:{...q.assessment,purposeEvidence:body.text,solutionFit:fit,confidence:'medium',buyingIntent:0}},p,true),costMicros:800}));
+        await runIntelligenceWorker();
+        expect(fetchMock).toHaveBeenCalledTimes(Number(allowed));
+        expect(fixture.start).not.toHaveBeenCalled();
+        expect(await runGrokDelivery()).toBe(false);
+        expect((await state()).used).toBe(Number(allowed));
+        expect(fixture.sms).not.toHaveBeenCalled();
+        const timeline=await db.query(`SELECT h.event_at<=h.discovered_at AND h.discovered_at<=h.reviewed_at
+          AND h.reviewed_at<=h.prepared_at AND h.prepared_at<=a.started_at AS ordered
+          FROM intelligence_grok_handoffs h JOIN intelligence_grok_attempts a ON a.handoff_id=h.id`);
+        expect(timeline.rows).toEqual(allowed?[{ordered:true}]:[]);
+      });
+    it('sets the effective boundary only on regular worker start and never drains known posts',async()=>{
+      await ongoing();
+      await db.query('UPDATE intelligence_grok_connections SET summary_window_started_at=NULL');
+      await fresh('6111',false,65*60000);
+      await runIntelligenceWorker(randomUUID());
+      const fence=async()=>(await db.query('SELECT summary_window_started_at::text AS t FROM intelligence_grok_connections')).rows[0].t;
+      expect(await fence()).toBeNull();
+      await runIntelligenceWorker();
+      const first=await fence();
+      expect(first).toBeTruthy();
+      await runIntelligenceWorker();
+      expect(await fence()).toEqual(first);
+      expect(await ready()).toBe(0);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+    it('stages a delayed paid receipt once and defers delivery until ordinary dispatch',async()=>{
+      await ongoing();
+      await db.query("UPDATE intelligence_sources SET next_due_at=now(),checkpoint_at=now()-interval '90 minutes'");
+      await runIntelligenceWorker();
+      const receipt=(await workspace(owner)).health.runs[0].id;
+      const data={id:'run12345',defaultDatasetId:'dataset12345',actId:'k2EGGSGLdqsrWoS6q',status:'RUNNING'};
+      fixture.apify.mockResolvedValueOnce({data});
+      expect((await runIntelligenceWorker(receipt)).receipt).toBe(receipt);
+      fixture.apify.mockResolvedValueOnce({data:{...data,status:'SUCCEEDED',...paid(.023),
+        startedAt:new Date(Date.now()-102000).toISOString(),finishedAt:new Date(Date.now()-12000).toISOString()}})
+        .mockResolvedValueOnce(dataset([{...story(),time:ago(65)}]));
+      await runIntelligenceWorker(receipt);
+      await runIntelligenceWorker(receipt);
+      expect(await ready()).toBe(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fixture.start).toHaveBeenCalledTimes(1);
+      expect(fixture.qualify).toHaveBeenCalledTimes(1);
+      expect(await runGrokDelivery()).toBe(true);
+      expect(await runGrokDelivery()).toBe(false);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+    it('keeps a staged new need eligible when dispatch crosses the urgent cutoff',async()=>{
+      await ongoing();
+      await fresh('6118',false,29*60000);
+      const published=ago(31);
+      await db.query('UPDATE intelligence_opportunities SET posted_at=$1,event_at=$1',[published]);
+      await db.query('UPDATE intelligence_grok_handoffs SET event_at=$1',[published]);
+      expect(await runGrokDelivery()).toBe(true);
+      expect(JSON.parse(fetchMock.mock.calls[0][1].body).published_at).toBe(published);
+    });
+    it('keeps newly staged urgent needs ahead of older needs and sends each only once',async()=>{
+      await ongoing();
+      await fresh('6112',false,90*60000);
+      await fresh('6113',false,5*60000);
+      expect(await ready()).toBe(2);
+      await runGrokDelivery();await runGrokDelivery();await runGrokDelivery();
+      expect(fetchMock.mock.calls.map(c=>JSON.parse(c[1].body).source_url)).toEqual(
+        [group+'posts/6113/',group+'posts/6112/']);
+      expect((await workspace(owner)).health.grok.delivered).toBe(0);
+    });
+    it.each(['activation','watch','release','summary off','prior review','future review','unverified','future event','discovery','mismatch','claim','permission','hold','withdrawal','refusal','expired'] as const)(
+      'rechecks %s on the staged version',async reason=>{
+        await ongoing();
+        const post=await fresh('6114',false,85*60000);
+        expect(await ready()).toBe(1);
+        const updates={
+          activation:'UPDATE intelligence_grok_connections SET activated_at=now()',
+          watch:'UPDATE intelligence_sources SET watch_opened_at=now()',
+          release:'UPDATE intelligence_grok_connections SET summary_window_started_at=now()',
+          'summary off':'UPDATE intelligence_grok_connections SET include_summary=false',
+          'prior review':"UPDATE intelligence_opportunities SET reviewed_at=event_discovered_at-interval '2 minutes'",
+          'future review':"UPDATE intelligence_opportunities SET reviewed_at=now()+interval '2 minutes'",
+          unverified:'UPDATE intelligence_opportunities SET time_verified=false',
+          'future event':"UPDATE intelligence_opportunities SET event_at=now()+interval '1 hour'",
+          discovery:"UPDATE intelligence_opportunities SET event_discovered_at=event_at-interval '1 minute'",
+          mismatch:"UPDATE intelligence_opportunities SET posted_at=event_at-interval '1 minute'",
+          claim:"INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind) SELECT workspace_id,id,'acknowledged' FROM intelligence_opportunities",
+          permission:"UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'",
+          hold:'UPDATE intelligence_sources SET coverage_hold=gen_random_uuid()',
+          refusal:'UPDATE intelligence_opportunities SET post_contact_declined=true',
+        };
+        if(reason==='withdrawal')await importPost(ws,src,{...post,text:'Found someone. Please stop contacting us.'});
+        else if(reason==='expired'){
+          const old=ago(120.1);
+          await db.query('UPDATE intelligence_opportunities SET posted_at=$1,event_at=$1',[old]);
+          await db.query('UPDATE intelligence_grok_handoffs SET event_at=$1',[old]);
+        }else await db.query(updates[reason]);
+        expect(await ready()).toBe(0);
+        expect(await runGrokDelivery()).toBe(false);
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+    it.each([true,false])('checks an independent reply to an old parent with verified time %s',async verified=>{
+      await ongoing();
+      const post={...story(),time:ago(3000),topComments:[{commentId:'21',profileId:'71',
+        commentUrl:raw.url+'?comment_id=21',text:'I need help entering invoices manually.',time:verified?ago(70):null,timeSource:'comment'}]};
+      await importPost(ws,src,post);
+      fixture.qualify.mockResolvedValueOnce({qualification:{...q,assessment:{...q.assessment,sourceCommentId:'21'}},costMicros:800});
+      await runIntelligenceWorker();
+      expect(fetchMock).toHaveBeenCalledTimes(Number(verified));
+      if(verified)expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({signal:'comment',published_at:post.topComments[0].time});
+    });
+    it('leaves SMS at 30 minutes and blocks late delivery after a comment opt-out',async()=>{
+      await ongoing();
+      await fresh('6115',true,60*60000);
+      expect(await ready()).toBe(1);
+      await db.query('UPDATE intelligence_settings SET alerts_enabled=true');
+      expect(await runAlert()).toBe(false);
+      expect(fixture.sms).not.toHaveBeenCalled();
+      await db.query("UPDATE intelligence_seen_comments SET contact_declined=true WHERE comment_id='21'");
+      expect(await runGrokDelivery()).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  });
   async function manualPair(){
     await save();await test((await state()).revision!);
     const connection=await state();

@@ -119,7 +119,7 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
         await db.query(
           `INSERT INTO intelligence_grok_connections(workspace_id,id,credentials) VALUES($1,$2,$3)
           ON CONFLICT(workspace_id) DO UPDATE SET id=excluded.id,credentials=excluded.credentials,revision=gen_random_uuid(),
-          activated_at=NULL,approved_by=NULL,daily_limit=NULL,include_summary=false`,
+          activated_at=NULL,approved_by=NULL,daily_limit=NULL,include_summary=false,summary_window_started_at=NULL`,
           [ws, id, sealed],
         );
       } else if (v.kind === 'reviewedPair') {
@@ -173,7 +173,7 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
         openRoutine(ws, id, saved.credentials);
         await db.query(
           `UPDATE intelligence_grok_connections SET activated_at=clock_timestamp(),approved_by=$2,
-          daily_limit=$3,include_summary=$4,revision=gen_random_uuid() WHERE id=$1`,
+          daily_limit=$3,include_summary=$4,summary_window_started_at=NULL,revision=gen_random_uuid() WHERE id=$1`,
           [id, c.user.id, v.dailyLimit, v.summary],
         );
       }
@@ -237,6 +237,7 @@ export async function runGrokDelivery() {
       WHERE h.event_at>=$4 AND o.event_discovered_at>=$4 AND o.status IN ('new','reviewing')
         AND NOT EXISTS (SELECT 1 FROM intelligence_grok_attempts a WHERE a.handoff_id=h.id)
         AND NOT EXISTS (SELECT 1 FROM intelligence_grok_receipts r WHERE r.handoff_id=h.id)
+      -- Newest first always places the urgent 30 minutes ahead of older needs.
       ORDER BY h.event_at DESC,o.score DESC,h.id LIMIT 1
       FOR UPDATE OF h,o SKIP LOCKED FOR SHARE OF s,g SKIP LOCKED`,
         [ws, urgentMinutes, actionablePurposes, connection.activated_at],
@@ -245,25 +246,21 @@ export async function runGrokDelivery() {
     if (!row) return null;
     // Recheck after acquiring locks so a human claim made while the earlier
     // statement was starting cannot be missed under READ COMMITTED.
-    const current = await db.query(
-      `WITH e AS (${eligible})
-      SELECT 1 FROM e JOIN intelligence_grok_handoffs h
-      USING(workspace_id,opportunity_id,signal_key,evidence_version,event_at)
-      JOIN intelligence_grok_connections c ON c.workspace_id=h.workspace_id
-      WHERE h.id=$4 AND h.event_at>=c.activated_at
-      AND NOT EXISTS (SELECT 1 FROM intelligence_grok_receipts WHERE handoff_id=h.id)`,
-      [ws, urgentMinutes, actionablePurposes, row.id],
-    );
-    if (!current.rowCount) return null;
     const credentials = openRoutine(ws, connection.id, connection.credentials);
     const payload = opportunityPayload(row, connection.include_summary);
-    const attempt = (
-      await db.query(
-        `INSERT INTO intelligence_grok_attempts(workspace_id,connection_id,handoff_id,evidence_version)
-       VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id`,
-        [ws, connection.id, row.id, row.evidence_version],
-      )
-    ).rows[0];
+    // Include lock wait in the age check and record the same statement time.
+    const attempt = (await db.query(
+      `WITH e AS (${eligible})
+      INSERT INTO intelligence_grok_attempts(workspace_id,connection_id,handoff_id,evidence_version,started_at)
+      SELECT h.workspace_id,c.id,h.id,h.evidence_version,statement_timestamp()
+      FROM e JOIN intelligence_grok_handoffs h
+      USING(workspace_id,opportunity_id,signal_key,evidence_version,event_at)
+      JOIN intelligence_grok_connections c ON c.workspace_id=h.workspace_id
+      WHERE h.id=$4 AND h.event_at>=c.activated_at AND e.discovered_at>=c.activated_at
+      AND NOT EXISTS (SELECT 1 FROM intelligence_grok_receipts WHERE handoff_id=h.id)
+      ON CONFLICT DO NOTHING RETURNING id`,
+      [ws, urgentMinutes, actionablePurposes, row.id],
+    )).rows[0];
     return attempt ? { id: attempt.id, connection: connection.id, credentials, payload, test: false } : null;
   });
   if (!job) return false;

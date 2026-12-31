@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Alex’s private alerts** — [Ongoing private summaries](SOCIAL_ROLLOUT.md#ongoing-private-summaries) gives newly verified needs priority for 30 minutes and allows qualifying open needs through two hours. The extended window begins at the first regular worker pass under the new policy. Preserve the score floor, current permissions and refusal checks. Confirm actual receipt separately from webhook acceptance.
+
 **December 31, 2026 · Busy groups** — [Follow-up after a full scan](SOCIAL_ROLLOUT.md#follow-up-after-a-full-scan) explains how a deeper, complete check can retain evidence of a recent burst after duplicates are removed. Verify the next due time on a new qualifying sequence. The release does not reschedule historical scans.
 
 **December 31, 2026 · Mixed group results** — [Provider warnings](SOCIAL_ROLLOUT.md#returned-rows-and-provider-warnings) explains when a login screen on one group can coexist with an independently identified older sample from another. Check scheduled and verified counts separately. The warned group stays on hold.

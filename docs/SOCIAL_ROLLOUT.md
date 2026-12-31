@@ -1,5 +1,13 @@
 # Social Opportunities pilot preparation
 
+## Ongoing private summaries
+
+For Tailored Agents' ongoing adaptive monitoring, Alex's approved private summary connection prioritizes the first 30 minutes. A new, still-open need can qualify through 120 minutes from the verified publication of the post or relevant comment, measured again at dispatch. The extended window requires at least 75 or the saved minimum if higher, medium or high confidence, and actionable evidence. A verified independent reply can supply a new event on an older thread. An edit does not change publication time. SMS and link-only alerts retain the 30-minute rule. The separate pilot and observation rules still apply.
+
+Migration 0127 only adds nullable timestamps. The first regular worker pass with active summaries opens the extended window once. Both publication and first discovery must be on or after that boundary, activation and the current watch. A destination replacement or fresh activation requires a new boundary. No backfill or replay. Keep collection running. A pending receipt can stage a qualified need, and the normal worker rechecks current evidence, age, permissions, assignment, holds and refusals before recording a single attempt. Never retry an uncertain delivery automatically.
+
+In Settings & activity check the enabled summary destination. In Performance & health distinguish scheduled groups from actual coverage. For an alert compare event publication, discovery, review and preparation on the handoff with the attempt start, HTTP result and separately confirmed receipt. Legacy missing timestamps remain unknown. A slow source, review delay or dispatch queue can still take an event outside the window. A qualified discussion remains available for human review under existing CRM rules. No automatic prospect contact.
+
 ## Follow-up after a full scan
 
 When a group reaches its row limit, the next deeper scan may find mostly repeats. During an ongoing watch from 9 AM to 10 PM Eastern, the scheduler can bring the next ordinary check forward to the ten-minute slot once that deeper scan confirms coverage. Both scans must be within 45 minutes. The immediately preceding scan for the same group and watch must have settled within its reservation, hit the limit with at least five new posts since opening, and recorded no access warning, skipped rows or rejected rows for that group. The deeper check must cover the earlier interval, show at least five repeats and have no recorded gap or recovery link.

@@ -13,7 +13,7 @@ import { collect } from './collection';
 import { reviewEmptyReceipt } from './empty-review';
 import { twoSlots } from './serial-slots';
 import { sweepObservations, withinObservation } from './observation';
-import { prepareGrokHandoffs } from './grok-handoff';
+import { openSummaryWindow, prepareGrokHandoffs } from './grok-handoff';
 import { runGrokDelivery } from './grok-delivery';
 import { finishReview, reviewOrder } from './ingest';
 export { importPost } from './ingest';
@@ -154,6 +154,7 @@ async function workerPass(receipt?:string,after?:string) {
       failed:results.filter(r=>r.status==='rejected').length,more:false};
   }
   await getDatabasePool().query('UPDATE intelligence_settings SET last_worker_at=now() WHERE enabled');
+  await openSummaryWindow(getDatabasePool());
   // Settle existing charges even when the workspace has paused collection/sending.
   await reconcileSmsCosts().catch(() => 0);
   const scans = await Promise.allSettled([collect(undefined,id=>{waiting=id},{

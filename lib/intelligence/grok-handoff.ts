@@ -1,7 +1,7 @@
 import { requesterDeclined } from './refusal';
 import 'server-only';
 import type { PoolClient } from 'pg';
-import { actionablePurposes, urgentMinutes } from './freshness';
+import { actionablePurposes, privateSummaryMinutes, urgentMinutes } from './freshness';
 import { createHash } from 'node:crypto';
 import { grokWorkspace,opportunityPayload,type SignalRow } from './grok-webhook';
 
@@ -9,7 +9,7 @@ import { grokWorkspace,opportunityPayload,type SignalRow } from './grok-webhook'
 // the SMS quota. Re-evaluate them on read so expiry, a new review or a human
 // action immediately retires stale work even before the next worker tick.
 // The six-group trial is manual only. In particular, widening its review
-// window must never widen SMS or the legacy automatic delivery window.
+// window must never widen SMS or ongoing private delivery.
 const reviewed = `s.previous_pair IS NOT NULL AND s.pilot_reviewed_at IS NULL`;
 const assessment = "(o.qualification->'assessment')";
 const buyer = `s.batch_test_id IS NOT NULL AND NOT s.alerts_enabled AND clock_timestamp()<s.batch_until
@@ -36,7 +36,39 @@ const buyer = `s.batch_test_id IS NOT NULL AND NOT s.alerts_enabled AND clock_ti
  AND NOT EXISTS(SELECT 1 FROM intelligence_grok_attempts a JOIN intelligence_grok_handoffs h ON h.id=a.handoff_id
    WHERE h.workspace_id=o.workspace_id AND (h.opportunity_id=o.id OR a.started_at>=s.batch_started_at))`;
 
+// Only ongoing TA summaries can use the extra time. A timestamp on the
+// connection is durable across worker restarts and never backdated by a build.
+// Both publication and first discovery must be forward of the new window.
+const extendedSummary = `o.workspace_id='${grokWorkspace}' AND s.adaptive AND s.pilot_reviewed_at IS NOT NULL
+ AND s.provider_block IS NULL AND s.collection_block_reason IS NULL
+ AND g.watch_opened_at IS NOT NULL AND o.lead_id IS NULL
+ AND o.score>=75 AND o.event_at>=statement_timestamp()-interval '${privateSummaryMinutes} minutes'
+ AND o.event_at<=o.event_discovered_at AND o.event_discovered_at<=o.reviewed_at
+ AND o.reviewed_at<=statement_timestamp() AND o.time_verified AND o.posted_at IS NOT NULL
+ AND ${assessment}->>'confidence' IN ('high','medium')
+ AND ${assessment}->>'signal'<>'irrelevant' AND length(trim(${assessment}->>'problem'))>0
+ AND NOT EXISTS (SELECT 1 FROM intelligence_observations obs WHERE obs.workspace_id=o.workspace_id AND obs.closed_at IS NULL)
+ AND EXISTS (SELECT 1 FROM intelligence_grok_connections live
+   JOIN workspace_memberships member ON member.workspace_id=live.workspace_id AND member.user_id=live.approved_by
+     AND member.status='active' AND member.role IN ('owner','admin')
+   WHERE live.workspace_id=o.workspace_id AND live.include_summary
+     AND o.event_at>=live.activated_at AND o.event_at>=live.summary_window_started_at)
+ AND CASE WHEN ${assessment}->>'sourceCommentId' IS NULL
+   THEN o.event_at=o.posted_at AND o.event_at<=o.created_at
+     AND date_trunc('milliseconds',o.created_at)<=o.event_discovered_at
+   ELSE o.event_at>=o.posted_at AND EXISTS (
+     SELECT 1 FROM jsonb_array_elements(o.comments) c
+     JOIN intelligence_seen_comments seen ON seen.opportunity_id=o.id AND seen.comment_id=c->>'id'
+     WHERE c->>'id'=${assessment}->>'sourceCommentId' AND c->>'timeVerified'='true'
+       AND c->>'postedAt'=to_char(o.event_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+       AND seen.published_at=o.event_at AND seen.first_seen_at>=o.event_at
+       AND date_trunc('milliseconds',seen.first_seen_at)<=o.event_discovered_at
+       AND (o.posted_at>=statement_timestamp()-interval '24 hours' OR
+         (length(o.author_id)>0 AND length(c->>'authorId')>0 AND c->>'authorId'<>o.author_id))
+   ) END`;
+
 export const eligible = `SELECT o.workspace_id, o.id AS opportunity_id, o.evidence_version, o.event_at,
+  o.event_discovered_at AS discovered_at, o.reviewed_at,
   coalesce('comment:' || nullif(o.qualification->'assessment'->>'sourceCommentId',''),'post') AS signal_key
  FROM intelligence_opportunities o
  JOIN intelligence_settings s ON s.workspace_id=o.workspace_id AND s.enabled
@@ -46,7 +78,9 @@ export const eligible = `SELECT o.workspace_id, o.id AS opportunity_id, o.eviden
  AND NOT ${requesterDeclined} AND o.qualification_status='completed' AND o.status IN ('new','reviewing') AND o.canonical_post_id IS NOT NULL
  AND o.reviewed_at IS NOT NULL AND o.event_at<=now()
  AND CASE WHEN ${reviewed} THEN ${buyer}
-   ELSE (g.watch_opened_at IS NULL OR o.event_at>=g.watch_opened_at) AND o.event_at>=now()-$2*interval '1 minute' AND o.score>=s.minimum_score END AND o.qualification->>'category'<>'irrelevant'
+   ELSE (g.watch_opened_at IS NULL OR o.event_at>=g.watch_opened_at) AND o.score>=s.minimum_score
+     AND (o.event_at>=statement_timestamp()-$2*interval '1 minute' OR (${extendedSummary})) END
+ AND o.qualification->>'category'<>'irrelevant'
  AND o.qualification->'assessment'->>'postPurpose'=ANY($3::text[])
  AND length(trim(o.draft))>0 AND length(trim(o.qualification->>'suggestedComment'))>0
  AND (o.qualification->'assessment'->>'sourceCommentId' IS NULL OR EXISTS (
@@ -74,12 +108,21 @@ export async function reviewPreviews(db:Reader,ws:string,ids:string[]){
 
 type Reader = Pick<PoolClient, 'query'>;
 
+export async function openSummaryWindow(db:Reader) {
+  await db.query(`UPDATE intelligence_grok_connections c SET summary_window_started_at=clock_timestamp()
+    FROM intelligence_settings s WHERE c.workspace_id=$1 AND c.workspace_id=s.workspace_id
+    AND c.summary_window_started_at IS NULL AND c.include_summary AND c.activated_at IS NOT NULL
+    AND s.enabled AND s.adaptive AND s.pilot_reviewed_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM intelligence_observations obs WHERE obs.workspace_id=s.workspace_id AND obs.closed_at IS NULL)`,
+    [grokWorkspace]);
+}
+
 /** Local staging only. A repeated eligible observation has one stable key.
  * An edit to unacknowledged evidence must not inherit an old acknowledgment. */
 export async function prepareGrokHandoffs(db: Reader, receipt?: string) {
   const staged = await db.query(
     `INSERT INTO intelligence_grok_handoffs AS h
-    (workspace_id,opportunity_id,evidence_version,event_at,signal_key)
+    (workspace_id,opportunity_id,evidence_version,event_at,discovered_at,reviewed_at,signal_key)
     ${eligible}
     AND ($4::uuid IS NULL OR EXISTS (
       SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id
@@ -87,7 +130,8 @@ export async function prepareGrokHandoffs(db: Reader, receipt?: string) {
       AND g.last_dispatch_at=r.created_at AND o.evidence_discovered_at BETWEEN r.created_at AND r.updated_at))
     ORDER BY o.workspace_id,o.id
     ON CONFLICT (workspace_id,opportunity_id,signal_key) DO UPDATE
-    SET evidence_version=excluded.evidence_version,event_at=excluded.event_at,prepared_at=now()
+    SET evidence_version=excluded.evidence_version,event_at=excluded.event_at,prepared_at=clock_timestamp(),
+        discovered_at=excluded.discovered_at,reviewed_at=excluded.reviewed_at
     WHERE h.evidence_version<excluded.evidence_version AND NOT EXISTS
     (SELECT 1 FROM intelligence_grok_receipts d WHERE d.workspace_id=h.workspace_id AND d.handoff_id=h.id)
     AND NOT EXISTS (SELECT 1 FROM intelligence_grok_attempts a WHERE a.handoff_id=h.id)`,
