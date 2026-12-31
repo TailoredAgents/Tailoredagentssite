@@ -1765,7 +1765,9 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        const old=await state();
        for(let n=1;n<=3;n++){
          if(n>1)await recoverDue();
-         await emptyScan(n,filteredLog(),[],true);
+         const log=filteredLog().replace(/^(.*?\n)/,'$1'+new Date().toISOString()+
+           ' [GROUP_FEED] Page payload length: 492653 (Processing: 1) fetched in 429 ms\n');
+         await emptyScan(n,log,[],true);
          expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:1,
            groups:[{held:true,emptyReview:'filtered',recoveryAt:expect.any(String)}]});
          expect(receiptLog).toHaveBeenLastCalledWith('run1000'+n);

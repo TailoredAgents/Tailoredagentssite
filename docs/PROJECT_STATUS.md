@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Provider timings** — [Empty results](SOCIAL_ROLLOUT.md#empty-results-at-settlement) distinguish exact page duration telemetry from access warnings. Previously recorded restrictions remain held for separate review.
+
 **December 31, 2026 · Empty-result review** — [Receipt timing](SOCIAL_ROLLOUT.md#empty-results-at-settlement) covers ordinary and continued empty checks, plus one older eligible receipt on busy passes. Review does not establish coverage or reopen expired permissions.
 
 **December 31, 2026 · Targeted monitoring** — [Verified follow-up times](SOCIAL_ROLLOUT.md#verified-follow-up-times) covers the 30-minute target for HVAC and Cargo Van, the fast CPA schedule through the evening, and separate post and comment timing. Verify the next normal receipts before counting any gain. Only the three verified watches can bring an existing regular appointment forward. Holds and budgets stay in place.

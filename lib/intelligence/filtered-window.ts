@@ -21,7 +21,10 @@ export function filteredWindow(log: string, r: WindowReceipt): Decision {
     const text = m?.[2] ?? line;
     if (!m || !Number.isFinite(Date.parse(m[1])) ||
         Date.parse(m[1])<+r.start-60_000 || Date.parse(m[1])>+r.start+10*60_000) bad = true;
-    if (text.startsWith('ACTOR:') && /Running (under "LIMITED_PERMISSIONS"|in restricted permission mode set by the token)/.test(text)) continue;
+    if (/^ACTOR:\s+Running (?:under "LIMITED_PERMISSIONS"\.|in restricted permission mode set by the token\. Things may break!)$/.test(text)) continue;
+    // Numeric telemetry is not an HTTP status. Only skip the actor's exact
+    // timing line. Any appended warning or ambiguous line still gets checked.
+    if (/^\[GROUP_FEED\] Page payload length: \d+ \(Processing: \d+\) fetched in \d+ ms$/.test(text)) continue;
     if (accessIssue(text) || /\blog[ -]?in\b|not available|restricted|rate.limit|blocked|permission denied|not public|unauthori[sz]ed|challenge|\b(401|403|429)\b/i.test(text)) {
       const targets = [...text.matchAll(/https:\/\/www\.facebook\.com\/groups\/[\w.-]+\//g)]
         .map(t=>receiptUrl(t[0]).split('/')[4]);

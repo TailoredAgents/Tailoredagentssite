@@ -10,6 +10,16 @@ const log=(more:string[]=[])=>['ACTOR:  Pulling container image of build build12
  'ACTOR:  Running in restricted permission mode set by the token. Things may break!',
  sample,...more,'[GROUP_FEED] Processed 2/2 group(s).','Crawl finished.','[MAIN] Dataset item count: 8',
  '✓ 8 row(s) delivered. If this saved you time, a quick review helps a lot:'].map(line).join('\n');
+it.each([401,403,429])('distinguishes a complete duration line from an access warning (%i)',code=>{
+ const timing='[GROUP_FEED] Page payload length: 492653 (Processing: 1) fetched in '+code+' ms';
+ const empty=log([timing]).replace('count: 8','count: 0').replace(/✓ 8 row.*$/,'[MAIN] zeroReason=filtered_out');
+ expect(filteredWindow(empty,{...window,total:0}).kind).toBe('filtered');
+ expect(filteredWindow(empty.replace(sample,timing),{...window,total:0}).kind).toBe('unproven');
+ for(const msg of [String(code),'HTTP '+code,'status code: '+code,timing+' HTTP '+code,timing+' login wall',
+   '[GROUP_FEED] access denied after '+code+' ms','[GROUP_FEED] '+code+' ms','private group','rate limit']){
+   expect(filteredWindow(log([timing,msg]),window).kind).toBe('access');
+ }
+});
 it('requires the explicit filtered-out terminal marker for an all-empty batch',()=>{
  const empty=log().replace('count: 8','count: 0').replace(/✓ 8 row.*$/,'[MAIN] zeroReason=filtered_out');
  expect(filteredWindow(empty,{...window,total:0}).kind).toBe('filtered');
