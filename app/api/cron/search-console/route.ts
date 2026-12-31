@@ -36,6 +36,13 @@ export async function POST(request: Request) {
     return privateJson({ ok: false }, 401);
   try {
     const receipt=request.headers.get('x-ta-intelligence-receipt');
+    const after=request.headers.get('x-ta-intelligence-after');
+    if (after!==null) {
+      if(receipt!==null || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(after))
+        return privateJson({ok:false},400);
+      const intelligence=await runIntelligenceWorker(undefined,after);
+      return privateJson({ok:true,intelligence,more:false});
+    }
     if(receipt!==null){
       if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt))return privateJson({ok:false},400);
       const intelligence=await runIntelligenceWorker(receipt);

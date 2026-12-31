@@ -1,5 +1,15 @@
 # Social Opportunities pilot preparation
 
+## Two serial batches
+
+The optional web setting `LEAD_INTELLIGENCE_SECOND_BATCH=true` is for the internal TA workspace in reviewed ongoing adaptive mode with SMS off and no open timed observation. It defaults off. Keep it off unless the exact release and added processing have been approved. It supplies no group permission, funds, budget changes or new alert rights. With the option off use the ordinary one-batch capacity plan. The web route and scheduled command must both support the protocol before activation.
+
+The five-minute job can ask for one further batch after a successful reporting pass. The first slot prioritizes due ten-minute sources. The second gives the oldest due source first choice of compatible groups. The existing worker deadline is 210 seconds. A second request needs 110 seconds remaining. Early or slow prices, imports, other work and delivery traffic can consume that margin. No new cron or simultaneous paid scans. The existing active-run constraint remains in place.
+
+The authenticated additional request identifies the first run. Under the workspace lock the server checks the current five-minute interval, exactly one completed adaptive run with a settled in-budget price, no active job or workspace block, different due approved sources and a fresh reservation. A receipt-only request can never launch more paid work. If a request times out, check the persisted receipt and reconcile through the regular worker. Never replay a paid request manually. An unresolved second run can use a future tick. The extra pass reviews at most three eligible snapshots immediately and can stage a handoff. Actual alert delivery remains with the normal worker. Measure the added delay.
+
+Before rollout verify both services, no ongoing collection, charge holds, provider headroom, permissions and actual daily and monthly ceilings. Confirm serial execution, distinct group sets, account-level cost, data age, per-group coverage and actual private receipt. One failed group cannot prove a full sweep. Available spare time does not guarantee successful coverage. If the option has to be rolled back, pause new work, settle accepted jobs, turn the option off through the approved release path, verify single-batch behavior and retain all holds and history.
+
 ## Coverage recovery and capacity
 
 Use **Performance & health** to inspect the latest receipt for each authorized group. Migration 0124 preserves existing holds, grants, costs and checkpoints. A grant alone never establishes coverage.

@@ -92,6 +92,60 @@ it("settles the observed 82s run just after poll three within the original deadl
  }
 });
 
+it('keeps receipt polls separate from a single extra batch within the cron deadline',async()=>{
+ const first='ad1d8a3b-9d13-40ee-b30c-cb154d23d339',second='ad1d8a3b-9d13-40ee-b30c-cb154d23d340';
+ for (const scenario of ['settled','busy','slow','failed','off','timeout']){
+   let elapsed=0;
+   const calls:string[]=[];
+   const fetcher=vi.fn(async(_url:URL,options:RequestInit)=>{
+     const headers=new Headers(options.headers);
+     const receipt=headers.get('x-ta-intelligence-receipt'),after=headers.get('x-ta-intelligence-after');
+     expect(receipt && after).toBeFalsy();
+     calls.push(receipt?'poll '+receipt:after?'after '+after:'normal');
+     if (after) {
+       if(scenario==='timeout')throw Error('timeout');
+       elapsed+=29000;
+       return Response.json({ok:true,intelligence:{checked:1,receipt:second,firstBatch:second}});
+     }
+     if(receipt){
+       elapsed+=500;
+       return Response.json({ok:true,intelligence:{checked:1,receipt:scenario==='busy'?receipt:undefined}});
+     }
+     elapsed+=scenario==='slow'?85000:28000;
+     return Response.json({ok:true,intelligence:{checked:1,receipt:first,failed:scenario==='failed'?1:0,
+       firstBatch:scenario==='off'?undefined:first}});
+   });
+   const ok=await runScheduledWorkers({...env,SEO_WORKER_URL:''},{fetcher,now:()=>elapsed,sleep:async(ms:number)=>{elapsed+=ms;},log:()=>{}});
+   expect(ok).toBe(scenario!=='timeout');
+   expect(elapsed).toBeLessThanOrEqual(210000);
+   expect(calls.filter(c=>c.startsWith('after'))).toEqual(['settled','timeout'].includes(scenario)?['after '+first]:[]);
+   if(scenario==='settled')expect(calls).toEqual(['normal','poll '+first,'after '+first,'poll '+second]);
+ }
+});
+
+it('finds room for more than 58 serial starts in 48 ticks with explicit slow and carryover ticks',async()=>{
+ let starts=0,active=0;
+ for(let tick=1;tick<=48;tick++){
+   const first='ad1d8a3b-9d13-40ee-b30c-cb154d23d339';
+   const occupied=tick%10===2;
+   let elapsed=0;
+   const fetcher=vi.fn(async(_url:URL,options:RequestInit)=>{
+     expect(active++).toBe(0);
+     const after=new Headers(options.headers).get('x-ta-intelligence-after');
+     if(after)expect(after).toBe(first);
+     if(!occupied)starts++;
+     elapsed+=!after && tick%5===0?106300:52400;
+     active--;
+     return Response.json({ok:true,intelligence:{checked:1,firstBatch:after||occupied?undefined:first}});
+   });
+   expect(await runScheduledWorkers({...env,SEO_WORKER_URL:''},{fetcher,now:()=>elapsed,log:()=>{}})).toBe(true);
+   expect(elapsed).toBeLessThanOrEqual(210000);
+   expect(fetcher.mock.calls.length).toBeLessThanOrEqual(2);
+ }
+ // Five ticks reconcile older work. Nine slow first passes cannot fit another.
+ expect(starts).toBe(77);
+});
+
 it("stops on a changed receipt or a failed status request without reissuing a dispatch",async()=>{
  for(const failed of [false,true]){
    const fetcher=vi.fn().mockResolvedValueOnce(Response.json({ok:true,intelligence:{receipt:"ad1d8a3b-9d13-40ee-b30c-cb154d23d339"}}))

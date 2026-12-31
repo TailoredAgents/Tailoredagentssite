@@ -4,6 +4,7 @@ import { freshnessBlock, opportunityAlertText } from './freshness';
 import { metrics } from './metrics';
 import { collectionHold, monitoringWindow } from './adaptive';
 import { collectionCapacity } from './capacity';
+import { twoSlots } from './serial-slots';
 import { requesterDeclined } from './refusal';
 import { grokStatus } from './grok-handoff';
 import { allowanceDecision, REVIEW_PROTECTION, ALERT_PROTECTION, type Allowance } from './allowance';
@@ -306,7 +307,10 @@ export async function readHealth(
     public: {
       outcomes,
       grok: await grokStatus(db, ws),
-      capacity: collectionCapacity(schedulable, allowance, runs, new Date(), groups.filter(g=>g.core).length || undefined),
+      capacity: {
+        ...collectionCapacity(schedulable, allowance, runs, new Date(), groups.filter(g=>g.core).length || undefined),
+        extraConfigured: twoSlots(ws) && adaptive && !!saved?.pilot_reviewed_at && !s.alerts_enabled,
+      },
       adaptive,
       authorizedGroups: authorized.length,
       lastCoveredAt,

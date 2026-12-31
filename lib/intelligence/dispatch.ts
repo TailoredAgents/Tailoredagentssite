@@ -1,4 +1,5 @@
 import { recoverable } from './recovery';
+import { twoSlots } from './serial-slots';
 import { requesterDeclined } from './refusal';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
@@ -37,10 +38,11 @@ export function windowFor(job: Job) {
       }
     : undefined;
 }
-export async function lease(db: PoolClient, resume?: string): Promise<Job | undefined> {
+export async function lease(db: PoolClient, resume?: string, after?: string): Promise<Job | undefined> {
+  if (after && (resume || process.env.LEAD_INTELLIGENCE_SECOND_BATCH !== 'true')) return;
   const token = randomUUID();
   // Terminal billing must still be read after pause. Imports require active processing.
-  const active = (
+  const active = after ? undefined : (
     await db.query(
       `SELECT r.* FROM intelligence_runs r JOIN intelligence_settings s ON s.workspace_id=r.workspace_id
  JOIN workspaces w ON w.id=r.workspace_id WHERE (r.status='running' OR (r.status='importing' AND s.enabled AND w.status='active'))
@@ -61,14 +63,32 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   const s = (
     await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active'
  WHERE s.enabled AND s.provider_block IS NULL AND (s.adaptive OR s.next_run_at<=now())
+ AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM intelligence_runs prev WHERE prev.workspace_id=s.workspace_id AND prev.id=$1))
  AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND (g.coverage_hold IS NULL OR (s.adaptive AND s.pilot_reviewed_at IS NOT NULL AND ${recoverable('g')}))
    AND g.approval_ref IS NOT NULL AND g.approved_until>now() AND (NOT s.adaptive OR g.next_due_at<=now()))
  AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown'))
- ORDER BY s.collection_checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
+ ORDER BY s.collection_checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[after ?? null])
   ).rows[0];
   if (!s) return;
   const now = new Date(),
     ws = s.workspace_id;
+  // Recheck under the workspace lock. A replay of either request must not
+  // spend again. Never use a receipt continuation as a new start.
+  const paired = twoSlots(ws) && s.adaptive && s.pilot_reviewed_at && !s.alerts_enabled &&
+    !(await db.query('SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL',[ws])).rowCount;
+  if (after && !paired) return;
+  if (paired) {
+    const recent=await db.query(`SELECT r.id, r.status='completed' AND r.provider_status='SUCCEEDED'
+      AND r.requested_since IS NOT NULL AND sp.observation_id IS NULL
+      AND sp.actual_micros>0 AND sp.actual_micros<=r.hold_micros
+      AND sp.reserved_micros=sp.actual_micros AND (r.error_code IS NULL OR
+        r.error_code IN ('some_rows_rejected','collection_coverage_uncertain')) AS settled
+      FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id
+      WHERE r.workspace_id=$1 AND r.created_at>=date_bin(interval '5 minutes',now(),timestamptz 'epoch')
+      LIMIT 2`,[ws]);
+    if (after ? recent.rows.length!==1 || recent.rows[0].id!==after || !recent.rows[0].settled
+              : recent.rows.length>0) return;
+  }
   await db.query(
     `UPDATE intelligence_settings SET next_run_at=$2,collection_checked_at=now(),collection_block_reason=NULL WHERE workspace_id=$1`,
     [ws, s.adaptive ? now : nextCollectionAt(now, s.interval_minutes)],
@@ -143,6 +163,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
       `WITH due AS MATERIALIZED (
    SELECT g.* FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
    AND (coverage_hold IS NULL OR ($4 AND ${recoverable('g')}))
+   AND ($5::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM intelligence_run_sources prior WHERE prior.run_id=$5 AND prior.source_id=g.id))
    AND (NOT $2 OR next_due_at<=now()) ORDER BY CASE WHEN $2 THEN next_due_at END,last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,id
    LIMIT 100 FOR UPDATE
  ) SELECT g.*,m.*,q.* FROM due g
@@ -163,7 +184,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
    count(*) FILTER(WHERE EXISTS(SELECT 1 FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind IN ('replied','booked','met','converted'))) conversations
    FROM intelligence_opportunities o WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.created_at>=now()-interval '7 days'
  ) q ON true ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
-      [ws, s.adaptive, s.minimum_score, !!s.adaptive && !pilot],
+      [ws, s.adaptive, s.minimum_score, !!s.adaptive && !pilot, after ?? null],
     )
   ).rows;
   const boundary=new Date(now.getTime()-30*60000);
@@ -224,7 +245,8 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     }
   }
   const ready = plans.filter(p=>!p.invalid);
-  const selected = s.adaptive ? slotBatch(ready,now,!pilot) : plans.slice(0, 25);
+  if (after && !ready.length) return;
+  const selected = s.adaptive ? slotBatch(ready,now,!pilot,paired ? (after ? 'oldest' : 'fast') : undefined) : plans.slice(0, 25);
   if (pair && (!s.adaptive || (subsequent ? !selected.length : selected.length!==pair.length) || !selected.every(g=>pair.includes(g.id)))) {
     await block('batch_pair_not_ready');
     return;

@@ -502,12 +502,14 @@ async function page(job: Job) {
   });
 }
 
-export async function collect(resume?:string,pending?:(id:string)=>void) {
-  if (!resume) await reconcile();
+export async function collect(resume?:string,pending?:(id:string)=>void,dispatch?:{
+  after?:string; started:(job:Job)=>void;
+}) {
+  if (!resume && !dispatch?.after) await reconcile();
   let until = Date.now() + 30000;
   let recheckRunning = false;
   for (let step = 0; step < 7; step++) {
-    const job = await transaction((db) => lease(db, resume));
+    const job = await transaction((db) => lease(db, resume, resume ? undefined : dispatch?.after));
     if (!job) return !!resume;
     try {
       if (job.status === 'starting') {
@@ -520,6 +522,7 @@ export async function collect(resume?:string,pending?:(id:string)=>void) {
           });
           return true;
         }
+        dispatch?.started(job);
         const r = await startCollection(urls(job), windowFor(job) ?? job.lookback_hours);
         if ((r?.actId && r.actId !== MEMO_ACTOR_ID) || !providerId(r?.id) || !providerId(r?.defaultDatasetId))
           throw Error('invalid_provider_identity');

@@ -91,6 +91,8 @@ describe('adaptive scan plan', () => {
     expect(slotBatch(queue,day,true)).toEqual(Array(6).fill(fast));
     expect(slotBatch(queue,new Date(+day+300000),true)).toEqual([slow]);
     expect(slotBatch(queue,day,false)).toEqual([slow]);
+    expect(slotBatch(queue,day,true,'oldest')).toEqual([slow]);
+    expect(slotBatch(queue,new Date(+day+300000),true,'fast')).toEqual(Array(6).fill(fast));
     expect(slotBatch([slow,recovery],day,true)).toEqual([slow]);
   });
   it('only packs compatible groups within the page, source and charge ceilings', () => {

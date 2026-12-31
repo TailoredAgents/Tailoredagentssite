@@ -9,6 +9,7 @@ import { type Post } from './contract';
 import { runAlert } from './alerts';
 import { reconcileSmsCosts } from './sms-costs';
 import { collect } from './collection';
+import { twoSlots } from './serial-slots';
 import { sweepObservations, withinObservation } from './observation';
 import { prepareGrokHandoffs } from './grok-handoff';
 import { runGrokDelivery } from './grok-delivery';
@@ -108,14 +109,15 @@ async function qualify(receipt?:string) {
   return true;
 }
 /** Bounded parallel qualification; the existing cron can drain another batch only after progress. */
-export async function runIntelligenceWorker(receipt?:string) {
+export async function runIntelligenceWorker(receipt?:string, after?:string) {
+  if (after!==undefined && (receipt!==undefined || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(after))) throw Error('invalid additional slot');
   if(process.env.LEAD_INTELLIGENCE_ENABLED!=='true')return {checked:0,more:false,receipt:undefined,failed:0};
   await transaction(sweepObservations);
-  try { return await workerPass(receipt); }
+  try { return await workerPass(receipt,after); }
   finally { await transaction(sweepObservations); }
 }
 
-async function workerPass(receipt?:string) {
+async function workerPass(receipt?:string,after?:string) {
   if (receipt!==undefined && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(receipt)) throw Error('invalid receipt');
   let waiting:string|undefined;
   // This continuation cannot lease a new start, run alerts or invoke other integrations.
@@ -128,10 +130,25 @@ async function workerPass(receipt?:string) {
     return {checked:reviewed,failed:results.filter(r=>r.status==='rejected').length,more:false,
       receipt:reviewed===3?receipt:undefined};
   }
+  let firstBatch:string|undefined;
+  if (after) {
+    // This is a new, separately reserved batch. A stale hint does nothing.
+    let started:string|undefined;
+    await collect(undefined,id=>{waiting=id},{after,started:job=>{started=job.id}});
+    if (!started || waiting) return {checked:Number(!!started),more:false,failed:0,receipt:waiting};
+    const id=started;
+    const results=await Promise.allSettled([qualify(id),qualify(id),qualify(id)]);
+    await prepareGrokHandoffs(getDatabasePool(),id);
+    const reviewed=results.filter(r=>r.status==='fulfilled' && r.value).length;
+    return {checked:1+reviewed, receipt:reviewed===3?id:undefined,
+      failed:results.filter(r=>r.status==='rejected').length,more:false};
+  }
   await getDatabasePool().query('UPDATE intelligence_settings SET last_worker_at=now() WHERE enabled');
   // Settle existing charges even when the workspace has paused collection/sending.
   await reconcileSmsCosts().catch(() => 0);
-  const scans = await Promise.allSettled([collect(undefined,id=>{waiting=id})]);
+  const scans = await Promise.allSettled([collect(undefined,id=>{waiting=id},{
+    started:job=>{if(twoSlots(job.workspace_id) && job.requested_since) firstBatch=job.id},
+  })]);
   const results = [...scans, ...(await Promise.allSettled([qualify(), qualify(), qualify()]))];
   // Independent local bookkeeping must not block the SMS lane or undo
   // a completed review or provider charge. A later pass can repair staging.
@@ -143,6 +160,7 @@ async function workerPass(receipt?:string) {
   ]);
   return {
     receipt: waiting,
+    ...(firstBatch ? {firstBatch} : {}),
     checked: (grok?.staged ?? 0) + Number(!!grok?.sent) + results.filter((r) => r.status === 'fulfilled' && r.value).length + Number(alert),
     failed: Number(grok === null) + results.filter((r) => r.status === 'rejected').length,
     more: alert || !!grok?.sent || results.slice(1).every((r) => r.status === 'fulfilled' && r.value === true),

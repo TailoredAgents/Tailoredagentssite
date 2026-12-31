@@ -59,8 +59,9 @@ function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['c
             {hypothetical.batches} {hypothetical.batches===1?'batch':'batches'} · {amount(hypothetical.totalMicros)} in maximum holds
           </strong>
           <p>
-            The worker has two scheduled starts every ten minutes. A first sweep takes at least{' '}
+            The worker checks every five minutes. With one start per check, allow at least{' '}
             {(hypothetical.batches-1)*5} minutes from first to last start, plus processing time.{' '}
+            {data.extraConfigured && 'Ongoing monitoring can fit one additional batch after settlement if time and budget allow. '}
             At this depth, 54 sweeps from 9 AM to 6 PM Eastern would require {54*hypothetical.batches} starts.
             At the <a style={{textDecoration:"underline"}} href="https://apify.com/memo23/facebook-public-group-posts-scraper/pricing" target="_blank" rel="noopener noreferrer">listed $0.008 per start</a>,
             that’s {amount(54*hypothetical.batches*8000)} before results, extra events and off-hours checks.
@@ -71,8 +72,8 @@ function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['c
             <p>Three groups every ten minutes, ten hourly and the rest every three hours.
               Assumes compatible groups at depths of 32, 16 and 32 respectively.</p>
             {data.examples.map(plan=><p key={plan.count}>
-              {plan.count} groups need {plan.starts} starts across {plan.slots} slots.
-              {plan.spare<0 ? ` Short by ${-plan.spare} slots.` : ` ${plan.spare} spare slots.`}
+              {plan.count} groups need {plan.starts} starts across {plan.slots} scheduled checks.
+              {plan.spare<0 ? (data.extraConfigured ? ` Requires ${-plan.spare} additional batches after settlement.` : ` Short by ${-plan.spare} slots.`) : ` ${plan.spare} spare slots.`}
               {' '}Largest single reservation {amount(plan.largestHold)}. Longer runs, mixed windows and spending limits can reduce coverage.
             </p>)}
           </details>

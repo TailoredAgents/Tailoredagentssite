@@ -810,6 +810,84 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.sms).not.toHaveBeenCalled();
    });
  });
+ describe('optional serial slots',()=>{
+   beforeEach(async()=>{
+     vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+     await db.query("UPDATE intelligence_settings SET adaptive=true,pilot_reviewed_at=now(),alerts_enabled=false");
+     await db.query(`INSERT INTO intelligence_sources(id,workspace_id,name,url,enabled)
+       SELECT gen_random_uuid(),$1,'Synthetic '||n,'https://www.facebook.com/groups/'||(20000+n)||'/',true
+       FROM generate_series(1,99)n`,[ws]);
+     await approveTestGroups();
+     let index=0;
+     fixture.start.mockImplementation(async(urls:string[])=>{
+       const i=++index;
+       const posts=urls.map((url,j)=>({...story(),inputUrl:url,url:url+'posts/'+(100000+i*100+j)+'/'}));
+       const run={id:'run5000'+i,defaultDatasetId:'dataset5000'+i,actId:'k2EGGSGLdqsrWoS6q',
+         status:'SUCCEEDED',finishedAt:new Date(Date.now()-40000).toISOString(),
+         startedAt:new Date(Date.now()-50000).toISOString(),...paid(.02)};
+       fixture.apify.mockResolvedValueOnce({data:run}).mockResolvedValueOnce(dataset([...posts,posts[0]]));
+       return run;
+     });
+   });
+   afterEach(()=>vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false'));
+   async function first(){
+     const result=await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     const id=(await db.query('SELECT id FROM intelligence_runs')).rows[0].id;
+     expect(result).toMatchObject({firstBatch:id});
+     return id as string;
+   }
+   it('covers all 100 distinct eligible sources in four compressed cycles and leaves 49 holds untouched',async()=>{
+     await db.query(`INSERT INTO intelligence_sources(id,workspace_id,name,url,enabled,coverage_hold,approval_ref,approved_until)
+       SELECT gen_random_uuid(),$1,'Held '||n,'https://www.facebook.com/groups/'||(30000+n)||'/',true,
+         gen_random_uuid(),'Synthetic held',now()+interval '1 day' FROM generate_series(1,49)n`,[ws]);
+     for (let cycle=0;cycle<4;cycle++) {
+       // Compress slot time alone. Dispatched sources retain their future due
+       // dates so the live scheduler and budget must reach the untouched ones.
+       await db.query("UPDATE intelligence_runs SET created_at=created_at-interval '5 minutes'");
+       const result=await runIntelligenceWorker();
+       if (!('firstBatch' in result) || typeof result.firstBatch!=='string') throw Error('expected first batch');
+       await runIntelligenceWorker(undefined,result.firstBatch);
+     }
+     expect(fixture.start).toHaveBeenCalledTimes(8);
+     const urls=fixture.start.mock.calls.flatMap(c=>c[0]);
+     expect(urls.length).toBe(100);
+     expect(new Set(urls).size).toBe(100);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_sources WHERE coverage_hold IS NOT NULL AND last_dispatch_at IS NULL")).rows[0].n).toBe(49);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_sources WHERE checkpoint_at IS NOT NULL")).rows[0].n).toBe(100);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_opportunities")).rows[0].n).toBe(100);
+     expect((await db.query("SELECT sum(actual_micros)::int cost FROM intelligence_spend WHERE kind='collection'")).rows[0].cost).toBe(160000);
+   });
+   it('reserves two disjoint batches once against 100 sources despite racing workers and replays',async()=>{
+     const id=await first();
+     await Promise.all([runIntelligenceWorker(undefined,id),runIntelligenceWorker(undefined,id)]);
+     await runIntelligenceWorker(undefined,id);
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(2);
+     const urls=fixture.start.mock.calls.flatMap(c=>c[0]);
+     expect(new Set(urls).size).toBe(urls.length);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_run_sources WHERE coverage='covered'")).rows[0].n).toBe(urls.length);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_opportunities")).rows[0].n).toBe(urls.length);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_spend WHERE kind='collection' AND actual_micros=20000")).rows[0].n).toBe(2);
+     expect(fixture.sms).not.toHaveBeenCalled();
+   });
+   it.each(['off','wrong','reserved','stale','expired','held','budget','pilot','paused','provider','unsettled'])('refuses second start for %s',async reason=>{
+     const id=await first();
+     if(reason==='off')vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');
+     if(reason==='reserved')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+     if(reason==='stale')await db.query("UPDATE intelligence_runs SET created_at=now()-interval '6 minutes'");
+     if(reason==='expired')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+     if(reason==='held')await db.query('UPDATE intelligence_sources SET coverage_hold=$1',[id]);
+     if(reason==='budget')await db.query('UPDATE intelligence_settings SET monthly_limit_micros=30000');
+     if(reason==='pilot')await db.query('UPDATE intelligence_settings SET pilot_reviewed_at=NULL');
+     if(reason==='paused')await db.query('UPDATE intelligence_settings SET enabled=false');
+     if(reason==='provider')await db.query("UPDATE intelligence_settings SET provider_block='apify_allowance'");
+     if(reason==='unsettled')await db.query("UPDATE intelligence_runs SET status='unknown'");
+     await runIntelligenceWorker(undefined,reason==='wrong'?randomUUID():id);
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_spend WHERE kind='collection'")).rows[0].n).toBe(1);
+   });
+ });
  describe('ongoing grant renewals',()=>{
    it('uses the PostgreSQL day and serializes pending holds inside the effective combined cap',async()=>{
      await db.query("UPDATE intelligence_settings SET pilot_reviewed_at=now(),alerts_enabled=false WHERE workspace_id=$1",[ws]);

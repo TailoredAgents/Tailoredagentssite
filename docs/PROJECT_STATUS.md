@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**Social Opportunities capacity option** — [Two serial batches](SOCIAL_ROLLOUT.md#two-serial-batches) describes a disabled-by-default worker option, its timing limits and preflight. It changes no allowance, authorization, watch deadline or delivery configuration. Local tests do not establish production throughput.
+
 **December 30, 2026 · Social Opportunities coverage and timing** — [Coverage recovery and capacity](SOCIAL_ROLLOUT.md#coverage-recovery-and-capacity) explains how new monitoring windows exclude earlier leads from automatic alerts, how to check an empty feed, and when an isolated photo gap allows one deferred check. Migration 0124 grants no access, clears no holds and leaves prior charges unchanged.
 
 **December 30, 2026 · Social Opportunities evening allowance** — The [one-day spending exception](SOCIAL_ROLLOUT.md#one-day-spending-exception) covers the internal $3 combined cap for this Eastern evening only. It includes spend already incurred and leaves the $50 monthly cap unchanged. Group grants end separately at 21:30 Eastern. No automatic renewal.

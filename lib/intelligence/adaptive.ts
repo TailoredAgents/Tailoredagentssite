@@ -106,9 +106,9 @@ export function collectionHold(count: number, depth: number) {
 // Alternate a priority slot with an oldest-due slot. Preserve compatible
 // packing inside either slot. Never move a recovery ahead of a live check.
 export function slotBatch<T extends { hours:number; depth:number; cadence:number; recoveryOf:string|null }>(
-  ready:T[], now:Date, ongoing:boolean,
+  ready:T[], now:Date, ongoing:boolean, priority?: 'fast'|'oldest',
 ) {
-  if (!ongoing || Math.floor(now.getTime()/300000)%2!==0) return batch(ready);
+  if (!ongoing || priority==='oldest' || (!priority && Math.floor(now.getTime()/300000)%2!==0)) return batch(ready);
   const preferred=ready.filter(p=>p.cadence===10 && !p.recoveryOf);
   return batch(preferred.concat(ready.filter(p=>p.cadence!==10 || !!p.recoveryOf)));
 }
