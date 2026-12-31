@@ -1,4 +1,5 @@
 'use client';
+import {approvedAddress,verifiedName} from '@/lib/intelligence/source-alias';
 import {useState} from 'react';
 import type {Workspace} from '@/lib/intelligence/service';
 
@@ -8,10 +9,10 @@ function preview(text:string,sources:Workspace['sources']) {
   return text.trim().split(/\r?\n/).map((line,i)=>{
     const [name,url,tier,provider,...extra]=line.split('\t').map(v=>v.trim());
     const saved=sources.find(s=>s.url===url);
-    const valid=name && name.length<=100 && /^https:\/\/www\.facebook\.com\/groups\/[1-9]\d{4,24}\/$/.test(url) &&
+    const valid=name && name.length<=100 && approvedAddress(url) &&
       ['fast','standard','slow'].includes(tier) && !extra.length && !seen.has(url) &&
-      (saved ? saved.name===name && !saved.enabled && !saved.authorized && saved.coverageHeld && /^[a-zA-Z0-9]{5,40}$/.test(provider||'') : !provider);
-    if(!valid)throw Error('Check row '+(i+1)+'. Use a new group or the exact paused name, address and last run for an empty result.');
+      (saved ? saved.name===name && ((!saved.enabled && !saved.authorized)||(saved.enabled && saved.authorized && verifiedName(url) && saved.tier===tier)) && saved.coverageHeld && /^[a-zA-Z0-9]{5,40}$/.test(provider||'') : !provider && !verifiedName(url));
+    if(!valid)throw Error('Check row '+(i+1)+'. Use a new group or the exact saved name, address and last run for an empty result.');
     seen.add(url);
     return {name,url,tier,previous:saved?{id:saved.id,provider}:null};
   });
@@ -28,7 +29,7 @@ export function GroupApproval({data,busy,action}:Props){
   }catch(e){error=(e as Error).message;}
   return <details className="intel-post">
     <summary>Approve a list of public groups</summary>
-    <p>Paste up to 20 spreadsheet rows without a header. Use separate columns for the saved name, full numeric Facebook group URL, and tier (fast, standard or slow). For a paused group with an empty result, include its last Apify run ID in a fourth column.</p>
+    <p>Paste up to 20 spreadsheet rows without a header. Use separate columns for the saved name, full numeric Facebook group URL, and tier (fast, standard or slow). For an eligible empty result, use the exact saved URL and include its last Apify run ID in a fourth column. A verified named group on hold keeps its existing tier and expiry when already authorized.</p>
     <label>Groups for review<textarea rows={4} value={text} disabled={busy} onChange={e=>{setText(e.target.value);setNotice('');}}/></label>
     {error&&<p role="alert">{error}</p>}
     {notice&&<p role="status">{notice}</p>}

@@ -1,4 +1,5 @@
 import 'server-only';
+import type {PoolClient} from 'pg';
 import {getDatabasePool} from '@/lib/dashboard/db';
 import {lockSettings, transaction} from './service';
 import {readRunLog} from './provider';
@@ -8,7 +9,7 @@ import {filteredWindow} from './filtered-window';
 // No speculative replay of failed, partial, observation or old pilot work.
 export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
-  x.since_at AS since, x.source_id, g.url,
+  x.since_at AS since, x.source_id, g.url, g.enabled,
   CASE WHEN x.recovery_of IS NULL THEN 1 ELSE prev.empty_step+1 END AS step,
   EXISTS(SELECT 1 FROM intelligence_opportunities o
     WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.time_verified
@@ -22,8 +23,11 @@ export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_i
  LEFT JOIN intelligence_run_sources prev ON prev.run_id=x.recovery_of AND prev.source_id=x.source_id
  WHERE s.enabled AND s.adaptive AND s.pilot_reviewed_at<=r.created_at AND s.provider_block IS NULL
    AND g.archived_at IS NULL AND g.last_dispatch_at=r.created_at
-   AND ${renewal ? `NOT g.enabled AND g.approval_ref IS NULL AND g.approved_until IS NULL
-     AND x.recovery_of IS NULL AND r.created_at<now() AND r.error_code='collection_coverage_uncertain'` :
+   AND ${renewal ? `x.recovery_of IS NULL AND r.created_at<now() AND
+     ((NOT g.enabled AND g.approval_ref IS NULL AND g.approved_until IS NULL
+       AND x.empty_review IS NULL AND r.error_code='collection_coverage_uncertain')
+       OR (g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+         AND g.watch_opened_at<=r.created_at AND x.empty_review='unproven'))` :
      `g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now()
      AND g.watch_opened_at<=r.created_at AND r.created_at BETWEEN now()-interval '4 hours' AND now()
      AND prev.recovery_after IS DISTINCT FROM g.watch_opened_at`}
@@ -49,7 +53,7 @@ export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_i
    AND NOT EXISTS(SELECT 1 FROM intelligence_observations obs WHERE obs.workspace_id=r.workspace_id AND obs.closed_at IS NULL)
    AND x.coverage='empty' AND x.returned=0 AND x.skipped=0 AND x.rejected=0 AND NOT x.access_issue
    AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL AND x.since_at IS NOT NULL
-   AND x.empty_review IS NULL AND x.recovery_after IS NULL
+   ${renewal?'':'AND x.empty_review IS NULL'} AND x.recovery_after IS NULL
    AND (x.recovery_of IS NULL OR prev.empty_step IS NOT NULL)`;
 
 export async function reviewEmptyReceipt() {
@@ -62,7 +66,12 @@ export async function reviewEmptyReceipt() {
   const log=await readRunLog(run.provider_id).catch(()=>null);
   await transaction(async db=>{
     await lockSettings(db,run.workspace_id);
-    const rows=(await db.query(candidates+`
+    await applyEmptyEvidence(db,run,log??'');
+  });
+}
+
+export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_id:string;workspace_id:string},log:string) {
+    const rows=(await db.query(filteredCandidates()+`
       AND r.id=$1 AND r.provider_id=$2 AND r.workspace_id=$3 ORDER BY g.id FOR UPDATE OF g,x`,
       [run.id,run.provider_id,run.workspace_id])).rows;
     for(const row of rows) {
@@ -84,5 +93,4 @@ export async function reviewEmptyReceipt() {
         WHERE id=$1 AND coverage_hold=$2 AND approved_until>$3`,
         [row.source_id,row.id,result.rows[0].recovery_after]);
     }
-  });
 }

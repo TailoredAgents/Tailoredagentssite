@@ -343,7 +343,8 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                 <p>
                   {g.held && <strong>{g.recoveryAt ? `Coverage gap · one fresh check eligible ${date(g.recoveryAt)} · ` : 'Held for source review · '}</strong>}
                   {g.held && g.emptyReview==='filtered' && 'Only older posts sampled. Coverage remains unknown. '}
-                  {g.held && g.emptyReview==='access' && 'Access warning. Verify normal access before resuming. '}
+                  {g.held && (g.logHold==='access' || g.emptyReview==='access') && 'Access warning. Verify normal access before resuming. '}
+                  {g.held && g.logHold==='unverified' && 'Provider log incomplete or unavailable. No posts imported. '}
                   {g.held && g.emptyReview==='unproven' && 'Check the provider receipt and group identity. '}
                   {g.held && g.emptyReview==='missing' && 'A known post was missing. Check the source. '}
                   {g.held && g.emptyReview==='exhausted' && 'Two fresh checks used. Verify the feed before resuming. '}

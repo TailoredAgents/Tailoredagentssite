@@ -1,4 +1,5 @@
 import { accessIssue } from './recovery';
+import {receiptUrl} from './source-alias';
 
 export type WindowReceipt = {
   url: string; build: string; total: number; groups: number; hours: number; start: Date; since: Date;
@@ -9,7 +10,7 @@ type Decision = { kind: 'access' | 'unproven' } | { kind: 'filtered'; latest: Da
 // completeness, public consent, or quiet. Never infer alias identity by position.
 export function filteredWindow(log: string, r: WindowReceipt): Decision {
   const unknown = {kind:'unproven'} as const;
-  const slug = /^https:\/\/www\.facebook\.com\/groups\/([A-Za-z0-9._-]+)\/$/.exec(r.url)?.[1];
+  const slug = /^https:\/\/www\.facebook\.com\/groups\/([A-Za-z0-9._-]+)\/$/.exec(receiptUrl(r.url))?.[1];
   if (!slug || !log || !r.build || !r.since || !Number.isFinite(r.since.getTime()) ||
       !Number.isFinite(r.start.getTime()) || r.since>r.start || r.hours<1 || r.hours>48) return unknown;
   const lines = log.trim().split(/\r?\n/);
@@ -22,10 +23,11 @@ export function filteredWindow(log: string, r: WindowReceipt): Decision {
         Date.parse(m[1])<+r.start-60_000 || Date.parse(m[1])>+r.start+10*60_000) bad = true;
     if (text.startsWith('ACTOR:') && /Running (under "LIMITED_PERMISSIONS"|in restricted permission mode set by the token)/.test(text)) continue;
     if (accessIssue(text) || /\blog[ -]?in\b|not available|restricted|rate.limit|blocked|permission denied|not public|unauthori[sz]ed|challenge|\b(401|403|429)\b/i.test(text)) {
-      const targets = [...text.matchAll(/https:\/\/www\.facebook\.com\/groups\/([\w.-]+)\//g)];
+      const targets = [...text.matchAll(/https:\/\/www\.facebook\.com\/groups\/[\w.-]+\//g)]
+        .map(t=>receiptUrl(t[0]).split('/')[4]);
       // Unscoped access failures cannot safely be assigned to a sibling.
-      if (!targets.length || targets.some(t=>t[1]===slug)) return {kind:'access'};
-      if (!/^\d+$/.test(slug) || targets.some(t=>!/^\d+$/.test(t[1]))) bad=true;
+      if (!targets.length || targets.includes(slug)) return {kind:'access'};
+      if (!/^\d+$/.test(slug) || targets.some(t=>!/^\d+$/.test(t))) bad=true;
       continue;
     }
     if (text.startsWith('ACTOR:') && /Pulling container image of build /.test(text)) {

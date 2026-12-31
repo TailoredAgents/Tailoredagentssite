@@ -17,6 +17,7 @@ export type Job = {
   token: string;
   provider_id: string;
   dataset_id: string;
+  build_ref: string | null;
   item_offset: number;
   dataset_total: number | null;
   created_at: Date;

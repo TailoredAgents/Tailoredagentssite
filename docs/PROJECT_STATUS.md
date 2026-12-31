@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Source access** — [Returned rows and provider warnings](SOCIAL_ROLLOUT.md#returned-rows-and-provider-warnings) describes the pre-import log check. Returned posts do not cancel a login warning. Earlier receipts and permissions remain unchanged. Verify the first regular run after rollout.
+
 **December 31, 2026 · Group monitoring** — [Ongoing additions and pace](SOCIAL_ROLLOUT.md#ongoing-additions-and-pace) covers owner-approved lists, one prospective check for an independently rechecked empty source, and slower cadence only after sustained low activity. The existing scheduler, limits, holds, opt-outs and private delivery settings remain in force. A release creates no grants. Count coverage from settled source receipts.
 
 **December 31, 2026 · Ongoing Social Opportunities** — [Filtered empty windows](SOCIAL_ROLLOUT.md#filtered-empty-windows) describes migration 0126. The scheduler can reserve up to two later checks for a positively identified filtered result under an existing active grant. An empty result never advances coverage. Research rank, permission, scheduling and verified coverage are separate. No permission, budget, outbound channel or historical checkpoint is changed by the migration. Verify actual behavior from live receipts after release.

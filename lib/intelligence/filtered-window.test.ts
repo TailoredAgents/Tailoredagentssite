@@ -30,6 +30,16 @@ it.each([log(['partial results']),log([sample]),log(['failed']),log(['truncated'
  log().replace('14:43','16:10'),log().replace('8 row','7 row'),log().replace('build1234','oldBuild'),
  log().split('\n').slice(1).join('\n'),log().split('\n').slice(0,-1).join('\n'),'',log().replace('15 post','0 post')])
  ('rejects inconsistent, late or incomplete evidence %#',value=>expect(filteredWindow(value,window).kind).toBe('unproven'));
+it.each([['officeforlawyers','30317457767'],['ustaxpreparergroup','151961386134884'],
+ ['windowcleaningbusinessowners','903502462367987'],['quickbookstrainingevents','874248432610153']])
+ ('matches only verified ID for %s and respects warnings on either address',(slug,id)=>{
+   const named=window.url.replace('12345',slug), numeric=window.url.replace('12345',id);
+   const sampleLog=log().replace('12345',id);
+   expect(filteredWindow(sampleLog,{...window,url:named}).kind).toBe('filtered');
+   expect(filteredWindow(log(),{...window,url:named}).kind).toBe('unproven');
+   for(const url of [named,numeric])
+     expect(filteredWindow(sampleLog+'\n'+line('login wall for '+url),{...window,url:named}).kind).toBe('access');
+ });
 afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs()});
 it('reads only a bounded log on the same accepted identity, without redirects',async()=>{
  vi.stubEnv('APIFY_API_TOKEN','fictional');

@@ -4,7 +4,9 @@ import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
 import { collectionPrice } from './collection-price';
 import { withinObservation } from './observation';
-import { apify, startCollection } from './provider';
+import {inspectAccessLog} from './access-log';
+import {applyEmptyEvidence} from './empty-review';
+import { apify, readRunLog, startCollection } from './provider';
 import { ApifyError } from './apify-error';
 import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime } from './contract';
 import { accessIssue } from './recovery';
@@ -257,6 +259,18 @@ async function page(job: Job) {
     (job.dataset_total !== null && job.dataset_total !== total)
   )
     throw Error('invalid_dataset');
+  // Check the settled actor once, before the first page can create work.
+  // Source access flags commit with the offset and persist across page leases.
+  let log:string|undefined;
+  const blocked=new Set<string>();
+  let verified=offset>0 || total===0;
+  for(let read=0;!verified && read<2;read++) {
+    if(read) await new Promise(resolve=>setTimeout(resolve,500));
+    log=await readRunLog(job.provider_id).catch(()=>undefined);
+    const check=inspectAccessLog(log??'',job,total);
+    for(const id of check.blocked) blocked.add(id);
+    verified=check.complete;
+  }
   const done = offset + rows.length >= Math.min(total, 500);
   return transaction(async (db) => {
     const settings = await lockSettings(db, job.workspace_id);
@@ -268,6 +282,21 @@ async function page(job: Job) {
       )
     ).rows[0];
     if (!current) return false;
+    if (!verified) {
+      // Neither a quiet feed nor proof of denial. Keep the settled spend and
+      // hold the affected batch without importing, checkpointing or restarting.
+      await db.query(`UPDATE intelligence_run_sources SET
+        access_issue=access_issue OR source_id=ANY($2::uuid[]),
+        coverage=CASE WHEN access_issue OR source_id=ANY($2::uuid[]) THEN 'invalid' ELSE 'uncertain' END
+        WHERE run_id=$1`,[job.id,[...blocked]]);
+      await db.query(`UPDATE intelligence_sources g SET coverage_hold=x.run_id
+        FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+        WHERE x.run_id=$1 AND x.source_id=g.id AND g.workspace_id=r.workspace_id
+        AND g.last_dispatch_at=r.created_at`,[job.id]);
+      await db.query(`UPDATE intelligence_runs SET status='completed',error_code='provider_log_unverified',
+        dataset_total=$2,lease_until=NULL,updated_at=now() WHERE id=$1`,[job.id,total]);
+      return false;
+    }
     const authorized = new Set(
       (
         await db.query(
@@ -291,7 +320,7 @@ async function page(job: Job) {
       duplicates: 0,
       invalid: 0,
       missingText: 0,
-      access: !!boundaries.get(source.id)?.access_issue,
+      access: blocked.has(source.id) || !!boundaries.get(source.id)?.access_issue,
       photos: [] as string[],
       beforeOpen: 0,
       outside: 0,
@@ -501,6 +530,7 @@ async function page(job: Job) {
         total,
       ],
     );
+    if (done && log && warning && independent) await applyEmptyEvidence(db,job,log);
     return !done;
   });
 }

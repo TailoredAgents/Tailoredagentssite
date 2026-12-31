@@ -68,7 +68,20 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   const settings=(await db.query('SELECT *,next_run_at<=now() due FROM intelligence_settings WHERE workspace_id=$1',[ws])).rows[0];
   expect(settings).toMatchObject({interval_minutes:30,due:true,minimum_score:80,monthly_limit_micros:'50000000',alerts_enabled:false});
  });
- const dataset=(rows:unknown[],total=rows.length,offset=0)=>({rows,total,count:rows.length,offset});
+ let logTotal=0;
+ const dataset=(rows:unknown[],total=rows.length,offset=0)=>{
+   logTotal=total;
+   return {rows,total,count:rows.length,offset};
+ };
+ beforeEach(()=>{
+   receiptLog.mockReset().mockImplementation(async(id:string)=>{
+     const {n}=(await db.query("SELECT jsonb_array_length(source_snapshot) n FROM intelligence_runs WHERE provider_id=$1",[id])).rows[0];
+     return ['ACTOR: Pulling container image of build build1234 from registry.',
+       '[GROUP_FEED] Processed '+n+'/'+n+' group(s).','Crawl finished.',
+       '[MAIN] Dataset item count: '+logTotal,'✓ '+logTotal+' row(s) delivered.']
+       .map(text=>new Date().toISOString()+' '+text).join('\n');
+   });
+ });
  async function completeRun(rows:unknown[],cost=.02){
   await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),...paid(cost)}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset(rows));await runIntelligenceWorker();
  }
@@ -1084,7 +1097,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
    });
  });
  describe('ongoing grant renewals',()=>{
-   beforeEach(()=>{receiptLog.mockReset();});
+
    it('uses the PostgreSQL day and serializes pending holds inside the effective combined cap',async()=>{
      await db.query("UPDATE intelligence_settings SET pilot_reviewed_at=now(),alerts_enabled=false WHERE workspace_id=$1",[ws]);
      const inside=(await db.query("SELECT now() >= '2026-12-30 18:24:05-05'::timestamptz AND clock_timestamp() < '2026-12-31 00:00:00-05'::timestamptz AS active")).rows[0].active;
@@ -1136,6 +1149,72 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      receiptLog.mockResolvedValueOnce(log);
      await runIntelligenceWorker();
    };
+   describe('returned access',()=>{
+     const otherGroup=group.replace('12345','123456');
+     const mixedLog=(warning:string)=>filteredLog().split('\n').filter(l=>!l.includes('fetched')).join('\n')
+       .replace('1/1','2/2').replace('count: 0','count: 2')
+       .replace('[MAIN] zeroReason=filtered_out','✓ 2 row(s) delivered.')
+       .replace(/^(.*?\n)/,'$1'+new Date().toISOString()+' [GROUP_FEED] '+warning+'\n');
+     const returned=()=>[story(),{...story(),inputUrl:otherGroup,url:otherGroup+'posts/998/',
+       text:'Need invoice automation. Our own customer portal shows a login wall.'}];
+     beforeEach(async()=>{
+       await grant();
+       await db.query(`INSERT INTO intelligence_sources
+         (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+         VALUES($1,$2,$3,'Other owners',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
+         [randomUUID(),ws,otherGroup]);
+     });
+     it('quarantines returned rows despite a successful retry and keeps the clean sibling',async()=>{
+       const old=await state();
+       await emptyScan(1,mixedLog('Group page request failed (primary login wall for '+group+'); retrying'),returned());
+       const health=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+       expect(health).toMatchObject({authorizedGroups:2,schedulableGroups:1,latestCovered:1});
+       expect(health.groups.find((g:{id:string})=>g.id===src.id).logHold).toBe('access');
+       expect(health.runs[0].groups).toEqual(expect.arrayContaining([
+         expect.objectContaining({sourceId:src.id,accessIssue:true,held:true,coverage:'invalid',returned:1,rejected:1}),
+         expect.objectContaining({name:'Other owners',accessIssue:false,held:false,coverage:'covered'}),
+       ]));
+       expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+       expect((await db.query('SELECT canonical_post_id FROM intelligence_opportunities')).rows).toEqual([{canonical_post_id:'998'}]);
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       expect(receiptLog).toHaveBeenCalledTimes(1);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.sms).not.toHaveBeenCalled();
+       expect((await db.query("SELECT actual_micros,reserved_micros FROM intelligence_spend WHERE kind='collection'")).rows[0])
+         .toMatchObject({actual_micros:'11000',reserved_micros:'11000'});
+     });
+     it('rechecks a delayed log on the same paid identity, keeping the earlier warning without reviewing the sibling twice',async()=>{
+       const old=await state();
+       const warning=mixedLog('Initial fetch failed (Facebook returned login wall for '+group+'); retrying, attempt 2/5');
+       receiptLog.mockResolvedValueOnce(warning.split('Crawl finished.')[0]);
+       const rows=returned();
+       await emptyScan(1,mixedLog('Fetched both pages.'),[rows[0],rows[1]]);
+       const h=(await workspace(owner)).health;
+       expect(h).toMatchObject({latestCovered:1,schedulableGroups:1});
+       expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+       expect(receiptLog.mock.calls).toEqual([['run10001'],['run10001']]);
+       await runIntelligenceWorker();
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+     });
+     it('retains settled costs and checkpoints when the same log is unavailable or incomplete',async()=>{
+       const old=await state();
+       receiptLog.mockRejectedValueOnce(Error('unavailable'));
+       await emptyScan(1,mixedLog('Fetched both pages.').split('Crawl finished.')[0],returned());
+       await runIntelligenceWorker();
+       const h=(await workspace(owner)).health;
+       expect(h).toMatchObject({latestCovered:0,schedulableGroups:0});
+       expect(h.runs[0].error).toBe('provider_log_unverified');
+       expect(h.groups.every(g=>g.logHold==='unverified')).toBe(true);
+       expect(h.runs[0].groups.every(g=>g.coverage==='uncertain' && !g.accessIssue && g.held)).toBe(true);
+       expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+       expect(receiptLog.mock.calls).toEqual([['run10001'],['run10001']]);
+       expect((await workspace(owner)).used).toBeCloseTo(.011);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect((await db.query('SELECT 1 FROM intelligence_opportunities')).rowCount).toBe(0);
+     });
+   });
    describe('owner reviewed additions',()=>{
      const revision=randomUUID(),newGroup={name:'New owners',url:group.replace('12345','98765'),previous:null,tier:'standard'};
      const prior=()=>({name:'Synthetic group',url:src.url,tier:'standard',previous:{id:src.id,provider:'run10001'}});
@@ -1150,6 +1229,28 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        await source(owner,{id:src.id,name:'Synthetic group',url:src.url,enabled:false});
        receiptLog.mockReset();
      }
+     it('rechecks only the bound named identity with the existing grant and one settled receipt',async()=>{
+       await grant();
+       await emptyScan(1,filteredLog('30317457767'));
+       const named=group.replace('12345','officeforlawyers');
+       // Simulate a previously unproven named group and immutable snapshot.
+       const saved=(await db.query('UPDATE intelligence_sources SET url=$1 WHERE id=$2 RETURNING approved_until',[named,src.id])).rows[0];
+       await db.query("UPDATE intelligence_runs SET source_snapshot=jsonb_set(source_snapshot,'{0,url}',to_jsonb($1::text))",[named]);
+       const old=await state();
+       const exact={...prior(),url:named,tier:'fast'};
+       expect((await workspace(owner)).health.groups[0].emptyReview).toBe('unproven');
+       receiptLog.mockResolvedValueOnce(filteredLog('30317457767'));
+       expect((await submit([exact])).status).toBe(409);
+       const limits={until:saved.approved_until.toISOString()};
+       receiptLog.mockResolvedValueOnce(filteredLog('30317457767')+'\n'+new Date().toISOString()+' login wall for '+named);
+       expect((await submit([exact],limits)).status).toBe(409);
+       receiptLog.mockResolvedValueOnce(filteredLog('30317457767'));
+       expect((await submit([exact],limits)).status).toBe(200);
+       expect(await state()).toEqual(old);
+       expect((await workspace(owner)).health).toMatchObject({authorizedGroups:1,latestCovered:0,schedulableGroups:1});
+       expect((await submit([exact],limits)).status).toBe(409);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+     });
      it('preserves a gap and grants only one prospective check after a verified renewal',async()=>{
        await expired();
        const old=await state();
@@ -1168,7 +1269,8 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        await expired();
        receiptLog.mockResolvedValueOnce(filteredLog());
        expect((await submit([prior()])).status).toBe(200);
-       await emptyScan(2,'',[story()]);
+       await emptyScan(2,filteredLog().split('\n').filter(l=>!l.includes('fetched')).join('\n')
+         .replace('count: 0','count: 1').replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.'),[story()]);
        const h=(await workspace(owner)).health;
        expect(h).toMatchObject({authorizedGroups:1,latestCovered:1,schedulableGroups:1});
        expect(h.groups[0]).toMatchObject({held:false,gaps:expect.any(Number)});
@@ -1221,7 +1323,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      const h=(await workspace(owner)).health;
      if(kind==='orphan'){
        expect(h.groups.every(g=>g.held && !g.recoveryAt)).toBe(true);
-       expect(receiptLog).not.toHaveBeenCalled();
+       expect(receiptLog).toHaveBeenCalledTimes(1);
        return;
      }
      expect(h.runs[0].error).toBe('some_rows_rejected');

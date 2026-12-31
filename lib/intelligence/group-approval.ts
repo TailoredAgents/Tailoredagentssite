@@ -10,6 +10,7 @@ import {requireNoObservation} from './observation';
 import {filteredCandidates} from './empty-review';
 import {filteredWindow} from './filtered-window';
 import {readRunLog} from './provider';
+import {approvedAddress,receiptUrl,reservedAddresses,verifiedName} from './source-alias';
 import {numericAlias} from './research-pool';
 
 const schema=z.strictObject({
@@ -18,7 +19,7 @@ const schema=z.strictObject({
   approvePaidCollection:z.literal(true),verifiedDistinct:z.literal(true),
   groups:z.array(z.strictObject({
     name:z.string().trim().min(1).max(100),tier:z.enum(['fast','standard','slow']),
-    url:z.string().regex(/^https:\/\/www\.facebook\.com\/groups\/[1-9]\d{4,24}\/$/),
+    url:z.string().refine(approvedAddress),
     // null means definitely new. A saved group also needs its exact last paid run.
     previous:z.strictObject({id:z.uuid(),provider:z.string().regex(/^[a-zA-Z0-9]{5,40}$/)}).nullable(),
   })).min(1).max(20),
@@ -26,14 +27,13 @@ const schema=z.strictObject({
 const conflict=()=>new AssistantError('source_conflict','Check for duplicate names, aliases, archived groups or changes to the last receipt. Nothing was added.',409);
 const missing=(name:string)=>new AssistantError('source_proof',name+' needs a settled, identifiable filtered result without access warnings. Nothing was added.',409);
 const key=(v:string)=>v.normalize('NFKC').replace(/\s+/g,' ').trim().toLowerCase();
-// A known restricted numeric alias and two unresolved aliases must not
-// become new identities while their original records remain on hold.
-const excluded=new Set([numericAlias,...['30317457767','151961386134884'].map(n=>'https://www.facebook.com/groups/'+n+'/')]);
+// Existing verified named identities may only use their saved URL.
+const excluded=new Set([numericAlias,...reservedAddresses]);
 
 export async function authorizeGroups(c:DashboardContext,input:unknown){
   const v=schema.parse(input),ws=c.workspace.id;
   const names=new Set(v.groups.map(g=>key(g.name))),urls=new Set(v.groups.map(g=>g.url));
-  if(names.size!==v.groups.length || urls.size!==v.groups.length || v.groups.some(g=>excluded.has(g.url)))throw conflict();
+  if(names.size!==v.groups.length || urls.size!==v.groups.length || v.groups.some(g=>excluded.has(g.url)||(!g.previous&&verifiedName(g.url))))throw conflict();
   const renewals=v.groups.flatMap(g=>g.previous?[g.previous]:[]);
   // Do not let user input select arbitrary logs. Read only the workspace's
   // exact, settled receipt outside the write transaction, then check it again.
@@ -64,12 +64,12 @@ export async function authorizeGroups(c:DashboardContext,input:unknown){
     const rows=renewals.length?(await db.query(proof+' FOR UPDATE OF g,x',args)).rows:[];
     const batch=randomUUID();
     for(const g of v.groups){
-      const hits=existing.filter(x=>x.url.toLowerCase()===g.url||key(x.name)===key(g.name));
+      const hits=existing.filter(x=>receiptUrl(x.url.toLowerCase())===receiptUrl(g.url)||key(x.name)===key(g.name));
       const id=g.previous?.id??randomUUID();
       if(g.previous){
         if(hits.length!==1||hits[0].id!==id||hits[0].url!==g.url||hits[0].name!==g.name||hits[0].archived_at)throw conflict();
         const x=rows.find(r=>r.source_id===id&&r.provider_id===g.previous?.provider);
-        if(!x||x.missing)throw missing(g.name);
+        if(!x||x.missing||(x.enabled&&!verifiedName(g.url)))throw missing(g.name);
         const evidence=filteredWindow(logs.get(x.provider_id)??'',x);
         if(evidence.kind!=='filtered')throw missing(g.name);
         // Bind exactly one fresh window to this approval's opening timestamp.
@@ -81,8 +81,8 @@ export async function authorizeGroups(c:DashboardContext,input:unknown){
         await db.query('INSERT INTO intelligence_sources(id,workspace_id,url,name,enabled) VALUES($1,$2,$3,$4,false)',[id,ws,g.url,g.name]);
       }
       const saved=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$3,approval_ref=$4,approved_until=$5,
-        watch_opened_at=now(),next_due_at=now() WHERE id=$1 AND workspace_id=$2 AND NOT enabled
-        AND archived_at IS NULL AND $5::timestamptz>clock_timestamp()`,[id,ws,g.tier,v.reference,v.until]);
+        watch_opened_at=now(),next_due_at=now() WHERE id=$1 AND workspace_id=$2 AND (NOT enabled OR ($6 AND tier=$3 AND date_trunc('milliseconds',approved_until)=$5::timestamptz))
+        AND archived_at IS NULL AND $5::timestamptz>clock_timestamp()`,[id,ws,g.tier,v.reference,v.until,!!g.previous&&verifiedName(g.url)]);
       if(saved.rowCount!==1)throw conflict();
       await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.source_authorized',
         targetType:'intelligence_source',targetId:id,metadata:{...g,batch,until:v.until,reference:v.reference,

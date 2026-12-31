@@ -153,6 +153,9 @@ export async function readHealth(
  (SELECT item->>'reason' FROM intelligence_runs r CROSS JOIN LATERAL jsonb_array_elements(r.source_snapshot) item
    WHERE r.workspace_id=g.workspace_id AND r.created_at=g.last_dispatch_at AND item->>'id'=g.id::text LIMIT 1) cadence_reason,
  (SELECT e.empty_review FROM intelligence_run_sources e WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) empty_review,
+ (SELECT CASE WHEN e.access_issue THEN 'access' WHEN r.error_code='provider_log_unverified' THEN 'unverified' END
+    FROM intelligence_run_sources e JOIN intelligence_runs r ON r.id=e.run_id
+    WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) log_hold,
  CASE WHEN g.enabled AND g.approved_until>now() AND g.coverage_hold IS NOT NULL AND ${recoverable('g',true)}
    THEN (SELECT x.recovery_after FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
          WHERE x.source_id=g.id AND x.run_id=g.coverage_hold AND r.created_at=g.last_dispatch_at
@@ -196,6 +199,7 @@ export async function readHealth(
     cadenceReason: r.cadence_reason as string|null,
     held: !!r.coverage_hold,
     emptyReview: r.empty_review as string|null,
+    logHold: r.log_hold as string|null,
     recoveryAt: iso(r.recovery_at),
     coverage: r.coverage as string | null,
     covered: Number(r.covered),

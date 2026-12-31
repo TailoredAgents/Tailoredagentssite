@@ -1,5 +1,15 @@
 # Social Opportunities pilot preparation
 
+## Returned rows and provider warnings
+
+Check **Performance & health** after each release. For populated results the importer checks the existing paid run's log before importing any page. It verifies the build when present, processing count, completion and delivered row count. An exact source login, access or rate warning persists through successful internal retries. The worker rejects that source's rows before AI and delivery, retains its checkpoint and holds the source. Clean siblings continue. Unscoped denials apply to the batch. Never infer an alias from list order.
+
+An unavailable or incomplete log gets one additional bounded read of the same receipt. If evidence remains insufficient, the run retains the settled bill and the affected batch stays unverified with no imports. Inspect the original provider log and permission before resuming any affected source. Do not restart the actor, clear holds, or infer quiet from missing evidence. Empty results still require the separate filtered-window checks below. This is prospective and leaves prior charges, checkpoints and history intact.
+
+### Verified name and number matches
+
+The December 31 public About headers identified Office for Lawyers, US Tax Preparer Group, Window Cleaning Business Owners and Training for QuickBooks® Users. Keep each original named URL. The list form rejects the numeric alias as a new source. For an existing held source, enter the saved name, exact saved address, tier and last accepted run ID. An already authorized name also needs the unchanged expiry and tier. Only a first empty receipt with no prior recovery, a verified settled charge, exact filtered sample and no applicable access warning can earn a single prospective check. A match never establishes coverage or permission. Keep unrelated new additions separate.
+
 ## Ongoing additions and pace
 
 Keep healthy monitoring running through reviews, additions and compatible releases. Use **Public groups → Approve a list of public groups** under the current $12/day and $250/month owner configuration. No new database migration after 0126. Existing single-source controls remain available. Never replace the directory for expansion.
