@@ -67,10 +67,13 @@ export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_i
    ${renewal?'':'AND x.empty_review IS NULL'} AND x.recovery_after IS NULL
    AND (x.recovery_of IS NULL OR prev.empty_step IS NOT NULL)`;
 
-export async function reviewEmptyReceipt() {
+export async function reviewEmptyReceipt(completedRun?:string) {
   const candidates=filteredCandidates();
   if (!process.env.APIFY_API_TOKEN?.trim()) return;
-  const run=(await getDatabasePool().query(candidates+' ORDER BY r.created_at LIMIT 1')).rows[0];
+  // Receipt continuations may only read the run they just closed. The
+  // regular worker can still reconcile one older pending receipt per pass.
+  const run=(await getDatabasePool().query(candidates+
+    ' AND ($1::uuid IS NULL OR r.id=$1) ORDER BY r.created_at LIMIT 1',[completedRun??null])).rows[0];
   if (!run) return;
   // One bounded GET outside all locks. The compare-and-set below also handles
   // a second worker, a new permission, or human corroboration during the read.

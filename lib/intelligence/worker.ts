@@ -170,8 +170,9 @@ async function workerPass(receipt?:string,after?:string) {
       .then(async staged => ({ staged, sent: await runGrokDelivery() }))
       .catch(() => null),
   ]);
-  // Active receipts and review or delivery take priority over inspecting old evidence.
-  if (!waiting) await reviewEmptyReceipt().catch(()=>console.warn('Empty receipt review unavailable. Source hold preserved.'));
+  // A busy worker often returns a pending receipt on every normal tick.
+  // Inspect one older *settled* run even then, after qualification and alerts.
+  await reviewEmptyReceipt().catch(()=>console.warn('Empty receipt review unavailable. Source hold preserved.'));
   return {
     receipt: waiting,
     ...(firstBatch ? {firstBatch} : {}),

@@ -1445,7 +1445,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        time+' [MAIN] zeroReason=filtered_out',
      ].join('\n');
    };
-   const emptyScan=async(i=1,log=filteredLog(),rows:unknown[]=[])=>{
+   const emptyScan=async(i=1,log=filteredLog(),rows:unknown[]=[],continued=false)=>{
      const id='run1000'+i,defaultDatasetId='dataset1000'+i;
      const bill={id,defaultDatasetId,status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',
        eventUsage:{'apify-actor-start':{eventTotalUsd:.008}},usageTotalUsd:.008,
@@ -1456,11 +1456,15 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        chargedEventCounts:{...bill.chargedEventCounts,'apify-default-dataset-item':rows.length},
        eventUsage:{...bill.eventUsage,'apify-default-dataset-item':{eventTotalUsd:rows.length*.0015}},
      });
-     fixture.start.mockResolvedValueOnce(bill);
+     fixture.start.mockResolvedValueOnce(continued?{id,defaultDatasetId}:bill);
      fixture.apify.mockResolvedValueOnce({data:bill}).mockResolvedValueOnce({data:{id:defaultDatasetId,actRunId:id,itemCount:rows.length}})
        .mockResolvedValueOnce(dataset(rows));
      receiptLog.mockResolvedValueOnce(log);
      await runIntelligenceWorker();
+     if(continued){
+       const run=(await db.query('SELECT id FROM intelligence_runs WHERE provider_id=$1',[id])).rows[0];
+       await runIntelligenceWorker(run.id);
+     }
    };
    describe('returned access',()=>{
      const otherGroup=group.replace('12345','123456');
@@ -1723,6 +1727,55 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      });
      afterEach(()=>vi.restoreAllMocks());
      const dashboard=async()=>(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+     it('isolates a login wall in a settled zero-row continuation even when both feeds returned older samples',async()=>{
+       const blocked=group.replace('12345','789123');
+       await db.query(`INSERT INTO intelligence_sources
+         (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+         VALUES($1,$2,$3,'Blocked',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
+         [randomUUID(),ws,blocked]);
+       const parts=filteredLog().split('\n');
+       parts.splice(1,0,new Date().toISOString()+' [GROUP_FEED] Initial fetch failed (Facebook returned login wall for '+blocked+'); retrying, attempt 2/5',
+         filteredLog('789123').split('\n')[1]);
+       await emptyScan(1,parts.join('\n').replace('1/1','2/2'),[],true);
+       const h=await dashboard();
+       expect(h).toMatchObject({latestCovered:0,schedulableGroups:1});
+       expect(h.groups.find((g:{id:string})=>g.id===src.id)).toMatchObject({emptyReview:'filtered',held:true,recoveryAt:expect.any(String)});
+       expect(h.groups.find((g:{name:string})=>g.name==='Blocked')).toMatchObject({emptyReview:'access',held:true,recoveryAt:null});
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(receiptLog.mock.calls).toEqual([['run10001']]);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     });
+     it('reviews older evidence during a busy tick without inspecting or reissuing the active run',async()=>{
+       await emptyScan();
+       const other=group.replace('12345','23456');
+       await db.query(`INSERT INTO intelligence_sources
+         (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+         VALUES($1,$2,$3,'Other',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
+         [randomUUID(),ws,other]);
+       await runIntelligenceWorker();
+       await db.query("UPDATE intelligence_run_sources SET recovery_after=NULL,empty_review=NULL,empty_step=NULL,filtered_latest=NULL WHERE coverage='empty'");
+       receiptLog.mockClear().mockResolvedValueOnce(filteredLog());
+       fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'RUNNING',actId:'k2EGGSGLdqsrWoS6q'}});
+       expect((await runIntelligenceWorker()).receipt).toBeTruthy();
+       expect(receiptLog.mock.calls).toEqual([['run10001']]);
+       expect((await dashboard()).groups.find((g:{id:string})=>g.id===src.id)).toMatchObject({emptyReview:'filtered',held:true,recoveryAt:expect.any(String)});
+       expect(fixture.start).toHaveBeenCalledTimes(2);
+     });
+     it('reviews the exact settled zero-row continuation without waiting for an idle tick',async()=>{
+       const old=await state();
+       for(let n=1;n<=3;n++){
+         if(n>1)await recoverDue();
+         await emptyScan(n,filteredLog(),[],true);
+         expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:1,
+           groups:[{held:true,emptyReview:'filtered',recoveryAt:expect.any(String)}]});
+         expect(receiptLog).toHaveBeenLastCalledWith('run1000'+n);
+         expect(receiptLog).toHaveBeenCalledTimes(n);
+         expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+         expect(fixture.start).toHaveBeenCalledTimes(n);
+       }
+       expect((await workspace(owner)).used).toBeCloseTo(.024);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     });
      const three=async()=>{
        const old=await state();
        for(let n=1;n<=3;n++){

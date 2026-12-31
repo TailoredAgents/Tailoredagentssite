@@ -5,7 +5,7 @@ import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
 import { collectionPrice } from './collection-price';
 import { withinObservation } from './observation';
 import {inspectAccessLog} from './access-log';
-import {applyEmptyEvidence} from './empty-review';
+import {applyEmptyEvidence,reviewEmptyReceipt} from './empty-review';
 import { apify, readRunLog, startCollection } from './provider';
 import { ApifyError } from './apify-error';
 import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime } from './contract';
@@ -272,7 +272,7 @@ async function page(job: Job) {
     verified=check.complete;
   }
   const done = offset + rows.length >= Math.min(total, 500);
-  return transaction(async (db) => {
+  const more = await transaction(async (db) => {
     const settings = await lockSettings(db, job.workspace_id);
     if (!settings.enabled || !await withinObservation(db,job.spend_id)) return false;
     const current = (
@@ -533,6 +533,11 @@ async function page(job: Job) {
     if (done && log && warning && independent) await applyEmptyEvidence(db,job,log);
     return !done;
   });
+  // Zero-row runs have no import log. Close billing first, then check
+  // just this settled run even on the receipt and second-batch paths.
+  if (!more && total===0 && job.requested_since)
+    await reviewEmptyReceipt(job.id).catch(()=>console.warn('Empty receipt review unavailable. Source hold preserved.'));
+  return more;
 }
 
 export async function collect(resume?:string,pending?:(id:string)=>void,dispatch?:{

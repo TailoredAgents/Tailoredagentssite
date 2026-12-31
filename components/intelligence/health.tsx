@@ -349,6 +349,8 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                   {g.held && (g.logHold==='access' || g.emptyReview==='access') && 'Access warning. Verify normal access before resuming. '}
                   {g.held && g.logHold==='unverified' && 'Provider log incomplete or unavailable. No posts imported. '}
                   {g.held && g.emptyReview==='unproven' && 'Check the provider receipt and group identity. '}
+                  {g.held && g.coverage==='empty' && !g.emptyReview && !g.logHold &&
+                    'No matching review yet. Empty results do not verify coverage. '}
                   {g.held && g.emptyReview==='missing' && 'A known post was missing. Check the source. '}
                   {g.held && g.emptyReview==='exhausted' && 'Fresh checks exhausted. Verify the feed before resuming. '}
                   {g.covered} covered · latest {g.coverage?.replaceAll('_', ' ') || 'unmeasured'}

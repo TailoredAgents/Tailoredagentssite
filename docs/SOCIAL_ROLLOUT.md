@@ -1,5 +1,11 @@
 # Social Opportunities pilot preparation
 
+## Empty results at settlement
+
+When a completed adaptive run returns zero rows, review its existing log after the receipt transaction commits. This includes continuations and second batches. The regular worker can inspect one older eligible receipt after higher priority work even when a separate run is pending. Log reads never start an actor. A failed review leaves the source held.
+
+The previous four-hour receipt window, exact group match, charge, authorization, access, known-post and January 5 review rules still apply. A complete sample of older posts can allow one later fresh window with the original gap retained. A login wall still blocks that source even if the provider later reports older posts. No blank receipt or previously rejected evidence grants a new appointment. Compare the next due time with actual covered receipts on Performance & health.
+
 ## Verified follow-up times
 
 For the Tailored Agents ongoing two-slot worker, the approved standard sources [HVAC Business Owners Network](https://www.facebook.com/groups/1374768984707436/) and [Cargo Van Owners Operators and Dispatchers](https://www.facebook.com/groups/621837677543651/) target 30 minutes from 9 AM until 10 PM Eastern. The fast [CPAs & Accountants Helping Small Business Owners](https://www.facebook.com/groups/1043562064382224/) watch targets ten minutes through that period. Faster demand and activity rules still win. From 10 PM use the normal overnight rules. Times are chosen at dispatch. The regular scheduler can bring an ordinary 60- or 180-minute appointment forward for these three only after a clean settlement. It measures the new interval from actual dispatch. The last receipt retains the cadence originally used. An active earlier hold requires its own authorized recovery.
