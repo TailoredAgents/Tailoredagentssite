@@ -4,6 +4,7 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import {lockSettings, transaction} from './service';
 import {readRunLog} from './provider';
 import {filteredWindow} from './filtered-window';
+import {inspectAccessLog} from './access-log';
 import {holidayActive,holidayDelay,holidayPeriod} from './holiday';
 
 // Inspect only the latest held receipt within this ongoing authorization.
@@ -11,6 +12,8 @@ import {holidayActive,holidayDelay,holidayPeriod} from './holiday';
 export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
   x.since_at AS since, x.source_id, g.url, g.enabled,g.tier,x.cadence_minutes,
+  r.source_snapshot, ARRAY(SELECT w.source_id FROM intelligence_run_sources w
+    WHERE w.run_id=r.id AND w.access_issue) AS warned,
   ${holidayActive('r')} AS holiday,
   CASE WHEN x.recovery_of IS NULL THEN 1 ELSE prev.empty_step+1 END AS step,
   EXISTS(SELECT 1 FROM intelligence_opportunities o
@@ -35,9 +38,15 @@ export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_i
      AND prev.recovery_after IS DISTINCT FROM g.watch_opened_at`}
    AND r.start_receipt='accepted' AND r.status='completed' AND r.provider_status='SUCCEEDED'
    AND r.requested_since IS NOT NULL
-   -- A sibling's textless photo can set the run warning. Require every
-   -- rejected item to be accounted for on a different, identified source.
+   -- A zero-row access warning also sets some_rows_rejected. Only consider
+   -- this case on an active watch with no rejected rows or unexplained gaps.
    AND (r.error_code='collection_coverage_uncertain' OR
+     (NOT ${renewal} AND r.error_code='some_rows_rejected' AND r.dataset_total>0
+       AND EXISTS (SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND sib.access_issue)
+       AND NOT EXISTS (SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND
+         (sib.coverage IS NULL OR sib.rejected<>0 OR sib.skipped<>0 OR
+          CASE WHEN sib.access_issue THEN sib.coverage<>'invalid' OR sib.returned<>0
+            ELSE sib.coverage NOT IN ('covered','empty') END))) OR
      (r.error_code='some_rows_rejected' AND EXISTS (
        SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND sib.source_id<>g.id AND sib.rejected>0
      ) AND NOT EXISTS (
@@ -76,13 +85,23 @@ export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_i
     const rows=(await db.query(filteredCandidates()+`
       AND r.id=$1 AND r.provider_id=$2 AND r.workspace_id=$3 ORDER BY g.id FOR UPDATE OF g,x`,
       [run.id,run.provider_id,run.workspace_id])).rows;
+    // Require the complete log to independently match every recorded warning
+    // before allowing a different source's age-filtered sample to qualify.
+    const first=rows[0];
+    let matched=true;
+    if(first?.warned.length && first.total>0){
+      const check=inspectAccessLog(log,{created_at:first.start,build_ref:first.build,
+        source_snapshot:first.source_snapshot},first.total);
+      matched=check.complete && check.blocked.size===first.warned.length &&
+        first.warned.every((id:string)=>check.blocked.has(id));
+    }
     for(const row of rows) {
       const evidence=filteredWindow(log??'',row);
       const delay=row.holiday ? holidayDelay(row.tier,row.cadence_minutes,row.step,row.start)
         : Math.max(row.cadence_minutes,row.step===1?60:180);
       const extra=row.holiday && +row.start+delay*60000 < Date.parse(holidayPeriod().review);
       const reason=evidence.kind==='access'?'access':row.missing?'missing':
-        evidence.kind!=='filtered'?'unproven':row.step>2&&!extra?'exhausted':'filtered';
+        !matched||evidence.kind!=='filtered'?'unproven':row.step>2&&!extra?'exhausted':'filtered';
       // Keep the hold. Only the existing dispatch lease may consume this
       // one-shot eligibility, under the usual per-batch reservation.
       const result=await db.query(`UPDATE intelligence_run_sources x SET

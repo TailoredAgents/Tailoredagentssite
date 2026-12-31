@@ -1210,6 +1210,40 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          VALUES($1,$2,$3,'Other owners',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
          [randomUUID(),ws,otherGroup]);
      });
+     it.each(['exact','unattributed','unmatched sample','delayed','changed log','missing log','unsettled'])('isolates a zero-row login warning from a filtered sibling (%s)',async kind=>{
+       const old=await state();
+       const blocked=group.replace('12345','789123');
+       await db.query(`INSERT INTO intelligence_sources
+         (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+         VALUES($1,$2,$3,'Blocked',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
+         [randomUUID(),ws,blocked]);
+       const line=new Date().toISOString()+' [GROUP_FEED] Group page request failed (primary login wall for '+
+         (kind==='unattributed'?'unknown':blocked)+'); retrying';
+       const log=filteredLog(kind==='unmatched sample'?'789123':'12345')
+         .replace(/^(.*?\n)/,'$1'+line+'\n').replace('1/1','3/3').replace('count: 0','count: 1')
+         .replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.');
+       await emptyScan(1,log,[returned()[1]]);
+       if(['delayed','changed log','missing log','unsettled'].includes(kind)){
+         // Recreate a settled receipt left unreviewed by the previous worker.
+         await db.query("UPDATE intelligence_run_sources SET recovery_after=NULL,empty_review=NULL,empty_step=NULL,filtered_latest=NULL WHERE coverage='empty'");
+         if(kind==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+         receiptLog.mockResolvedValueOnce(kind==='missing log'?'':kind==='changed log'?log.replace(line,''):log);
+       }
+       await runIntelligenceWorker();
+       const h=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+       const resumes=kind==='exact'||kind==='delayed';
+       expect(h).toMatchObject({authorizedGroups:3,latestCovered:kind==='unattributed'?0:1,
+         schedulableGroups:kind==='unattributed'?0:resumes?2:1});
+       expect(h.groups.find((g:{name:string})=>g.name==='Blocked')).toMatchObject({held:true,logHold:'access',recoveryAt:null});
+       const quiet=h.groups.find((g:{id:string})=>g.id===src.id);
+       expect(quiet.held).toBe(true);
+       if(resumes)expect(quiet).toMatchObject({coverage:'empty',emptyReview:'filtered',recoveryAt:expect.any(String)});
+       else expect(quiet.recoveryAt).toBeNull();
+       expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).toHaveBeenCalledTimes(kind==='unattributed'?0:1);
+       expect(fixture.sms).not.toHaveBeenCalled();
+     });
      it('quarantines returned rows despite a successful retry and keeps the clean sibling',async()=>{
        const old=await state();
        await emptyScan(1,mixedLog('Group page request failed (primary login wall for '+group+'); retrying'),returned());
