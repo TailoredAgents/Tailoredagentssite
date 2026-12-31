@@ -6,7 +6,8 @@ import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { reserve } from './service';
 import { collectionHours, collectionWindowOpen, nextCollectionAt } from './collection-policy';
-import { adaptiveDecision, slotBatch, collectionHold, staffed } from './adaptive';
+import { adaptiveDecision, slotBatch, collectionHold, coveredPace, priorityWatches, staffed } from './adaptive';
+import { budgetWorkspace } from './allowance';
 
 export type Source = { id: string; url: string };
 export type Job = {
@@ -40,6 +41,42 @@ export function windowFor(job: Job) {
       }
     : undefined;
 }
+const cleanWatch = `g.coverage_hold IS NULL AND g.archived_at IS NULL
+    AND g.last_dispatch_at=g.checkpoint_at AND g.last_dispatch_at>=g.watch_opened_at
+    AND EXISTS (SELECT 1 FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+      JOIN intelligence_spend cost ON cost.id=r.spend_id AND cost.workspace_id=r.workspace_id
+      WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id AND r.created_at=g.last_dispatch_at
+        AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url))
+        AND r.status='completed' AND r.start_receipt='accepted' AND r.provider_status='SUCCEEDED'
+        AND r.item_offset=r.dataset_total AND r.requested_since IS NOT NULL
+        AND x.coverage='covered' AND x.returned>0 AND NOT x.access_issue AND x.rejected=0 AND x.skipped=0
+        AND cost.observation_id IS NULL AND cost.actual_micros>0 AND cost.actual_micros=cost.reserved_micros
+        AND cost.actual_micros<=r.hold_micros)`;
+
+// A slower appointment can already exist at rollout or on the first clean
+// read after recovery. Shorten only an ordinary appointment in this watch.
+// Never move a due check later, issue a lease, or touch a receipt here.
+async function alignPriority(db:PoolClient) {
+  await db.query(`WITH active AS (
+    SELECT s.workspace_id FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id
+    WHERE s.workspace_id=$1 AND w.status='active' AND s.enabled AND s.adaptive AND NOT s.alerts_enabled
+      AND s.provider_block IS NULL AND s.pilot_reviewed_at IS NOT NULL
+      AND extract(hour FROM now() AT TIME ZONE 'America/New_York') BETWEEN 9 AND 21
+      AND NOT EXISTS (SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL)
+      AND NOT EXISTS (SELECT 1 FROM intelligence_runs WHERE workspace_id=$1 AND status IN ('starting','running','importing','unknown'))
+    FOR UPDATE OF s SKIP LOCKED
+  ) UPDATE intelligence_sources g SET next_due_at=g.last_dispatch_at+make_interval(mins=>p.minutes)
+    FROM active a, jsonb_to_recordset($2::jsonb) p(url text,tier text,minutes int)
+    WHERE g.workspace_id=a.workspace_id AND g.enabled AND g.approval_ref IS NOT NULL
+      AND g.url=p.url AND g.tier=p.tier AND g.approved_until>now()
+      AND g.last_dispatch_at BETWEEN now()-interval '3 hours' AND now()
+      AND (g.restart_since IS NULL OR g.restart_since<=g.last_dispatch_at)
+      AND g.cadence_minutes IN (60,180) AND g.next_due_at>now()
+      AND g.next_due_at>g.last_dispatch_at+make_interval(mins=>p.minutes)
+      AND g.next_due_at BETWEEN g.last_dispatch_at+make_interval(mins=>g.cadence_minutes)-interval '5 minutes'
+        AND g.last_dispatch_at+make_interval(mins=>g.cadence_minutes)+interval '2 minutes'
+      AND ${cleanWatch}`,[budgetWorkspace,JSON.stringify(priorityWatches)]);
+}
 export async function lease(db: PoolClient, resume?: string, after?: string): Promise<Job | undefined> {
   if (after && (resume || process.env.LEAD_INTELLIGENCE_SECOND_BATCH !== 'true')) return;
   const token = randomUUID();
@@ -62,6 +99,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   }
   // A continuation must never initiate a second paid POST.
   if (resume || !process.env.APIFY_API_TOKEN?.trim()) return;
+  if (!after && twoSlots(budgetWorkspace)) await alignPriority(db);
   const s = (
     await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active'
  WHERE s.enabled AND s.provider_block IS NULL AND (s.adaptive OR s.next_run_at<=now())
@@ -173,7 +211,9 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   const due = (
     await db.query(
       `WITH due AS MATERIALIZED (
-   SELECT g.*, EXISTS (SELECT 1 FROM intelligence_run_sources x WHERE x.run_id=g.coverage_hold
+   SELECT g.*,
+   ($6::boolean AND ${cleanWatch}) AS clean_watch,
+   EXISTS (SELECT 1 FROM intelligence_run_sources x WHERE x.run_id=g.coverage_hold
      AND x.source_id=g.id AND x.empty_review='filtered') AS filtered_recovery
    FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
    AND (coverage_hold IS NULL OR ($4 AND ${recoverable('g')}))
@@ -204,7 +244,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
      AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request') AS qualified) signal
    WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND greatest(o.created_at,o.event_at)>=now()-interval '7 days'
  ) q ON true ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
-      [ws, s.adaptive, s.minimum_score, !!s.adaptive && !pilot, after ?? null],
+      [ws, s.adaptive, s.minimum_score, !!s.adaptive && !pilot, after ?? null, !!paired],
     )
   ).rows;
   const boundary=new Date(now.getTime()-30*60000);
@@ -223,6 +263,9 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     ...adaptiveDecision(
       {
         tier: g.tier,
+        // Preserve requested windows, depth and source-specific cooldowns.
+        alignSlot: !!g.clean_watch,
+        coveredPace: g.clean_watch ? coveredPace(g.url,g.tier) : undefined,
         core: g.research_rank != null,
         verified: Number(g.verified),
         coveredDays: Number(g.covered_days),

@@ -231,6 +231,8 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
           ))}
         </div>
         <p>
+          First import measures each timed post or returned comment once, including older items in the initial scan.
+          A faster scan still depends on the provider returning the parent post and its replies.
           Urgent texts expire after 30 minutes from verified publication of the post or qualifying comment. Older
           evidence stays available for review. Each scan can inspect up to {maxReturnedComments} comments returned
           per post. The provider may omit replies or skip older posts outside the collection window.

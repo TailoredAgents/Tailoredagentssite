@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Targeted monitoring** — [Verified follow-up times](SOCIAL_ROLLOUT.md#verified-follow-up-times) covers the 30-minute target for HVAC and Cargo Van, the fast CPA schedule through the evening, and separate post and comment timing. Verify the next normal receipts before counting any gain. Only the three verified watches can bring an existing regular appointment forward. Holds and budgets stay in place.
+
 **December 31, 2026 · Alex’s private alerts** — [Ongoing private summaries](SOCIAL_ROLLOUT.md#ongoing-private-summaries) gives newly verified needs priority for 30 minutes and allows qualifying open needs through two hours. The extended window begins at the first regular worker pass under the new policy. Preserve the score floor, current permissions and refusal checks. Confirm actual receipt separately from webhook acceptance.
 
 **December 31, 2026 · Busy groups** — [Follow-up after a full scan](SOCIAL_ROLLOUT.md#follow-up-after-a-full-scan) explains how a deeper, complete check can retain evidence of a recent burst after duplicates are removed. Verify the next due time on a new qualifying sequence. The release does not reschedule historical scans.

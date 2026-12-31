@@ -32,6 +32,11 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
      FROM intelligence_grok_receipts d JOIN intelligence_grok_handoffs h
        ON h.workspace_id=d.workspace_id AND h.id=d.handoff_id AND h.evidence_version=d.evidence_version
      WHERE d.workspace_id=$1 AND d.delivered_at BETWEEN greatest(now()-interval '7 days',h.prepared_at) AND now()
+   UNION ALL SELECT 10,o.created_at-o.posted_at FROM intelligence_opportunities o
+     WHERE o.workspace_id=$1 AND o.time_verified AND o.created_at BETWEEN now()-interval '7 days' AND now()
+   UNION ALL SELECT 11,c.first_seen_at-c.published_at FROM intelligence_seen_comments c
+     JOIN intelligence_opportunities o ON o.id=c.opportunity_id
+     WHERE o.workspace_id=$1 AND c.first_seen_at BETWEEN now()-interval '7 days' AND now()
  ) SELECT stage,count(*) n,percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM lag)/60) median,
  max(extract(epoch FROM lag)/60) worst,count(*) FILTER(WHERE lag<=interval '10 minutes') within_ten,count(*) FILTER(WHERE lag<=interval '15 minutes') within_target
  FROM samples WHERE lag>=interval '0 seconds' GROUP BY stage`,
@@ -74,6 +79,8 @@ export async function metrics(db: PoolClient, ws: string, minimum: number) {
       'Fast groups · publication to SMS delivery',
       'Publication to Grok acceptance',
       'Publication to confirmed Grok delivery',
+      'Original posts · publication to first import',
+      'Returned comments · publication to first import',
     ].map((label, i) => {
       const d = delays.find((row) => row.stage === i + 1);
       return {

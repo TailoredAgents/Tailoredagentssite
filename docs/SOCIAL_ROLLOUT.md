@@ -1,5 +1,15 @@
 # Social Opportunities pilot preparation
 
+## Verified follow-up times
+
+For the Tailored Agents ongoing two-slot worker, the approved standard sources [HVAC Business Owners Network](https://www.facebook.com/groups/1374768984707436/) and [Cargo Van Owners Operators and Dispatchers](https://www.facebook.com/groups/621837677543651/) target 30 minutes from 9 AM until 10 PM Eastern. The fast [CPAs & Accountants Helping Small Business Owners](https://www.facebook.com/groups/1043562064382224/) watch targets ten minutes through that period. Faster demand and activity rules still win. From 10 PM use the normal overnight rules. Times are chosen at dispatch. The regular scheduler can bring an ordinary 60- or 180-minute appointment forward for these three only after a clean settlement. It measures the new interval from actual dispatch. The last receipt retains the cadence originally used. An active earlier hold requires its own authorized recovery.
+
+The priority requires an active, unheld watch with the same URL, source and current checkpoint as the last dispatch. The matching batch must have succeeded, finished importing and settled within its reservation. Its source receipt must show verified coverage with no access warning, rejected or skipped rows. A warning on the next attempt still stops that feed under the normal rules. No change to expiry, score, spend limits, observations, pilot checks or alert eligibility.
+
+On other covered ongoing watches the next due time can also align to the five-minute scheduler tick when dispatch started within its first two minutes. This keeps compatible checks together after a late second batch. Only sources already due can dispatch. The actual checkpoint, overlap, lookback, required depth, urgent priority and oldest-due slot are preserved. The one-run lock and cost reservation still precede any provider start. A delayed or uncertain charge can prevent the second batch.
+
+In Performance & health compare the last receipt, cadence reason, depth and next due time. Check settled costs and repeats per shared run. The two first-import timing cards include older samples, measure timed posts and returned comments separately, and do not reset on edits. Reviews and delivery have separate timing. Chronological post filtering can exclude an older parent even when it has fresh replies. An unseen comment has no measured delay.
+
 ## Ongoing private summaries
 
 For Tailored Agents' ongoing adaptive monitoring, Alex's approved private summary connection prioritizes the first 30 minutes. A new, still-open need can qualify through 120 minutes from the verified publication of the post or relevant comment, measured again at dispatch. The extended window requires at least 75 or the saved minimum if higher, medium or high confidence, and actionable evidence. A verified independent reply can supply a new event on an older thread. An edit does not change publication time. SMS and link-only alerts retain the 30-minute rule. The separate pilot and observation rules still apply.

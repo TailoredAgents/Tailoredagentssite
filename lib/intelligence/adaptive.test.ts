@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { adaptiveDecision, batch, slotBatch, collectionHold, staffed, type Evidence } from './adaptive';
+import { adaptiveDecision, batch, slotBatch, collectionHold, coveredPace, staffed, type Evidence } from './adaptive';
 const day = new Date('2026-12-29T16:00:00Z');
 const base: Evidence = {
   tier: 'standard',
@@ -16,6 +16,45 @@ const base: Evidence = {
 };
 const plan = (g: Partial<Evidence>, now = day) => adaptiveDecision({ ...base, ...g }, now);
 describe('adaptive scan plan', () => {
+  it('limits the covered pace to exact tier and public group identities',()=>{
+    const url='https://www.facebook.com/groups/';
+    for(const id of ['1374768984707436','621837677543651']){
+      expect(coveredPace(url+id+'/','standard')).toBe(30);
+      expect(coveredPace(url+id+'0/','standard')).toBeUndefined();
+      expect(coveredPace(url+id+'/','slow')).toBeUndefined();
+    }
+    expect(coveredPace(url+'1043562064382224/','fast')).toBe(10);
+    expect(coveredPace(url+'1043562064382224/','standard')).toBeUndefined();
+  });
+  it.each([
+    ['2026-12-31T13:59:00Z',180,60],['2026-12-31T14:00:00Z',30,10],
+    ['2026-12-31T22:59:00Z',30,10],['2026-12-31T23:00:00Z',30,10],
+    ['2027-01-01T02:59:00Z',30,10],['2027-01-01T03:00:00Z',180,60],
+    ['2027-07-01T22:00:00Z',30,10],
+  ] as const)('keeps a verified evening schedule and normal overnight rules at %s',(t,standard,fast)=>{
+    const now=new Date(t);
+    expect(plan({coveredPace:30,verified:1},now).cadence).toBe(standard);
+    expect(plan({tier:'fast',core:true,coveredPace:10,verified:1},now).cadence).toBe(fast);
+    expect(plan({verified:1},now).cadence).toBe(staffed(now)?60:180);
+  });
+  it('preserves burst priority and never speeds an expired coverage window',()=>{
+    expect(plan({coveredPace:30,surge:true}).cadence).toBe(10);
+    expect(plan({coveredPace:30,conversations:1}).cadence).toBe(10);
+    expect(plan({coveredPace:30,useful:3}).cadence).toBe(15);
+    expect(plan({coveredPace:30,checkpoint:new Date(+day-49*3600000)})).toMatchObject({gap:true,cadence:60});
+  });
+  it('aligns later compatible slots without changing actual observation times or delaying urgent checks',()=>{
+    const early=new Date(+day+29000),late=new Date(+day+112000);
+    const aligned=[early,late].map(t=>plan({alignSlot:true,checkpoint:t},t));
+    expect(aligned.map(p=>+p.nextDue)).toEqual([+day+3600000,+day+3600000]);
+    expect(aligned.map(p=>+p.since)).toEqual([+early-120000,+late-120000]);
+    const urgent={...plan({tier:'fast',core:true,verified:4,peak:11}),recoveryOf:null};
+    const follow=aligned.map(p=>({...plan({alignSlot:true,checkpoint:new Date(+p.since+120000)},p.nextDue),recoveryOf:null}));
+    expect(slotBatch([...follow,urgent],day,true,'fast')).toEqual([urgent]);
+    expect(slotBatch(follow,day,true,'oldest')).toEqual(follow);
+    expect(+plan({alignSlot:true},new Date(+day+121000)).nextDue).toBe(+day+3721000);
+    expect(+plan({},late).nextDue).toBe(+late+3600000);
+  });
   it('targets ten minutes for staffed fast core plans with normal backoff', () => {
     const g = { tier: 'fast' as const, core: true };
     expect(plan(g, new Date('2026-12-29T16:00:17Z'))).toMatchObject({

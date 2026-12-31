@@ -1,6 +1,8 @@
 export type Tier = 'fast' | 'standard' | 'slow';
 export type Evidence = {
   tier: Tier;
+  coveredPace?: 10 | 30;
+  alignSlot?: boolean;
   core?: boolean;
   verified: number;
   coveredDays?: number;
@@ -82,13 +84,16 @@ export function adaptiveDecision(g: Evidence, now: Date) {
   // Back off repeated unconfirmed reads without calling those groups quiet.
   const backoff = !productive && !boost && !g.useful && g.empty >= 3 && g.verified === 0;
   const accelerated = boost && hour>=9 && hour<22;
-  const cadence = backoff ? Math.max(180, normal) : accelerated || fastCore ? 10 : normal;
-  const reason = backoff ? 'Repeated unverified windows' :
+  const usual = backoff ? Math.max(180, normal) : accelerated || fastCore ? 10 : normal;
+  const window = monitoringWindow(g, now);
+  const cadence = !backoff && !window.invalid && !window.gap && hour>=9 && hour<22 && g.coveredPace
+    ? Math.min(g.coveredPace,usual) : usual;
+  const reason = cadence<usual ? 'Priority after verified coverage' :
+    backoff ? 'Repeated unverified windows' :
     accelerated ? g.recentNeed ? 'Recent qualified need' : 'Recent burst of new posts' :
     !staffed(now) && !fastCore ? 'Off-hours schedule' :
     lowReturn ? 'At most two new posts over three or more covered days' :
     productive || fastCore && g.useful ? 'Useful discussions or sales activity' : 'Assigned priority';
-  const window = monitoringWindow(g, now);
   const hours = window.hours;
   const need = Math.max(
     g.tier === 'fast' && g.verified < 3 ? 32 : 8,
@@ -98,12 +103,24 @@ export function adaptiveDecision(g: Evidence, now: Date) {
   const depth = [8, 16, 32, 64, 100].find((n) => n >= need) ?? 100;
   const due = nextDue(now, cadence);
   // Absorb seconds of cron jitter without rounding the coverage checkpoint.
-  if (cadence <= 15 || (g.tier === 'fast' && cadence === 60)) {
+  if (cadence <= 15 || (g.tier === 'fast' && cadence === 60) ||
+      (g.alignSlot && !window.invalid && !window.gap && due.getTime()%300000<=120000)) {
     // A 09:01 invocation is the 09:00 slot. Avoid sliding its next check
     // out to 09:15. Never schedule faster than one slot.
     due.setUTCMinutes(Math.floor(due.getUTCMinutes()/5)*5,0,0);
   }
   return { cadence, reason, nextDue: due, depth, ...window };
+}
+
+// Only the exact saved public identities in the approved TA watch. These
+// targets never grant access. The caller verifies the latest settled window.
+export const priorityWatches = [
+  {tier:'fast',url:'https://www.facebook.com/groups/1043562064382224/',minutes:10},
+  {tier:'standard',url:'https://www.facebook.com/groups/1374768984707436/',minutes:30},
+  {tier:'standard',url:'https://www.facebook.com/groups/621837677543651/',minutes:30},
+] as const;
+export function coveredPace(url:string,tier:Tier):10|30|undefined {
+  return priorityWatches.find(p=>p.url===url && p.tier===tier)?.minutes;
 }
 // This is a hard pre-authorization, not a price prediction. The runtime ledger
 // only settles the authenticated cost. Keep space for startup and comment events.

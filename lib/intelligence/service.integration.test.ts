@@ -832,6 +832,70 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await runIntelligenceWorker();
  }
  describe('ongoing pace',()=>{
+   it.each(['clean','warning','held','unsettled','later','expired'])('aligns only a regular slower appointment without starting early (%s)',async mode=>{
+     const url='https://www.facebook.com/groups/1374768984707436/';
+     await db.query("UPDATE intelligence_sources SET url=$1,watch_opened_at=now()-interval '1 hour'",[url]);
+     fixture.qualify.mockResolvedValue({qualification:{...q,score:50,assessment:{...q.assessment,solutionFit:50}},costMicros:1000});
+     await scan([{...story(),inputUrl:url,url:url+'posts/777/'}]);
+     const minutes=mode==='later'?240:180;
+     await db.query(`UPDATE intelligence_sources g SET cadence_minutes=180,
+       next_due_at=last_dispatch_at+make_interval(mins=>$1)`,[minutes]);
+     if(mode==='warning') await db.query('UPDATE intelligence_run_sources SET access_issue=true');
+     if(mode==='unsettled') await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+     if(mode==='expired') await db.query("UPDATE intelligence_sources SET approved_until=now()");
+     if(mode==='held') await db.query('UPDATE intelligence_sources SET coverage_hold=(SELECT id FROM intelligence_runs)');
+     vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+     try {
+       await runIntelligenceWorker();
+       await runIntelligenceWorker();
+       const state=(await db.query(`SELECT extract(epoch FROM next_due_at-last_dispatch_at)/60 delay,
+         checkpoint_at=last_dispatch_at unchanged,extract(hour FROM now() AT TIME ZONE 'America/New_York') BETWEEN 9 AND 21 daytime
+         FROM intelligence_sources WHERE id=$1`,[src.id])).rows[0];
+       expect(state.unchanged).toBe(true);
+       expect(Number(state.delay)).toBe(mode==='clean'&&state.daytime?30:minutes);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+     }finally{vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
+   });
+   it.each(['clean','warning','unsettled','identity','hold','revoked','checkpoint','watch'])('verifies targeted cadence on the last settled receipt (%s)',async mode=>{
+     const url='https://www.facebook.com/groups/621837677543651/';
+     await db.query("UPDATE intelligence_sources SET url=$1,watch_opened_at=now()-interval '2 hours'",[url]);
+     fixture.qualify.mockResolvedValue({qualification:{...q,score:50,assessment:{...q.assessment,solutionFit:50}},costMicros:1000});
+     const row={...story(),inputUrl:url,url:url+'posts/777/',topComments:[{commentId:'21',profileId:'71',
+       commentUrl:url+'posts/777/?comment_id=21',text:'Can you share the workflow?',time:new Date(Date.now()-30000).toISOString(),timeSource:'comment'}]};
+     await scan([row]);
+     const prior=(await db.query('SELECT id FROM intelligence_runs')).rows[0].id;
+     await db.query("UPDATE intelligence_runs SET created_at=now()-interval '31 minutes'");
+     await db.query("UPDATE intelligence_sources SET checkpoint_at=r.created_at,last_dispatch_at=r.created_at,next_due_at=now()-interval '1 minute' FROM intelligence_runs r");
+     if(mode==='warning')await db.query('UPDATE intelligence_run_sources SET access_issue=true');
+     if(mode==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+     if(mode==='identity')await db.query("UPDATE intelligence_runs SET source_snapshot='[]'");
+     if(mode==='hold')await db.query('UPDATE intelligence_sources SET coverage_hold=$1',[prior]);
+     if(mode==='revoked')await db.query('UPDATE intelligence_sources SET approved_until=now()');
+     if(mode==='checkpoint')await db.query("UPDATE intelligence_sources SET checkpoint_at=now()-interval '32 minutes'");
+     if(mode==='watch')await db.query("UPDATE intelligence_sources SET watch_opened_at=now()");
+     vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+     try {
+       await scan([row],2);
+       const h=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+       expect(h.outcomes.stages[9].count).toBe(1);
+       expect(h.outcomes.stages[10].count).toBe(1);
+       const inactive=mode==='revoked'||mode==='hold';
+       expect(fixture.start).toHaveBeenCalledTimes(inactive?1:2);
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       if(inactive)return;
+       const state=(await db.query(`SELECT x.cadence_minutes cadence,x.duplicate_posts repeats,
+         extract(hour from r.created_at at time zone 'America/New_York') as hour,
+         sp.actual_micros paid,sp.reserved_micros reserved FROM intelligence_runs r
+         JOIN intelligence_run_sources x ON x.run_id=r.id JOIN intelligence_spend sp ON sp.id=r.spend_id
+         WHERE r.id<>$1`,[prior])).rows[0];
+       const active=Number(state.hour)>=9&&Number(state.hour)<22;
+       expect(state.cadence).toBe(mode==='clean'&&active?30:active&&Number(state.hour)<18?60:180);
+       expect(state.repeats).toBe(1);
+       expect(Number(state.paid)).toBe(20000);
+       expect(state.reserved).toBe(state.paid);
+       if(mode==='clean'&&active)expect(h.groups[0].cadenceReason).toBe('Priority after verified coverage');
+     }finally{vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
+   });
    beforeEach(async()=>{
      await db.query("UPDATE intelligence_settings SET adaptive=true,pilot_reviewed_at=now(),alerts_enabled=false");
      await db.query("UPDATE intelligence_sources SET tier='standard',watch_opened_at=now()-interval '10 minutes'");
@@ -2583,7 +2647,11 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind) VALUES($1,$2,'acknowledged')",[ws,id]);
   let outcome=(await workspace(owner)).health.outcomes;
   expect(outcome.conversations).toBe(0);expect(outcome.booked).toBe(0);
-  expect(outcome.stages.slice(2).map(s=>s.median)).toEqual([4,12,18,12,18,null,null]);
+  expect(outcome.stages.slice(2,9).map(s=>s.median)).toEqual([4,12,18,12,18,null,null]);
+  expect(outcome.stages.slice(9)).toMatchObject([
+    {label:'Original posts · publication to first import',count:1,withinTen:1},
+    {label:'Returned comments · publication to first import',count:0,median:null},
+  ]);
   expect(outcome.stages[5].within).toBe(1);expect(outcome.stages[6].within).toBe(0);
   await db.query("INSERT INTO intelligence_sales_events(workspace_id,opportunity_id,kind,scheduled_for) VALUES($1,$2,'replied',NULL),($1,$2,'booked',now()+interval '2 days')",[ws,id]);
   outcome=(await workspace(owner)).health.outcomes;
