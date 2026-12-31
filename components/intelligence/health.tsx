@@ -59,12 +59,23 @@ function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['c
             {hypothetical.batches} {hypothetical.batches===1?'batch':'batches'} · {amount(hypothetical.totalMicros)} in maximum holds
           </strong>
           <p>
-            A ten-minute sweep allows about {(600/hypothetical.batches).toFixed(0)} seconds per serial batch.
+            The worker has two scheduled starts every ten minutes. A first sweep takes at least{' '}
+            {(hypothetical.batches-1)*5} minutes from first to last start, plus processing time.{' '}
             At this depth, 54 sweeps from 9 AM to 6 PM Eastern would require {54*hypothetical.batches} starts.
             At the <a style={{textDecoration:"underline"}} href="https://apify.com/memo23/facebook-public-group-posts-scraper/pricing" target="_blank" rel="noopener noreferrer">listed $0.008 per start</a>,
             that’s {amount(54*hypothetical.batches*8000)} before results, extra events and off-hours checks.
             Actual depth and batching change over time.
           </p>
+          <details>
+            <summary>Four-hour examples for 50 and 100 groups</summary>
+            <p>Three groups every ten minutes, ten hourly and the rest every three hours.
+              Assumes compatible groups at depths of 32, 16 and 32 respectively.</p>
+            {data.examples.map(plan=><p key={plan.count}>
+              {plan.count} groups need {plan.starts} starts across {plan.slots} slots.
+              {plan.spare<0 ? ` Short by ${-plan.spare} slots.` : ` ${plan.spare} spare slots.`}
+              {' '}Largest single reservation {amount(plan.largestHold)}. Longer runs, mixed windows and spending limits can reduce coverage.
+            </p>)}
+          </details>
         </article>
         <article>
           <h3>Adaptive scans in the last 12 attempts</h3>
@@ -111,7 +122,7 @@ function QuietReview({runId,sourceId,action}:{runId:string;sourceId:string;actio
       <label>Provider run ID<input name="provider" required pattern="[a-zA-Z0-9]{5,40}"/></label>
       <label>Posts inspected before filtering<input name="count" required type="number" min="1" max="100000"/></label>
       <label>Newest inspected post (local time)<input name="latest" required type="datetime-local" step="1"/></label>
-      <label><input type="checkbox" name="verified" required/>I matched this group and run to the provider log and public feed. Pagination completed and only older posts were filtered out. Resume within the existing approval and spend limits.</label>
+      <label><input type="checkbox" name="verified" required/>I matched this group and run to the provider log and public feed. Pagination completed and only older posts were filtered out. No login wall, access warning or missing evidence. Resume within the existing approval and spend limits.</label>
       <button>Verify quiet and reschedule without moving the checkpoint</button>
     </form>
   </details>;
@@ -328,7 +339,7 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                   measured scan attempts
                 </span>
                 <p>
-                  {g.held && <strong>Held for source review · </strong>}
+                  {g.held && <strong>{g.recoveryAt ? `Coverage gap · one fresh check eligible ${date(g.recoveryAt)} · ` : 'Held for source review · '}</strong>}
                   {g.covered} covered · latest {g.coverage?.replaceAll('_', ' ') || 'unmeasured'}
                   <br />
                   Last covered {date(g.lastCovered)}
@@ -443,13 +454,18 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                       {g.controlMatched===true?' · control verified':g.controlMatched===false?' · control missing or time mismatch':''}
                       {g.outside ? ` · ${g.outside} older textless rows outside this window, excluded from AI` : ''}
                       {g.missingText ? ` · ${g.missingText} missing post text, checkpoint held` : ''}
+                      {g.photos>0 && ` · ${g.photos} photo posts without text, images not reviewed`}
+                      {g.beforeOpen>0 && ` · ${g.beforeOpen} imported from posts published before opening`}
+                      {g.accessIssue && ' · access problem, no automatic retry'}
+                      {g.recoveryAfter && g.held && ' · one new window eligible after backoff, subject to budget and permission'}
+                      {g.recovery && ' · fresh window after a gap, earlier coverage unresolved'}
                       {g.skipped ? ` · ${g.skipped} skipped` : ''}
                       {g.returned >= r.depth
                         ? ' · reached the group result cap; coverage may be incomplete'
                         : g.returned === 0
                           ? g.quiet ? ' · quiet verified by administrator, checkpoint unchanged' : ' · no returned rows, coverage unknown'
                           : ''}
-                      {data.admin && data.settings.enabled && g.held && g.coverage==='empty' && !g.quiet &&
+                      {data.admin && data.settings.enabled && g.held && !g.accessIssue && g.coverage==='empty' && !g.quiet &&
                         <QuietReview runId={r.id} sourceId={g.sourceId} action={action}/>}
                     </li>
                   ))}

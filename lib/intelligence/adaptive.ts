@@ -58,7 +58,13 @@ export function adaptiveDecision(g: Evidence, now: Date) {
     g.verified >= 6 &&
     (g.newPosts <= 2 || g.estimatedMicros >= 150000);
   const baseline = g.tier === 'fast' ? 15 : g.tier === 'slow' ? 180 : 60;
-  const fastCore = g.core && g.tier === 'fast' && staffed(now) && !lowReturn;
+  // A staffed fast source has two five-minute slots per cycle. In the
+  // evening, require actual useful yield or repeated substantial volume.
+  const hour = Number(clock.format(now));
+  const evening = hour >= 18 && hour < 22 && g.verified >= 2 &&
+    (productive || (g.peak >= 5 && g.newPosts >= 8 && g.useful > 0));
+  const fastCore = g.tier === 'fast' && !lowReturn &&
+    ((staffed(now) && (g.core || productive)) || evening);
   const normal = staffed(now)
     ? productive
       ? g.conversations
@@ -85,7 +91,11 @@ export function adaptiveDecision(g: Evidence, now: Date) {
   const depth = [8, 16, 32, 64, 100].find((n) => n >= need) ?? 100;
   const due = nextDue(now, cadence);
   // Absorb seconds of cron jitter without rounding the coverage checkpoint.
-  if (fastCore && cadence === 10) due.setUTCSeconds(0, 0);
+  if (cadence === 10 || (g.tier === 'fast' && cadence === 60)) {
+    // A 09:01 invocation is the 09:00 slot. Avoid sliding its next check
+    // out to 09:15. Never schedule faster than one slot.
+    due.setUTCMinutes(Math.floor(due.getUTCMinutes()/5)*5,0,0);
+  }
   return { cadence, nextDue: due, depth, ...window };
 }
 // This is a hard pre-authorization, not a price prediction. The runtime ledger
@@ -93,6 +103,16 @@ export function adaptiveDecision(g: Evidence, now: Date) {
 export function collectionHold(count: number, depth: number) {
   return Math.min(500000, 10000 + count * (25000 + depth * 1500));
 }
+// Alternate a priority slot with an oldest-due slot. Preserve compatible
+// packing inside either slot. Never move a recovery ahead of a live check.
+export function slotBatch<T extends { hours:number; depth:number; cadence:number; recoveryOf:string|null }>(
+  ready:T[], now:Date, ongoing:boolean,
+) {
+  if (!ongoing || Math.floor(now.getTime()/300000)%2!==0) return batch(ready);
+  const preferred=ready.filter(p=>p.cadence===10 && !p.recoveryOf);
+  return batch(preferred.concat(ready.filter(p=>p.cadence!==10 || !!p.recoveryOf)));
+}
+
 export function batch<T extends { hours: number; depth: number }>(ordered: T[]) {
   const head = ordered[0];
   if (!head) return [];

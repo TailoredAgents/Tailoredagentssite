@@ -4,6 +4,16 @@ const p:Post={key:'post',url:'https://www.facebook.com/groups/123/posts/456/',te
 const base={title:'Invoice workflow',score:10,category:'ai_automation',reason:'A recurring workflow is described.',evidence:p.text,budget:'Unknown',suggestedComment:'Which system receives those invoices?',uncertainties:['Volume is unknown.']};
 const a={postPurpose:'owner_need',purposeEvidence:p.text,signal:'operational_pain',solutionFit:92,buyingIntent:0,confidence:'high',problem:'Repeated invoice entry.',possibleHelp:'Document extraction with review may reduce retyping.',discoveryQuestion:'Which system receives these invoices?',sourceCommentId:null};
 describe('opportunity assessment validation and priority (synthetic outputs, not a live model evaluation)',()=>{
+ it.each([
+   ['Which clearinghouse do you use to submit claims?',68,'direct_request'],
+   ['We are hiring an experienced full-time administrator.',68,'repetitive_hiring'],
+   ['Our staff are missing handoffs, but this may be an accountability issue.',52,'operational_pain'],
+   ['We manually re-key claims. Can someone connect our two systems this week?',88,'integration_gap'],
+ ] as const)('retains the supplied assessment without inventing purchasing intent: %s',(text,fit,signal)=>{
+   const result=qualification({...base,evidence:text,assessment:{...a,purposeEvidence:text,signal,confidence:'medium',solutionFit:fit}}, {...p,text},true);
+   expect(result.score).toBe(fit);
+   expect(result.assessment?.buyingIntent).toBe(0);
+ });
  it('rejects a vendor pitch even when its described customer problem has high fit',()=>{
   const text="Every owner knows this morning. The day hasn't even started and you're already behind, rebuilding the whole schedule out of text messages. What time do you check tomorrow's schedule?";
   const q=qualification({...base,evidence:text,score:87,assessment:{...a,postPurpose:'vendor_promotion',purposeEvidence:text,solutionFit:87,buyingIntent:15}},{...p,text,authorName:'Qleno'},true);

@@ -7,6 +7,7 @@ import { withinObservation } from './observation';
 import { apify, startCollection } from './provider';
 import { ApifyError } from './apify-error';
 import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime } from './contract';
+import { accessIssue } from './recovery';
 import { importPost, importReplies } from './ingest';
 import { lease, windowFor, type Job, type Source } from './dispatch';
 
@@ -216,6 +217,10 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
       ],
     );
     if (!updated.rowCount) return false;
+    if (accessIssue(r.statusMessage)) {
+      // No reliable source attribution in a run-wide access warning.
+      await db.query('UPDATE intelligence_run_sources SET access_issue=true WHERE run_id=$1',[job.id]);
+    }
     await db.query('UPDATE intelligence_spend SET reserved_micros=$2,actual_micros=$2 WHERE id=$1', [
       job.spend_id,
       cost,
@@ -276,8 +281,8 @@ async function page(job: Job) {
     const sources = job.source_snapshot;
     const independent=!!job.requested_since && (settings.pilot_reviewed_at || settings.independent_sources);
     const boundaries = new Map((await db.query(
-      'SELECT source_id,since_at FROM intelligence_run_sources WHERE run_id=$1',[job.id]
-    )).rows.map(r=>[r.source_id,r.since_at as Date|null]));
+      'SELECT x.source_id,x.since_at,g.watch_opened_at,x.access_issue FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id WHERE x.run_id=$1',[job.id]
+    )).rows.map(r=>[r.source_id,r]));
     const counters = sources.map((source) => ({
       source,
       returned: 0,
@@ -285,6 +290,9 @@ async function page(job: Job) {
       duplicates: 0,
       invalid: 0,
       missingText: 0,
+      access: !!boundaries.get(source.id)?.access_issue,
+      photos: [] as string[],
+      beforeOpen: 0,
       outside: 0,
       control: settings.previous_pair && !settings.pilot_reviewed_at ? settings.cohort_controls?.[source.id] : null,
       matched: false,
@@ -306,12 +314,14 @@ async function page(job: Job) {
         continue;
       }
       c.returned++;
+      if (accessIssue(raw.error,raw.errorMessage,raw.statusMessage) ||
+          (raw.groupPrivacy && raw.groupPrivacy !== 'Public group')) c.access=true;
       if (!authorized.has(source.id)) {
         c.skipped++;
         continue;
       }
       if (
-        raw.groupPrivacy !== 'Public group' ||
+        c.access || raw.groupPrivacy !== 'Public group' ||
         raw.error ||
         raw.errorMessage ||
         raw.ok === false ||
@@ -337,7 +347,7 @@ async function page(job: Job) {
           const key=canonicalPostId(postIdentity(raw,source.url).key);
           if (!raw.legacyId || String(raw.legacyId)===key) id=key;
         } catch { /* unresolved identity stays invalid */ }
-        const since=boundaries.get(source.id);
+        const since=boundaries.get(source.id)?.since_at as Date|null;
         const time=typeof raw.time==='string' && raw.timeSource==='story' && publicationTime(raw.time);
         if (id && Array.isArray(raw.topComments) && raw.topComments.length) {
           await importReplies(db,job.workspace_id,source,id,raw,job.created_at);
@@ -353,6 +363,16 @@ async function page(job: Job) {
         }
         c.invalid++;
         c.missingText++;
+        // Only a previously unseen, precisely timed public photo can support
+        // a later independent window. Never fetch a URL or infer a caption.
+        if (id && time && since && Date.parse(time)>=since.getTime() &&
+            Date.parse(time)>=job.created_at.getTime()-job.lookback_hours*3600000 &&
+            Date.parse(time)<=job.created_at.getTime() && id!==c.control?.id &&
+            (raw.text==null || typeof raw.text==='string') &&
+            Number.isSafeInteger(raw.photoCount) && raw.photoCount>0 &&
+            Array.isArray(raw.topComments) && !raw.topComments.length &&
+            !(await db.query('SELECT 1 FROM intelligence_opportunities WHERE workspace_id=$1 AND canonical_post_id=$2',
+              [job.workspace_id,id])).rowCount) c.photos.push(id);
         continue;
       }
       let p;
@@ -374,6 +394,8 @@ async function page(job: Job) {
       }
       if (await importPost(job.workspace_id, source, raw, db, job.created_at)) {
         c.added++;
+        const opened=boundaries.get(source.id)?.watch_opened_at;
+        if (opened && p.timeVerified && p.postedAt && Date.parse(p.postedAt)<opened.getTime()) c.beforeOpen++;
         newPosts++;
       } else c.duplicates++;
       imported++;
@@ -381,9 +403,12 @@ async function page(job: Job) {
     for (const c of counters) {
       await db.query(
         `UPDATE intelligence_run_sources SET returned=returned+$3,new_posts=new_posts+$4,duplicate_posts=duplicate_posts+$5,
+   access_issue=access_issue OR $12,
+   photo_ids=CASE WHEN $8 OR coverage='uncertain' THEN '{}'::text[] ELSE photo_ids || $13::text[] END,
+   before_open=before_open+$14,
    rejected=rejected+$6,outside_textless=outside_textless+$11,missing_text=missing_text+$9,control_matched=CASE WHEN $10::boolean IS NULL THEN NULL ELSE coalesce(control_matched,false) OR $10 END,skipped=skipped+$7,coverage=CASE WHEN $8 THEN 'uncertain' ELSE coverage END
    WHERE run_id=$1 AND source_id=$2`,
-        [job.id, c.source.id, c.returned, c.added, c.duplicates, c.invalid, c.skipped, c.uncertain, c.missingText, c.control ? c.matched : null, c.outside],
+        [job.id, c.source.id, c.returned, c.added, c.duplicates, c.invalid, c.skipped, c.uncertain, c.missingText, c.control ? c.matched : null, c.outside,c.access,c.photos,c.beforeOpen],
       );
     }
     // Unattributable failures compromise the whole batch, even on earlier pages.
@@ -397,7 +422,7 @@ async function page(job: Job) {
       const receipts = await db.query(
         `UPDATE intelligence_run_sources SET coverage=CASE
      WHEN skipped>0 OR NOT(source_id=ANY($2::uuid[])) THEN 'paused'
-     WHEN rejected>0 THEN 'invalid' WHEN returned>=$3 THEN 'limited'
+     WHEN access_issue OR rejected>0 THEN 'invalid' WHEN returned>=$3 THEN 'limited'
      WHEN $4 OR control_matched IS FALSE OR coverage='uncertain' THEN 'uncertain'
      WHEN returned=0 THEN 'empty' WHEN returned=outside_textless THEN 'uncertain' ELSE 'covered' END
      WHERE run_id=$1 RETURNING source_id,coverage`,
@@ -410,14 +435,34 @@ async function page(job: Job) {
         `UPDATE intelligence_run_sources SET covered_at=now() WHERE run_id=$1 AND coverage='covered'`,
         [job.id],
       );
+      // Grant one deferred fresh watch after a narrowly identified photo gap.
+      // Missing text, access errors, lost pages or an old known thread alone
+      // cannot qualify. Do not carry this right into observations or pilots.
+      if (settings.pilot_reviewed_at && settings.adaptive && job.requested_since && !partial) {
+        await db.query(`UPDATE intelligence_run_sources x SET recovery_after=
+          now()+greatest(35,x.cadence_minutes)*interval '1 minute'
+          FROM intelligence_sources g,intelligence_spend sp
+          WHERE x.run_id=$1 AND x.source_id=g.id AND sp.id=$2
+            AND g.workspace_id=$3 AND g.watch_opened_at<=g.last_dispatch_at AND g.last_dispatch_at=(SELECT created_at FROM intelligence_runs WHERE id=$1)
+            AND g.coverage_hold IS NULL AND x.recovery_of IS NULL
+            AND g.approved_until>now()+greatest(35,x.cadence_minutes)*interval '1 minute'
+            AND sp.observation_id IS NULL AND sp.actual_micros>0
+            AND x.coverage='invalid' AND NOT x.access_issue AND x.control_matched IS NULL
+            AND x.returned<$4 AND x.rejected=cardinality(x.photo_ids) AND x.rejected>0
+            AND x.rejected=x.missing_text AND NOT EXISTS (
+              SELECT 1 FROM intelligence_opportunities o WHERE o.workspace_id=$3 AND o.canonical_post_id=ANY(x.photo_ids)
+            )`,[job.id,job.spend_id,job.workspace_id,job.depth]);
+      }
       // Isolate bad receipts without changing grants or erasing prior watermarks.
       // Unknown attribution or batch truncation affects every member.
       if (independent) {
-        await db.query(`UPDATE intelligence_sources g SET coverage_hold=x.run_id
+        await db.query(`UPDATE intelligence_sources g SET coverage_hold=CASE WHEN x.recovery_of=g.coverage_hold AND x.coverage='covered'
+            THEN NULL ELSE x.run_id END,
+            next_due_at=greatest(g.next_due_at,x.recovery_after)
           FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
           WHERE x.run_id=$1 AND g.workspace_id=r.workspace_id AND g.id=x.source_id
             AND g.last_dispatch_at=r.created_at
-            AND ($2 OR x.coverage NOT IN ('covered','limited') OR (x.coverage='limited' AND r.depth>=100))`,
+            AND (x.recovery_of IS NOT NULL OR $2 OR x.coverage NOT IN ('covered','limited') OR (x.coverage='limited' AND r.depth>=100))`,
           [job.id,partial]);
       }
       // A successful but clipped result calls for one deeper window soon.

@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { getDatabasePool } from '@/lib/dashboard/db';
 import { transaction, reserve, lockSettings } from './service';
+import { ReviewFailure } from './review-error';
 import { qualifyPost } from './provider';
 import { refusalProjection } from './refusal';
 import { type Post } from './contract';
@@ -81,17 +82,28 @@ async function qualify(receipt?:string) {
       }
       await finishReview(db, job, q);
     });
-  } catch {
-    await pool.query(
-      // Only a materially new snapshot may queue after an uncertain review.
-      // Keep the original spend reservation even when the evidence changed.
+  } catch (error) {
+    const code=error instanceof ReviewFailure ? error.code : 'qualification_failed';
+    const cost=error instanceof ReviewFailure ? error.costMicros : null;
+    // A malformed structured result may still include valid billed usage.
+    // Unknown amounts remain reserved. This path never creates a second review.
+    await transaction(async db=>{
+      await lockSettings(db,job.workspace_id);
+      if (cost!==null) {
+        await db.query(`UPDATE intelligence_spend SET reserved_micros=$2,actual_micros=$2
+          WHERE id=$1 AND workspace_id=$3 AND kind='ai' AND actual_micros IS NULL`,[job.spend,cost,job.workspace_id]);
+        if (cost>10000) await db.query('UPDATE intelligence_settings SET enabled=false WHERE workspace_id=$1',[job.workspace_id]);
+      }
+      await db.query(
       `UPDATE intelligence_opportunities SET
         qualification_status=CASE WHEN evidence_version>$3 THEN 'pending' ELSE 'failed' END,
-        error_code=CASE WHEN evidence_version>$3 THEN NULL ELSE 'qualification_failed' END,
+        error_code=CASE WHEN evidence_version>$3 THEN NULL ELSE $4 END,
         lease_until=NULL,lease_token=NULL,updated_at=now()
         WHERE id=$1 AND lease_token=$2 AND qualification_status='working'`,
-      [job.id, job.token, job.evidence_version],
-    );
+      [job.id, job.token, job.evidence_version,code],
+      );
+    });
+    console.warn('intelligence_review_failed',{code,spendId:job.spend,usageKnown:cost!==null});
   }
   return true;
 }

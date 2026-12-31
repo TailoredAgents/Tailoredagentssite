@@ -1,5 +1,6 @@
 import 'server-only';
 import {ACTOR,facebookUrl,qualification,postPurposes,type Post} from './contract';
+import {ReviewFailure,reviewTransport} from './review-error';
 import {ApifyError} from './apify-error';
 import {modelCost} from '@/lib/seo/config';
 import {QUALIFICATION_INSTRUCTIONS} from './qualification-policy';
@@ -70,8 +71,14 @@ export async function qualifyPost(post:Post,focus:string){
  const key=process.env.OPENAI_API_KEY?.trim();if(!key)throw Error('ai_not_configured');
  const assessment={type:'object',additionalProperties:false,required:['postPurpose','purposeEvidence','signal','solutionFit','buyingIntent','confidence','problem','possibleHelp','discoveryQuestion','sourceCommentId'],properties:{postPurpose:{type:'string',enum:postPurposes},purposeEvidence:{type:'string'},signal:{type:'string',enum:['direct_request','operational_pain','repetitive_hiring','growth_bottleneck','integration_gap','partnership','irrelevant']},solutionFit:{type:'integer'},buyingIntent:{type:'integer'},confidence:{type:'string',enum:['low','medium','high']},problem:{type:'string'},possibleHelp:{type:'string'},discoveryQuestion:{type:'string'},sourceCommentId:{type:['string','null']}}};
  const schema={type:'object',additionalProperties:false,required:['title','score','category','reason','evidence','budget','suggestedComment','uncertainties','assessment'],properties:{title:{type:'string'},score:{type:'integer'},category:{type:'string',enum:['ai_automation','software_integration','website','partnership','irrelevant']},reason:{type:'string'},evidence:{type:'string'},budget:{type:'string'},suggestedComment:{type:'string'},uncertainties:{type:'array',items:{type:'string'}},assessment}};
- const r=await boundedJson(await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{authorization:`Bearer ${key}`,'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(45_000),body:JSON.stringify({model:'gpt-6-luna',store:false,max_output_tokens:2200,reasoning:{effort:'low'},input:[{role:'system',content:QUALIFICATION_INSTRUCTIONS},{role:'user',content:qualificationInput(post,focus)}],text:{format:{type:'json_schema',name:'opportunity',strict:true,schema}}})}),200_000);
- if(r.status!=='completed')throw Error('qualification_incomplete');const text=(r.output||[]).flatMap((o:{content?:{type:string;text?:string}[]})=>o.content||[]).filter((c:{type:string})=>c.type==='output_text').map((c:{text:string})=>c.text).join('');
- const usage=r.usage,cost=Number.isSafeInteger(usage?.input_tokens)&&usage.input_tokens>=0&&Number.isSafeInteger(usage?.output_tokens)&&usage.output_tokens>=0?modelCost('gpt-6-luna',usage.input_tokens,usage.output_tokens):null;
+ const r=await boundedJson(await fetch('https://api.openai.com/v1/responses',{method:'POST',headers:{authorization:`Bearer ${key}`,'content-type':'application/json'},redirect:'error',signal:AbortSignal.timeout(45_000),body:JSON.stringify({model:'gpt-6-luna',store:false,max_output_tokens:2200,reasoning:{effort:'low'},input:[{role:'system',content:QUALIFICATION_INSTRUCTIONS},{role:'user',content:qualificationInput(post,focus)}],text:{format:{type:'json_schema',name:'opportunity',strict:true,schema}}})}).catch(error=>{throw reviewTransport(error)}),200_000).catch(error=>{throw reviewTransport(error)});
+ const usage=r?.usage;
+ const amount=Number.isSafeInteger(usage?.input_tokens)&&usage.input_tokens>0&&Number.isSafeInteger(usage?.output_tokens)&&usage.output_tokens>=0
+   ?modelCost('gpt-6-luna',usage.input_tokens,usage.output_tokens):null;
+ const cost=amount!==null&&Number.isSafeInteger(amount)&&amount>0?amount:null;
+ if(r?.status!=='completed')throw new ReviewFailure('review_incomplete',r?.status==='incomplete'?cost:null);
+ try {
+ const text=(r.output||[]).flatMap((o:{content?:{type:string;text?:string}[]})=>o.content||[]).filter((c:{type:string})=>c.type==='output_text').map((c:{text:string})=>c.text).join('');
  return {qualification:qualification(JSON.parse(text),post,true),costMicros:cost};
+ } catch { throw new ReviewFailure('review_output_invalid',cost); }
 }

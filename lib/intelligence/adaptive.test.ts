@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { adaptiveDecision, batch, collectionHold, staffed, type Evidence } from './adaptive';
+import { adaptiveDecision, batch, slotBatch, collectionHold, staffed, type Evidence } from './adaptive';
 const day = new Date('2026-12-29T16:00:00Z');
 const base: Evidence = {
   tier: 'standard',
@@ -28,6 +28,14 @@ describe('adaptive scan plan', () => {
     expect(plan({ ...g, empty: 3 }).cadence).toBe(180);
     expect(plan({ ...g, tier: 'standard' }).cadence).toBe(60);
     expect(plan(g, new Date('2026-12-29T23:05:00Z')).cadence).toBe(60);
+  });
+  it('aligns a productive fast evening group to the next ten-minute slot without speeding up quiet sources',()=>{
+    const g={tier:'fast' as const,verified:3,newPosts:9,peak:6,useful:1};
+    const evening=new Date('2026-12-31T01:01:05Z');
+    expect(plan(g,evening)).toMatchObject({cadence:10,nextDue:new Date('2026-12-31T01:10:00Z')});
+    expect(plan({...g,useful:0},evening).cadence).toBe(60);
+    expect(plan({...g,tier:'standard'},evening).cadence).toBe(180);
+    expect(plan(g,new Date('2026-12-31T03:01:05Z')).cadence).toBe(60);
   });
   it('starts conservative, then uses useful yield, actual outcomes and costs', () => {
     expect(plan({})).toMatchObject({ cadence: 60, hours: 1, depth: 8 });
@@ -74,6 +82,16 @@ describe('adaptive scan plan', () => {
       expect(staffed(time)).toBe(false);
       expect(plan({ tier: 'fast' }, time).nextDue.getTime()).toBe(time.getTime() + 900000);
     }
+  });
+  it('reserves alternating slots for fresh fast groups while retaining oldest-due turns and pilot order',()=>{
+    const slow={hours:4,depth:32,cadence:180,recoveryOf:null};
+    const fast={hours:1,depth:32,cadence:10,recoveryOf:null};
+    const recovery={...fast,recoveryOf:'old'};
+    const queue=[slow,recovery,...Array(6).fill(fast)];
+    expect(slotBatch(queue,day,true)).toEqual(Array(6).fill(fast));
+    expect(slotBatch(queue,new Date(+day+300000),true)).toEqual([slow]);
+    expect(slotBatch(queue,day,false)).toEqual([slow]);
+    expect(slotBatch([slow,recovery],day,true)).toEqual([slow]);
   });
   it('only packs compatible groups within the page, source and charge ceilings', () => {
     for (const depth of [8, 16, 32, 64, 100]) {

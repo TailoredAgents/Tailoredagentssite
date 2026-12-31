@@ -54,6 +54,25 @@ function sweep(plans: ReturnType<typeof firstWindow>[]) {
   };
 }
 
+// Lower bound for a single serial scheduler. Model each tier independently:
+// a depth or lookback mismatch cannot share a paid start. This is demand,
+// not an authorization. An authorization can expire before a sweep completes.
+export function staffedDemand(waves: { count:number; cadence:number; depth:number }[], minutes:number) {
+  const slots=Math.floor(minutes/5);
+  let starts=0, checks=0, largestHold=0;
+  for (const { count,cadence,depth } of waves) {
+    if(!Number.isInteger(count)||count<0||count>1000||!Number.isInteger(cadence)||cadence<10||
+       ![8,16,32,64,100].includes(depth)) throw Error('invalid_capacity_input');
+    const width=batch(Array.from({length:count},()=>({hours:1,depth}))).length;
+    if(!width)continue;
+    const cycles=Math.ceil(minutes/cadence);
+    checks+=count*cycles;
+    starts+=Math.ceil(count/width)*cycles;
+    largestHold=Math.max(largestHold,collectionHold(width,depth));
+  }
+  return {slots,starts,checks,largestHold,spare:slots-starts};
+}
+
 function observations(receipts: readonly Receipt[]) {
   // Only adaptive requests populate requested_since. The pilot counter also
   // includes fixed runs, which cannot establish adaptive throughput.
@@ -105,6 +124,10 @@ export function collectionCapacity(
   );
   return {
     roomMicros,
+    examples: [50,100].map(count=>({count,...staffedDemand([
+      {count:3,cadence:10,depth:32},{count:10,cadence:60,depth:16},
+      {count:count-13,cadence:180,depth:32},
+    ],240)})),
     approved: sweep(authorized),
     hypothetical: sweep(Array.from({ length: exampleCount }, () => windows[0])),
     observed: observations(receipts),

@@ -20,6 +20,9 @@ type AlertOpportunity = {
   id: string;
   source_id: string;
   qualification_status: string;
+  watch_opened_at?: Date | string | null;
+  source_held?: boolean;
+  error_code?: string|null;
   event_at?: Date | string | null;
   handled_at?: Date | string | null;
   comments?: { id: string; url: string }[];
@@ -43,7 +46,17 @@ type AlertOpportunity = {
 export function explainAlert(o: AlertOpportunity, gate: Gate, s: Settings, now = Date.now()) {
   if (o.alert_status)
     return `SMS ${o.alert_status}${o.alert_status === 'unknown' ? ' — delivery is uncertain; no automatic resend' : ''}`;
-  if (o.qualification_status === 'failed') return 'AI review failed; no score is ready for alerts';
+  if (o.qualification_status === 'failed') {
+    const labels: Record<string,string> = {
+      review_timeout:'request timed out', review_http:'provider unavailable', review_transport:'response unavailable',
+      review_incomplete:'incomplete response', review_output_invalid:'invalid assessment',
+      qualification_unknown:'outcome unknown',
+    };
+    return 'AI review failed · '+(labels[o.error_code??'']??'reason unavailable')+' · no automatic retry';
+  }
+  if (o.source_held) return 'Coverage is on hold for this group';
+  if (o.watch_opened_at && o.event_at && new Date(o.event_at)<new Date(o.watch_opened_at))
+    return 'This event predates the current watch';
   if (o.qualification_status !== 'completed') return 'Waiting for AI review';
   if (o.qualification?.category === 'irrelevant') return 'AI marked this post irrelevant';
   if (o.score === null || o.score < s.minimum_score)
@@ -134,7 +147,11 @@ export async function readHealth(
   ).rows[0];
   const groups = (
     await db.query(
-      `SELECT g.id,g.name,g.enabled,g.coverage_hold,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
+      `SELECT g.id,g.name,g.enabled,g.coverage_hold,
+ CASE WHEN g.enabled AND g.approved_until>now() AND g.watch_opened_at<=g.last_dispatch_at
+   THEN (SELECT x.recovery_after FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+         WHERE x.source_id=g.id AND x.run_id=g.coverage_hold AND r.created_at=g.last_dispatch_at
+           AND x.recovery_after<g.approved_until) END recovery_at,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
  g.first_window_at,g.restart_since,latest.gaps,latest.last_gap_at,latest.gap_from,latest.gap_to,
  latest.last_attempt,latest.last_completed,latest.coverage,latest.covered_at,sc.covered,
  COALESCE(sc.scans,0) measured_scans,COALESCE(sc.returned,0) returned,COALESCE(sc.new_posts,0) new_posts,COALESCE(sc.duplicates,0) duplicates,
@@ -171,6 +188,7 @@ export async function readHealth(
     depth: r.scan_depth as number | null,
     cadence: r.cadence_minutes as number | null,
     held: !!r.coverage_hold,
+    recoveryAt: iso(r.recovery_at),
     coverage: r.coverage as string | null,
     covered: Number(r.covered),
     lastCovered: iso(r.covered_at),
@@ -209,7 +227,10 @@ export async function readHealth(
  coalesce(delta.actual_micros,0) adjustment_micros,r.price_probe->>'conservative' conservative,
  sp.reserved_micros+coalesce(delta.reserved_micros,0) reserved_micros,
  r.depth,r.start_receipt,r.provider_status,r.build_ref,r.billed_events,r.requested_since,r.history_checked_at,r.hold_micros,
- (SELECT jsonb_agg(jsonb_build_object('name',g.name,'sourceId',g.id,'held',coalesce(g.coverage_hold=x.run_id AND g.enabled AND g.approved_until>now(),false),'quiet',x.quiet_verified_at IS NOT NULL,'outside',x.outside_textless,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
+ (SELECT jsonb_agg(jsonb_build_object('name',g.name,'sourceId',g.id,'held',coalesce(g.coverage_hold=x.run_id AND g.enabled AND g.approved_until>now(),false),'quiet',x.quiet_verified_at IS NOT NULL,
+    'accessIssue',x.access_issue,'photos',cardinality(x.photo_ids),'beforeOpen',x.before_open,
+    'recoveryAfter',CASE WHEN g.enabled AND g.approved_until>x.recovery_after AND g.last_dispatch_at=r.created_at AND g.watch_opened_at<=r.created_at THEN x.recovery_after END,
+    'recovery',x.recovery_of IS NOT NULL,'outside',x.outside_textless,'coverage',x.coverage,'returned',x.returned,'new',x.new_posts,'duplicates',x.duplicate_posts,'rejected',x.rejected,'missingText',x.missing_text,'controlMatched',x.control_matched,'skipped',x.skipped) ORDER BY g.name) FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id WHERE x.run_id=r.id) groups
  FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
  LEFT JOIN intelligence_spend delta ON delta.adjusts_spend_id=sp.id
  WHERE r.workspace_id=$1 ORDER BY r.created_at DESC,r.id LIMIT 12`,
@@ -245,6 +266,11 @@ export async function readHealth(
       sourceId: string;
       held: boolean;
       quiet: boolean;
+      accessIssue: boolean;
+      photos: number;
+      beforeOpen: number;
+      recoveryAfter: string|null;
+      recovery: boolean;
       outside: number;
       controlMatched: boolean|null;
       missingText: number;
@@ -273,7 +299,7 @@ export async function readHealth(
       .flatMap((g) => (g.lastCovered ? [g.lastCovered] : []))
       .sort()
       .at(-1) ?? null;
-  const schedulable = authorized.filter(g=>!g.held);
+  const schedulable = authorized.filter(g=>!g.held || (adaptive && g.recoveryAt));
   const nextDue = schedulable.flatMap((g) => (g.due ? [g.due] : [])).sort()[0] ?? null;
   return {
     alertGate,

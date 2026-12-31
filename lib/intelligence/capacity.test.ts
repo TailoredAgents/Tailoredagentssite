@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectionCapacity } from './capacity';
+import { collectionCapacity, staffedDemand } from './capacity';
 import { allowanceDecision, type Allowance } from './allowance';
 
 const noon = new Date('2026-12-29T17:00:00Z');
@@ -24,6 +24,21 @@ const receipt = {
 };
 
 describe('adaptive capacity evidence', () => {
+  it('accounts for depth, serial slots and the margin for review at 50 and 100 groups',()=>{
+    const waves=(total:number)=>[
+      {count:3,cadence:10,depth:32},{count:10,cadence:60,depth:16},{count:total-13,cadence:180,depth:32},
+    ];
+    expect(staffedDemand(waves(50),240)).toEqual({slots:48,starts:42,checks:186,largestHold:500000,spare:6});
+    expect(staffedDemand(waves(100),240)).toEqual({slots:48,starts:58,checks:286,largestHold:500000,spare:-10});
+    for (const [count,batches] of [[50,9],[100,17]]) {
+      expect(staffedDemand([{count,cadence:10,depth:32}],10)).toMatchObject({slots:2,starts:batches});
+    }
+    // Worst measured dispatch-to-import from the evening dashboard sample,
+    // a minute of cron jitter and a 90s review allowance. Missing a slot fails.
+    const seconds=600+60+106.3+90;
+    expect(seconds).toBeLessThan(900);
+    expect(seconds+300).toBeGreaterThan(900);
+  });
   it('checks the next fast hold separately from the channel-specific daily room', () => {
     const six = Array(6).fill(fast);
     const withSms = collectionCapacity(six, budget, [], noon);

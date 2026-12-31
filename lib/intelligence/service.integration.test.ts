@@ -1,3 +1,4 @@
+import {ReviewFailure} from './review-error';
 import {observationPlan} from './observation-plan';
 import * as cadence from './adaptive';
 import {reconcileUndercharge} from './price-adjustment';
@@ -831,6 +832,126 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      await db.query(`UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL,
        first_window_at=now()-interval '3 days',checkpoint_at=now()-interval '8 hours',
        last_dispatch_at=now()-interval '8 hours'`);
+   });
+   const photo=()=>({...story(),text:null,photoCount:1});
+   const recoverDue=async()=>{
+     // Compress the cooldown only. Leave the original checkpoint, run, permission and ledger intact.
+     await db.query("UPDATE intelligence_run_sources SET recovery_after=now()-interval '1 minute' WHERE recovery_after IS NOT NULL");
+     await db.query("UPDATE intelligence_sources SET next_due_at=now()-interval '1 minute'");
+   };
+   it('isolates an unseen photo, reserves one fresh window after backoff and keeps gap history',async()=>{
+     expect((await grant()).ok).toBe(true);
+     const prior=await state();
+     await scan([photo(),{...story(),url:group+'posts/888/'}]);
+     const held=await state();
+     expect(held.coverage_hold).toBeTruthy();
+     expect(held.checkpoint_at).toEqual(prior.checkpoint_at);
+     expect(fixture.qualify).toHaveBeenCalledTimes(1);
+     const first=(await workspace(owner)).health.runs[0].groups[0];
+     expect(first).toMatchObject({held:true,coverage:'invalid',new:1,photos:1,missingText:1,beforeOpen:1});
+     expect(Date.parse(first.recoveryAfter!)).toBeGreaterThan(Date.now()+34*60000);
+     await db.query('UPDATE intelligence_sources SET next_due_at=now()');
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     await recoverDue();
+     await db.query('UPDATE intelligence_settings SET monthly_limit_micros=1');
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     await db.query('UPDATE intelligence_settings SET monthly_limit_micros=50000000');
+     await scan([{...story(),url:group+'posts/888/'}],2);
+     expect(fixture.start).toHaveBeenCalledTimes(2);
+     expect(fixture.qualify).toHaveBeenCalledTimes(1);
+     expect((await state()).coverage_hold).toBeNull();
+     expect((await workspace(owner)).health.runs[0].groups[0]).toMatchObject({recovery:true,coverage:'covered',duplicates:1});
+     const history=await db.query('SELECT gap_from,recovery_of FROM intelligence_run_sources WHERE recovery_of IS NOT NULL');
+     expect(history.rows).toEqual([{gap_from:prior.checkpoint_at,recovery_of:held.coverage_hold}]);
+     expect((await workspace(owner)).used).toBeCloseTo(.042);
+     expect(fixture.sms).not.toHaveBeenCalled();
+   });
+   it('stops a repeated photo gap and never opens another recovery chain',async()=>{
+     await grant();await scan([photo()]);await recoverDue();await scan([photo()],2);
+     await recoverDue();await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(2);
+     expect((await state()).coverage_hold).toBeTruthy();
+     expect(fixture.qualify).not.toHaveBeenCalled();
+   });
+   it.each(['renewal','unknown body','access','bad time','known','unattributed','empty'])('does not auto-clear %s evidence',async kind=>{
+     await grant();
+     if(kind==='known')await importPost(ws,src,story());
+     await scan(kind==='empty'?[]:kind==='unattributed'?[photo(),{}]:[{
+       ...photo(),...(kind==='access'?{errorMessage:'Login wall'}:kind==='bad time'?{time:null}:kind==='unknown body'?{photoCount:0}:{})
+     }]);
+     if(kind==='renewal'){
+       await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+       await grant();
+     }
+     const row=(await workspace(owner)).health.runs[0].groups[0];
+     expect(row.accessIssue).toBe(kind==='access');
+     expect(row.held).toBe(true);
+     await recoverDue();await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(fixture.sms).not.toHaveBeenCalled();
+   });
+   it('retains pre-opening results for research without making a live handoff',async()=>{
+     await grant();await scan([story()]);
+     const o=(await workspace(owner)).items[0];
+     await db.query("UPDATE intelligence_opportunities SET event_at=posted_at,draft='Useful question?',reviewed_at=now() WHERE id=$1",[o.id]);
+     await prepareGrokHandoffs(db);
+     expect((await db.query('SELECT 1 FROM intelligence_grok_handoffs')).rowCount).toBe(0);
+     await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '3 minutes'");
+     await prepareGrokHandoffs(db);
+     expect((await db.query('SELECT 1 FROM intelligence_grok_handoffs')).rowCount).toBe(1);
+   });
+   it.each([null,325,11000])('records a failed review and reconciles only known usage %s',async cost=>{
+     await grant();
+     const spy=vi.spyOn(console,'warn').mockImplementation(()=>{});
+     try{
+       fixture.qualify.mockRejectedValueOnce(new ReviewFailure('review_output_invalid',cost));
+       await scan([story()]);await runIntelligenceWorker();
+       const row=(await workspace(owner,1,'failed')).items[0];
+       expect(row.error_code).toBe('review_output_invalid');
+       expect(JSON.stringify(spy.mock.calls)).not.toContain(raw.text);
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       const spend=await db.query("SELECT actual_micros::int paid,reserved_micros::int held FROM intelligence_spend WHERE kind='ai'");
+       expect(spend.rows).toEqual([{paid:cost,held:cost??10000}]);
+       expect((await workspace(owner)).settings.enabled).toBe(cost!==11000);
+     }finally{spy.mockRestore()}
+   });
+   it('requires corroboration of a clean empty window and defers the next check without claiming coverage',async()=>{
+     await grant();
+     const prior=await state();
+     await scan([]);
+     const run=(await workspace(owner)).health.runs[0];
+     const submit=(verified:boolean)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+       headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
+         operation:'confirmQuiet',runId:run.id,sourceId:src.id,providerId:'run10001',
+         newest:new Date(Date.now()-3*3600000).toISOString(),inspected:15,verified,
+       })}));
+     expect((await submit(false)).ok).toBe(false);
+     expect((await submit(true)).ok).toBe(true);
+     expect((await submit(true)).ok).toBe(false);
+     const h=(await workspace(owner)).health;
+     expect(h.runs[0].groups[0]).toMatchObject({quiet:true,coverage:'empty',held:false});
+     expect(Date.parse(h.groups[0].due!)).toBeGreaterThan(Date.now()+29*60000);
+     expect((await state()).checkpoint_at).toEqual(prior.checkpoint_at);
+     await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+   it('blocks login-wall batch receipts even without rows or individual errors',async()=>{
+     await grant();await scan([],1,{statusMessage:'Group page request failed (primary login wall)'});
+     expect((await workspace(owner)).health.runs[0].groups[0]).toMatchObject({held:true,accessIssue:true,coverage:'invalid'});
+     await recoverDue();await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+   });
+   it('does not send SMS on an earlier post even if the score and age would qualify',async()=>{
+     await grant();await scan([story()]);
+     await saveSettings(owner,{...defaults,enabled:true,adaptive:true,alerts_enabled:true,minimum_score:75,recipient_user_id:owner.user.id,recipient_phone:'+15005550009'});
+     await db.query("INSERT INTO sms_numbers(id,workspace_id,phone,account_sid,provider_sid,status) VALUES($1,$2,$3,$4,'PNaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','active')",[randomUUID(),ws,fixture.config.phoneNumber,fixture.config.accountSid]);
+     await runAlert();
+     expect(fixture.sms).not.toHaveBeenCalled();
+     await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '3 minutes'");
+     await runAlert();
+     expect(fixture.sms).toHaveBeenCalledTimes(1);
    });
    it('keeps an unverified source suspended through individual authorization and renewal',async()=>{
      await db.query('UPDATE intelligence_sources SET coverage_hold=$1',[randomUUID()]);

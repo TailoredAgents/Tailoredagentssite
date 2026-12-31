@@ -1,9 +1,10 @@
+import { recoverable } from './recovery';
 import { requesterDeclined } from './refusal';
 import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { reserve } from './service';
 import { collectionHours, collectionWindowOpen, nextCollectionAt } from './collection-policy';
-import { adaptiveDecision, batch, collectionHold, staffed } from './adaptive';
+import { adaptiveDecision, slotBatch, collectionHold, staffed } from './adaptive';
 
 export type Source = { id: string; url: string };
 export type Job = {
@@ -60,7 +61,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
   const s = (
     await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active'
  WHERE s.enabled AND s.provider_block IS NULL AND (s.adaptive OR s.next_run_at<=now())
- AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND g.coverage_hold IS NULL
+ AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND (g.coverage_hold IS NULL OR (s.adaptive AND s.pilot_reviewed_at IS NOT NULL AND ${recoverable('g')}))
    AND g.approval_ref IS NOT NULL AND g.approved_until>now() AND (NOT s.adaptive OR g.next_due_at<=now()))
  AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown'))
  ORDER BY s.collection_checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF s SKIP LOCKED`)
@@ -141,14 +142,14 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     await db.query(
       `WITH due AS MATERIALIZED (
    SELECT g.* FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
-   AND coverage_hold IS NULL
+   AND (coverage_hold IS NULL OR ($4 AND ${recoverable('g')}))
    AND (NOT $2 OR next_due_at<=now()) ORDER BY CASE WHEN $2 THEN next_due_at END,last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,id
    LIMIT 100 FOR UPDATE
  ) SELECT g.*,m.*,q.* FROM due g
  LEFT JOIN LATERAL (
    SELECT count(*) FILTER(WHERE x.coverage='covered') verified,
    count(*) FILTER(WHERE x.coverage='empty') empty,
-   sum(x.new_posts) FILTER(WHERE x.coverage='covered') fresh,
+   sum(x.new_posts-x.before_open) FILTER(WHERE x.coverage='covered') fresh,
    max(x.returned) FILTER(WHERE r.created_at>=now()-interval '24 hours') peak,
    bool_or(x.coverage='limited' AND r.created_at>=now()-interval '6 hours') clipped,
    sum((sp.actual_micros+coalesce(delta.actual_micros,0))/greatest(1,jsonb_array_length(r.source_snapshot))) micros
@@ -162,7 +163,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
    count(*) FILTER(WHERE EXISTS(SELECT 1 FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind IN ('replied','booked','met','converted'))) conversations
    FROM intelligence_opportunities o WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.created_at>=now()-interval '7 days'
  ) q ON true ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
-      [ws, s.adaptive, s.minimum_score],
+      [ws, s.adaptive, s.minimum_score, !!s.adaptive && !pilot],
     )
   ).rows;
   const boundary=new Date(now.getTime()-30*60000);
@@ -176,6 +177,7 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
     id: String(g.id),
     url: String(g.url),
     checkpoint: g.checkpoint_at as Date | null,
+    recoveryOf: g.coverage_hold as string | null,
     resumeFrom: (!g.last_dispatch_at && g.restart_since ? g.checkpoint_at ?? g.first_window_at : null) as Date | null,
     ...adaptiveDecision(
       {
@@ -191,11 +193,18 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
         estimatedMicros: Number(g.micros),
         checkpoint: g.checkpoint_at,
         first: g.first_window_at,
-        restart: cohort && (!g.restart_since || g.restart_since<boundary) ? boundary : g.restart_since,
+        restart: g.coverage_hold ? boundary : cohort && (!g.restart_since || g.restart_since<boundary) ? boundary : g.restart_since,
       },
       now,
     ),
   }));
+  // Recovery opens a new window. The missed interval remains measurable even
+  // if the earlier scan was the first one and had no covered checkpoint.
+  for (const plan of plans) if (plan.recoveryOf) {
+    const prior = due.find(row => row.id === plan.id)!;
+    plan.gapFrom = prior.checkpoint_at ?? prior.first_window_at;
+    plan.gap = true;
+  }
   const invalid = plans.filter((p) => p.invalid);
   if (s.adaptive && invalid.length) {
     await db.query(
@@ -214,7 +223,8 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
       plan.depth=Math.max(32,plan.depth);
     }
   }
-  const selected = s.adaptive ? batch(plans.filter((p) => !p.invalid)) : plans.slice(0, 25);
+  const ready = plans.filter(p=>!p.invalid);
+  const selected = s.adaptive ? slotBatch(ready,now,!pilot) : plans.slice(0, 25);
   if (pair && (!s.adaptive || (subsequent ? !selected.length : selected.length!==pair.length) || !selected.every(g=>pair.includes(g.id)))) {
     await block('batch_pair_not_ready');
     return;
@@ -265,13 +275,14 @@ export async function lease(db: PoolClient, resume?: string): Promise<Job | unde
       if(first.rowCount)g.gapFrom=g.checkpoint;
     }
     await db.query(
-      'INSERT INTO intelligence_run_sources(run_id,source_id,since_at,cadence_minutes,gap_from) VALUES($1,$2,$3,$4,$5)',
+      'INSERT INTO intelligence_run_sources(run_id,source_id,since_at,cadence_minutes,gap_from,recovery_of) VALUES($1,$2,$3,$4,$5,$6)',
       [
         id,
         g.id,
         s.adaptive ? g.since : new Date(now.getTime() - hours * 3600000),
         cadence,
         s.adaptive ? g.gapFrom : null,
+        g.recoveryOf,
       ],
     );
     await db.query(

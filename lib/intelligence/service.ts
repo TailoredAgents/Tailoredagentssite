@@ -79,7 +79,7 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const select=`SELECT o.id,o.source_id,o.post_url,o.original_text,o.author_name,o.author_id,o.comments,
     o.posted_at,o.time_verified,o.qualification_status,${requesterDeclined} AS contact_blocked,o.qualification,o.score,o.error_code,o.status,
     o.draft,o.notes,o.revision,o.lead_id,o.created_at,o.reviewed_at,o.event_at,o.event_discovered_at,
-    s.name source_name,a.status alert_status,sp.actual_micros alert_cost_micros,a.cost_error_code alert_cost_error,
+    s.name source_name,s.watch_opened_at,s.coverage_hold IS NOT NULL AS source_held,a.status alert_status,sp.actual_micros alert_cost_micros,a.cost_error_code alert_cost_error,
     (SELECT created_at FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id AND e.kind='acknowledged') acknowledged_at,
     (SELECT min(created_at) FROM intelligence_sales_events e WHERE e.workspace_id=o.workspace_id AND e.opportunity_id=o.id) handled_at,
     COALESCE((SELECT jsonb_agg(jsonb_build_object('kind',e.kind,'actor',u.name,'recorded',e.created_at,'scheduled',e.scheduled_for)
@@ -139,6 +139,9 @@ export async function saveSettings(c:DashboardContext,input:unknown){const v=set
  if(v.recipient_phone&&v.recipient_phone===getTwilioConfiguration().phoneNumber)throw new AssistantError('recipient','Use your mobile number, not the business sending number.');
  if(v.enabled&&(process.env.LEAD_INTELLIGENCE_ENABLED!=='true'||!process.env.APIFY_API_TOKEN?.trim()||!process.env.OPENAI_API_KEY?.trim()))throw new AssistantError('setup','Finish the server configuration before turning collection on.');
  if(v.enabled&&!(await db.query('SELECT 1 FROM intelligence_sources WHERE workspace_id=$1 AND enabled',[c.workspace.id])).rowCount)throw new AssistantError('sources','Add at least one public group first.');
+ await db.query(`UPDATE intelligence_sources g SET watch_opened_at=clock_timestamp()
+   WHERE g.workspace_id=$1 AND g.enabled AND g.coverage_hold IS NULL AND g.approved_until>now() AND $2
+   AND EXISTS (SELECT 1 FROM intelligence_settings s WHERE s.workspace_id=g.workspace_id AND NOT s.enabled AND s.pilot_reviewed_at IS NOT NULL)`,[c.workspace.id,v.enabled]);
  await db.query(`UPDATE intelligence_settings SET enabled=$2,alerts_enabled=$3,monthly_limit_micros=$4,minimum_score=$5,interval_minutes=$6,recipient_user_id=NULLIF($7,''),recipient_phone=$8,focus=$9,adaptive=COALESCE($10,adaptive),next_run_at=CASE WHEN interval_minutes<>$6 OR adaptive IS DISTINCT FROM COALESCE($10,adaptive) OR (NOT enabled AND $2) THEN LEAST(next_run_at,now()) ELSE next_run_at END,updated_at=now() WHERE workspace_id=$1`,[c.workspace.id,v.enabled,v.alerts_enabled,v.monthly_limit_micros,v.minimum_score,v.interval_minutes,v.recipient_user_id,v.recipient_phone,v.focus,v.adaptive??null]);
  await db.query(`UPDATE intelligence_alerts SET status='cancelled',updated_at=now() WHERE workspace_id=$1 AND status='queued' AND (NOT $2 OR NOT $3 OR recipient_user_id<>$4 OR recipient_phone<>$5)`,[c.workspace.id,v.enabled,v.alerts_enabled,v.recipient_user_id,v.recipient_phone]);
  await insertAuditLog(db,{workspaceId:c.workspace.id,actorUserId:c.user.id,action:'intelligence.settings_saved',targetType:'integration',metadata:{enabled:v.enabled,alerts:v.alerts_enabled,limit:v.monthly_limit_micros,adaptive:v.adaptive}});
@@ -168,16 +171,18 @@ export async function confirmQuiet(c:DashboardContext,input:unknown) {
    const fail=()=>new AssistantError('quiet_evidence','Check the active grant, exact provider run, feed evidence and latest publication time.',409);
    if(!s.enabled||!s.adaptive||s.provider_block||(!s.independent_sources&&!s.pilot_reviewed_at))throw fail();
    const result=await db.query(`UPDATE intelligence_sources g SET coverage_hold=NULL,
-       next_due_at=greatest(g.next_due_at,now()+greatest(10,coalesce(g.cadence_minutes,60))*interval '1 minute')
+       next_due_at=greatest(g.next_due_at,now()+greatest(10,coalesce(g.cadence_minutes,60),
+         CASE WHEN $6 THEN least(360,30*(1+(SELECT count(*) FROM intelligence_run_sources old
+           WHERE old.source_id=g.id AND old.quiet_verified_at>now()-interval '1 day'))) ELSE 0 END)*interval '1 minute')
      FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
      JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
      WHERE g.workspace_id=$1 AND g.id=$2 AND g.coverage_hold=$3 AND x.source_id=g.id
        AND r.workspace_id=g.workspace_id AND r.id=g.coverage_hold AND r.created_at=g.last_dispatch_at
        AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>clock_timestamp()
        AND r.provider_id=$4 AND r.status='completed' AND r.provider_status='SUCCEEDED' AND sp.actual_micros>0
-       AND x.coverage='empty' AND x.returned=0 AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL
+       AND NOT x.access_issue AND x.coverage='empty' AND x.returned=0 AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL
        AND $5::timestamptz < least(x.since_at,r.created_at-r.lookback_hours*interval '1 hour')
-     RETURNING g.next_due_at`,[ws,v.sourceId,v.runId,v.providerId,v.newest]);
+     RETURNING g.next_due_at`,[ws,v.sourceId,v.runId,v.providerId,v.newest,!!s.pilot_reviewed_at]);
    if(!result.rowCount)throw fail();
    await db.query('UPDATE intelligence_run_sources SET quiet_verified_at=now() WHERE run_id=$1 AND source_id=$2',[v.runId,v.sourceId]);
    await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.quiet_verified',
@@ -201,6 +206,7 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
    // Permission cannot establish coverage. Keep the receipt for quiet verification
    // and open a bounded watch only when resuming an unheld, inactive source.
    const result=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$4,approval_ref=$5,
+     watch_opened_at=CASE WHEN enabled AND approved_until>now() THEN watch_opened_at ELSE clock_timestamp() END,
      approved_until=$6,next_due_at=CASE WHEN enabled AND approved_until>now() THEN next_due_at ELSE now() END,
      restart_since=CASE WHEN coverage_hold IS NOT NULL OR (approved_until>now() AND enabled) THEN restart_since
        ELSE greatest(restart_since,now()-interval '30 minutes') END,

@@ -46,7 +46,7 @@ export const eligible = `SELECT o.workspace_id, o.id AS opportunity_id, o.eviden
  AND NOT ${requesterDeclined} AND o.qualification_status='completed' AND o.status IN ('new','reviewing') AND o.canonical_post_id IS NOT NULL
  AND o.reviewed_at IS NOT NULL AND o.event_at<=now()
  AND CASE WHEN ${reviewed} THEN ${buyer}
-   ELSE o.event_at>=now()-$2*interval '1 minute' AND o.score>=s.minimum_score END AND o.qualification->>'category'<>'irrelevant'
+   ELSE (g.watch_opened_at IS NULL OR o.event_at>=g.watch_opened_at) AND o.event_at>=now()-$2*interval '1 minute' AND o.score>=s.minimum_score END AND o.qualification->>'category'<>'irrelevant'
  AND o.qualification->'assessment'->>'postPurpose'=ANY($3::text[])
  AND length(trim(o.draft))>0 AND length(trim(o.qualification->>'suggestedComment'))>0
  AND (o.qualification->'assessment'->>'sourceCommentId' IS NULL OR EXISTS (
