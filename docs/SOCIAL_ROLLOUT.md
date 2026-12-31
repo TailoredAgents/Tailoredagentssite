@@ -1,5 +1,15 @@
 # Social Opportunities pilot preparation
 
+## January 5 review
+
+For Tailored Agents only, the holiday exception runs from December 31, 2026 at 2:39:47 PM through the January 5, 2027 review at 1 PM Eastern, exclusive. The review time is an operating choice. There is no annual recurrence. Leave healthy feeds and private human review running. Compare real in-window activity, useful discussions, coverage gaps and cost at review.
+
+While the exception applies, an active ongoing grant can receive another prospective check after the usual two only when the latest settled run independently passes the filtered-window checks below. Each dispatch consumes a distinct receipt under the existing lock and shared spending limits. The first and repeat stages use the existing database values 1 and 2. A repeat after a repeat requires the extra time check at planning and dispatch. A delayed worker cannot use that extra allowance after the deadline. The ordinary first two checks still follow the usual authorization limits. At review, an extended gap requires source review if still unresolved.
+
+From 9 AM to 10 PM Eastern a priority group or a current rapid feed can get a new window after at least 60 minutes. Standard feeds normally wait 60 minutes initially and 180 on repeats. Slow groups normally wait 180. Night minimums are 180 minutes or 360 for slow groups. Longer normal intervals still apply. Performance & health shows the temporary check time separately from normal cadence. After a successful covered check, the normal schedule resumes with existing surge and useful-lead acceleration. The skipped interval stays recorded.
+
+Only a complete, attributable sample filtered by age qualifies. Keep access warnings, unproven identity, missing expected posts, uncertain or partial receipts, and failed one-time owner rechecks on hold. Do not reprocess old holds, spend again for an uncertain request, mark quiet, advance a checkpoint or send a backlog. The holiday change creates no permission, budget, schema or delivery changes.
+
 ## Returned rows and provider warnings
 
 Check **Performance & health** after each release. For populated results the importer checks the existing paid run's log before importing any page. It verifies the build when present, processing count, completion and delivered row count. An exact source login, access or rate warning persists through successful internal retries. The worker rejects that source's rows before AI and delivery, retains its checkpoint and holds the source. Clean siblings continue. Unscoped denials apply to the batch. Never infer an alias from list order.

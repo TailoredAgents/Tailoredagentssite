@@ -1,3 +1,5 @@
+import {holidayActive} from './holiday';
+
 // Use only explicit provider metadata. Never inspect a user's post for access errors.
 export function accessIssue(...values: unknown[]) {
   return values.some(value => typeof value === 'string' &&
@@ -25,7 +27,12 @@ export function recoverable(source: string, scheduled=false) {
       AND NOT prior.access_issue AND prior.control_matched IS NULL AND prior.quiet_verified_at IS NULL
       AND prev.source_snapshot @> jsonb_build_array(jsonb_build_object('id',${source}.id,'url',${source}.url))
       AND (prior.coverage='invalid' OR (prior.coverage='empty' AND prior.empty_review='filtered'
-        AND prior.empty_step BETWEEN 1 AND 2 AND NOT EXISTS (
+        AND (prior.empty_step=1 OR (prior.empty_step=2 AND EXISTS (
+          SELECT 1 FROM intelligence_run_sources parent
+          WHERE parent.run_id=prior.recovery_of AND parent.source_id=prior.source_id
+            AND parent.empty_review='filtered' AND NOT parent.access_issue
+            AND (parent.empty_step=1 OR (parent.empty_step=2 AND ${holidayActive('prev')}))
+        ))) AND NOT EXISTS (
           SELECT 1 FROM intelligence_opportunities known WHERE known.source_id=prior.source_id
           AND known.workspace_id=prev.workspace_id AND known.time_verified
           AND known.posted_at BETWEEN prior.since_at AND prev.created_at)))

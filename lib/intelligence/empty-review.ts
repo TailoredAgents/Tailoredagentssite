@@ -4,12 +4,14 @@ import {getDatabasePool} from '@/lib/dashboard/db';
 import {lockSettings, transaction} from './service';
 import {readRunLog} from './provider';
 import {filteredWindow} from './filtered-window';
+import {holidayActive,holidayDelay,holidayPeriod} from './holiday';
 
 // Inspect only the latest held receipt within this ongoing authorization.
 // No speculative replay of failed, partial, observation or old pilot work.
 export const filteredCandidates = (renewal=false) => `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
-  x.since_at AS since, x.source_id, g.url, g.enabled,
+  x.since_at AS since, x.source_id, g.url, g.enabled,g.tier,x.cadence_minutes,
+  ${holidayActive('r')} AS holiday,
   CASE WHEN x.recovery_of IS NULL THEN 1 ELSE prev.empty_step+1 END AS step,
   EXISTS(SELECT 1 FROM intelligence_opportunities o
     WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND o.time_verified
@@ -76,18 +78,21 @@ export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_i
       [run.id,run.provider_id,run.workspace_id])).rows;
     for(const row of rows) {
       const evidence=filteredWindow(log??'',row);
+      const delay=row.holiday ? holidayDelay(row.tier,row.cadence_minutes,row.step,row.start)
+        : Math.max(row.cadence_minutes,row.step===1?60:180);
+      const extra=row.holiday && +row.start+delay*60000 < Date.parse(holidayPeriod().review);
       const reason=evidence.kind==='access'?'access':row.missing?'missing':
-        evidence.kind!=='filtered'?'unproven':row.step>2?'exhausted':'filtered';
+        evidence.kind!=='filtered'?'unproven':row.step>2&&!extra?'exhausted':'filtered';
       // Keep the hold. Only the existing dispatch lease may consume this
       // one-shot eligibility, under the usual per-batch reservation.
       const result=await db.query(`UPDATE intelligence_run_sources x SET
         empty_review=$3, access_issue=($3='access'), filtered_latest=$4,
         empty_step=CASE WHEN $3='filtered' THEN $5::smallint END,
         recovery_after=CASE WHEN $3='filtered' THEN r.created_at+
-          greatest(x.cadence_minutes,CASE WHEN $5::smallint=1 THEN 60 ELSE 180 END)*interval '1 minute' END
+          $6::integer*interval '1 minute' END
         FROM intelligence_runs r WHERE r.id=x.run_id AND x.run_id=$1 AND x.source_id=$2
           AND x.empty_review IS NULL RETURNING x.recovery_after`,
-        [row.id,row.source_id,reason,evidence.kind==='filtered'?evidence.latest:null,row.step]);
+        [row.id,row.source_id,reason,evidence.kind==='filtered'?evidence.latest:null,Math.min(2,row.step),delay]);
       if (result.rows[0]?.recovery_after) await db.query(`UPDATE intelligence_sources
         SET next_due_at=greatest(next_due_at,$3::timestamptz)
         WHERE id=$1 AND coverage_hold=$2 AND approved_until>$3`,

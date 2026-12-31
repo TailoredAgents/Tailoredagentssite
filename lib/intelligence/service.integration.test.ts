@@ -2,6 +2,7 @@ import {ReviewFailure} from './review-error';
 const receiptLog=vi.hoisted(()=>vi.fn());
 import {observationPlan} from './observation-plan';
 import * as cadence from './adaptive';
+import * as holiday from './holiday';
 import {reconcileUndercharge} from './price-adjustment';
 const paid=(amount:number)=>({usageTotalUsd:amount,chargedEventCounts:{start:1},eventUsage:{start:{eventTotalUsd:amount}}});
 import {cohort} from './cohort';
@@ -1334,6 +1335,8 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.qualify).toHaveBeenCalledTimes(1);
    });
    it('defers a positively identified filtered empty without claiming quiet or coverage',async()=>{
+     const ordinary=vi.spyOn(holiday,'holidayActive').mockReturnValue('false');
+     try {
      await grant();
      const old=await state();
      await emptyScan();
@@ -1363,6 +1366,77 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect((await workspace(owner)).used).toBeCloseTo(.024);
      expect(fixture.qualify).not.toHaveBeenCalled();
      expect(fixture.sms).not.toHaveBeenCalled();
+     } finally { ordinary.mockRestore(); }
+   });
+   describe('holiday filtered recovery',()=>{
+     beforeEach(async()=>{
+       vi.spyOn(holiday,'holidayActive').mockReturnValue('true');
+       vi.spyOn(holiday,'holidayPeriod').mockReturnValue({start:new Date(Date.now()-3600000).toISOString(),
+         review:new Date(Date.now()+86400000).toISOString()});
+       await grant();
+     });
+     afterEach(()=>vi.restoreAllMocks());
+     const dashboard=async()=>(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+     const three=async()=>{
+       const old=await state();
+       for(let n=1;n<=3;n++){
+         if(n>1)await recoverDue();
+         await emptyScan(n);
+         const h=await dashboard();
+         expect(h).toMatchObject({authorizedGroups:1,latestCovered:0,schedulableGroups:1});
+         expect(h.groups[0]).toMatchObject({held:true,emptyReview:'filtered',coverage:'empty'});
+         expect(h.groups[0].holidayReview).toBe(holiday.holidayPeriod().review);
+         expect(h.runs[0].groups[0].quiet).toBe(false);
+         expect(Date.parse(h.groups[0].recoveryAt)).toBeGreaterThan(Date.now()+59*60000);
+         expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+       }
+       await runIntelligenceWorker();
+       expect(fixture.start).toHaveBeenCalledTimes(3);
+       expect((await workspace(owner)).used).toBeCloseTo(.024);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     };
+     it('keeps a fourth check eligible and resumes regular cadence on verified activity',async()=>{
+       await three();
+       await recoverDue();
+       await emptyScan(4,filteredLog().split('\n').filter(l=>!l.includes('fetched')).join('\n')
+         .replace('count: 0','count: 1').replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.'),[story()]);
+       const h=await dashboard();
+       expect(h).toMatchObject({latestCovered:1,schedulableGroups:1});
+       expect(h.groups[0]).toMatchObject({held:false,recoveryAt:null});
+       expect(h.groups[0].gaps).toBeGreaterThan(0);
+       expect(h.groups[0].cadence).toBeLessThanOrEqual(60);
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       expect(fixture.start).toHaveBeenCalledTimes(4);
+       expect(fixture.sms).not.toHaveBeenCalled();
+     });
+     it.each(['review','expiry','budget','unsettled'])('rechecks %s before spending on an extended window',async kind=>{
+       await three();await recoverDue();
+       if(kind==='review')vi.mocked(holiday.holidayActive).mockReturnValue('false');
+       if(kind==='expiry')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+       if(kind==='budget')await db.query('UPDATE intelligence_settings SET monthly_limit_micros=24000');
+       if(kind==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+       await runIntelligenceWorker();
+       expect(fixture.start).toHaveBeenCalledTimes(3);
+       expect((await state()).coverage_hold).toBeTruthy();
+       if(kind!=='budget')expect((await dashboard()).schedulableGroups).toBe(0);
+     });
+     it('holds the warned source while its sibling continues after three windows',async()=>{
+       await three();await recoverDue();
+       const other=group.replace('12345','23456');
+       await db.query(`INSERT INTO intelligence_sources
+         (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+         VALUES($1,$2,$3,'Healthy',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
+         [randomUUID(),ws,other]);
+       const log=filteredLog().replace('1/1','2/2').replace('count: 0','count: 1')
+         .replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.')
+         +'\n'+new Date().toISOString()+' [GROUP_FEED] login wall for '+group;
+       await emptyScan(4,log,[{...story(),inputUrl:other,url:other+'posts/852/'}]);
+       const h=(await workspace(owner)).health;
+       expect(h).toMatchObject({latestCovered:1,schedulableGroups:1});
+       expect(h.groups.find(g=>g.id===src.id)).toMatchObject({held:true,recoveryAt:null,logHold:'access'});
+       expect(h.groups.find(g=>g.name==='Healthy')).toMatchObject({coverage:'covered',held:false});
+       expect(fixture.start).toHaveBeenCalledTimes(4);
+     });
    });
    it.each(['access','unavailable','partial','wrong group','unattributed','missing post','lost receipt','expired','budget','renewed','unknown cost'])('never spends again for filtered %s',async kind=>{
      await grant();

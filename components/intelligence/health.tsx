@@ -343,11 +343,12 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                 <p>
                   {g.held && <strong>{g.recoveryAt ? `Coverage gap · one fresh check eligible ${date(g.recoveryAt)} · ` : 'Held for source review · '}</strong>}
                   {g.held && g.emptyReview==='filtered' && 'Only older posts sampled. Coverage remains unknown. '}
+                  {g.holidayReview && <>Slower holiday checks · review {date(g.holidayReview)}. </>}
                   {g.held && (g.logHold==='access' || g.emptyReview==='access') && 'Access warning. Verify normal access before resuming. '}
                   {g.held && g.logHold==='unverified' && 'Provider log incomplete or unavailable. No posts imported. '}
                   {g.held && g.emptyReview==='unproven' && 'Check the provider receipt and group identity. '}
                   {g.held && g.emptyReview==='missing' && 'A known post was missing. Check the source. '}
-                  {g.held && g.emptyReview==='exhausted' && 'Two fresh checks used. Verify the feed before resuming. '}
+                  {g.held && g.emptyReview==='exhausted' && 'Fresh checks exhausted. Verify the feed before resuming. '}
                   {g.covered} covered · latest {g.coverage?.replaceAll('_', ' ') || 'unmeasured'}
                   <br />
                   Last covered {date(g.lastCovered)}
@@ -358,11 +359,11 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                 </p>
                 {g.authorized && (
                   <p>
-                    {g.cadence ? g.cadence + ' min cadence' : g.depth ? 'Daytime schedule' : 'Awaiting dispatch'} ·{' '}
+                    {g.cadence ? g.cadence + (g.recoveryAt ? ' min normal cadence' : ' min cadence') : g.depth ? 'Daytime schedule' : 'Awaiting dispatch'} ·{' '}
                     {g.depth ? g.depth + ' posts per scan' : 'Depth pending'}
                     {g.cadenceReason && <> · {g.cadenceReason}</>}
                     <br />
-                    Next due {date(h.adaptive ? g.due : h.nextRunAt)}
+                    {g.held && !g.recoveryAt ? 'No check scheduled' : <>Next due {date(h.adaptive ? g.due : h.nextRunAt)}</>}
                   </p>
                 )}
                 {g.authorized && g.gap && h.adaptive && (

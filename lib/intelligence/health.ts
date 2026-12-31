@@ -1,5 +1,6 @@
 import type { PoolClient } from 'pg';
 import { recoverable } from './recovery';
+import { holidayActive, holidayPeriod } from './holiday';
 import { getTwilioConfiguration } from '@/lib/twilio/config';
 import { freshnessBlock, opportunityAlertText } from './freshness';
 import { metrics } from './metrics';
@@ -153,6 +154,8 @@ export async function readHealth(
  (SELECT item->>'reason' FROM intelligence_runs r CROSS JOIN LATERAL jsonb_array_elements(r.source_snapshot) item
    WHERE r.workspace_id=g.workspace_id AND r.created_at=g.last_dispatch_at AND item->>'id'=g.id::text LIMIT 1) cadence_reason,
  (SELECT e.empty_review FROM intelligence_run_sources e WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) empty_review,
+ EXISTS(SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id
+   WHERE r.id=g.coverage_hold AND x.source_id=g.id AND x.empty_review='filtered' AND ${holidayActive('r')}) holiday,
  (SELECT CASE WHEN e.access_issue THEN 'access' WHEN r.error_code='provider_log_unverified' THEN 'unverified' END
     FROM intelligence_run_sources e JOIN intelligence_runs r ON r.id=e.run_id
     WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) log_hold,
@@ -201,6 +204,7 @@ export async function readHealth(
     emptyReview: r.empty_review as string|null,
     logHold: r.log_hold as string|null,
     recoveryAt: iso(r.recovery_at),
+    holidayReview: r.holiday && r.recovery_at ? holidayPeriod().review : null,
     coverage: r.coverage as string | null,
     covered: Number(r.covered),
     lastCovered: iso(r.covered_at),

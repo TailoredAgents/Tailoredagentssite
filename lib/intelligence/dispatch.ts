@@ -162,7 +162,9 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   const due = (
     await db.query(
       `WITH due AS MATERIALIZED (
-   SELECT g.* FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
+   SELECT g.*, EXISTS (SELECT 1 FROM intelligence_run_sources x WHERE x.run_id=g.coverage_hold
+     AND x.source_id=g.id AND x.empty_review='filtered') AS filtered_recovery
+   FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
    AND (coverage_hold IS NULL OR ($4 AND ${recoverable('g')}))
    AND ($5::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM intelligence_run_sources prior WHERE prior.run_id=$5 AND prior.source_id=g.id))
    AND (NOT $2 OR next_due_at<=now()) ORDER BY CASE WHEN $2 THEN next_due_at END,last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,id
@@ -216,7 +218,9 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
         spanHours: Number(g.span_hours),
         surge: !!g.surge,
         recentNeed: !!g.recent_need,
-        empty: Number(g.empty),
+        // Filtered receipts already enforce their cooldown. Plan the normal
+        // cadence in case this prospective check finally returns activity.
+        empty: g.filtered_recovery ? 0 : Number(g.empty),
         newPosts: Number(g.fresh),
         peak: Number(g.peak),
         clipped: !!g.clipped,

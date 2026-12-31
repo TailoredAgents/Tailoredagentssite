@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Holiday monitoring** — [January 5 review](SOCIAL_ROLLOUT.md#january-5-review) describes the temporary slower schedule for fully identified, settled samples containing only older posts. It does not reopen old holds, extend permissions or certify coverage. Check the live release and count scheduled groups separately from those with verified recent coverage.
+
 **December 31, 2026 · Source access** — [Returned rows and provider warnings](SOCIAL_ROLLOUT.md#returned-rows-and-provider-warnings) describes the pre-import log check. Returned posts do not cancel a login warning. Earlier receipts and permissions remain unchanged. Verify the first regular run after rollout.
 
 **December 31, 2026 · Group monitoring** — [Ongoing additions and pace](SOCIAL_ROLLOUT.md#ongoing-additions-and-pace) covers owner-approved lists, one prospective check for an independently rechecked empty source, and slower cadence only after sustained low activity. The existing scheduler, limits, holds, opt-outs and private delivery settings remain in force. A release creates no grants. Count coverage from settled source receipts.
