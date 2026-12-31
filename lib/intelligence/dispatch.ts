@@ -79,14 +79,24 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     !(await db.query('SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL',[ws])).rowCount;
   if (after && !paired) return;
   if (paired) {
+    // A normal tick may finish the preceding tick's accepted run. Count that
+    // exact completion as the first slot only for a signed follow-up. A new
+    // start in this tick defeats any replay of that follow-up under the lock.
     const recent=await db.query(`SELECT r.id, r.status='completed' AND r.provider_status='SUCCEEDED'
       AND r.requested_since IS NOT NULL AND sp.observation_id IS NULL
       AND sp.actual_micros>0 AND sp.actual_micros<=r.hold_micros
       AND sp.reserved_micros=sp.actual_micros AND (r.error_code IS NULL OR
         r.error_code IN ('some_rows_rejected','collection_coverage_uncertain')) AS settled
       FROM intelligence_runs r JOIN intelligence_spend sp ON sp.id=r.spend_id
-      WHERE r.workspace_id=$1 AND r.created_at>=date_bin(interval '5 minutes',now(),timestamptz 'epoch')
-      LIMIT 2`,[ws]);
+      CROSS JOIN (SELECT date_bin(interval '5 minutes',now(),timestamptz 'epoch') AS opening) slot
+      WHERE r.workspace_id=$1 AND (r.created_at>=slot.opening OR (
+        $2::boolean AND r.created_at>=slot.opening-interval '5 minutes' AND r.updated_at BETWEEN slot.opening AND now()
+        AND r.start_receipt='accepted' AND r.provider_id IS NOT NULL AND r.status='completed'
+        AND r.dataset_total=r.item_offset AND r.error_code IS NULL
+        AND EXISTS (SELECT 1 FROM intelligence_run_sources x JOIN intelligence_sources g ON g.id=x.source_id
+          WHERE x.run_id=r.id AND g.workspace_id=r.workspace_id AND g.last_dispatch_at=r.created_at
+            AND x.coverage='covered' AND NOT x.access_issue)
+      )) LIMIT 2`,[ws,!!after]);
     if (after ? recent.rows.length!==1 || recent.rows[0].id!==after || !recent.rows[0].settled
               : recent.rows.length>0) return;
   }

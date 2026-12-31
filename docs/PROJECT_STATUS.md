@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Late collection charges** — [Two serial batches](SOCIAL_ROLLOUT.md#two-serial-batches) describes how a normal worker that finishes the preceding interval’s clean run can use the remaining time for different due groups. A price check alone cannot start a scan. Measure real delay and the amount reserved separately from actual cost.
+
 **December 31, 2026 · Holiday monitoring** — [January 5 review](SOCIAL_ROLLOUT.md#january-5-review) describes the temporary slower schedule for fully identified, settled samples containing only older posts. It does not reopen old holds, extend permissions or certify coverage. Check the live release and count scheduled groups separately from those with verified recent coverage.
 
 **December 31, 2026 · Source access** — [Returned rows and provider warnings](SOCIAL_ROLLOUT.md#returned-rows-and-provider-warnings) describes the pre-import log check. Returned posts do not cancel a login warning. Earlier receipts and permissions remain unchanged. Verify the first regular run after rollout.

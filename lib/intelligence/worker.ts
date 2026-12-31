@@ -158,6 +158,7 @@ async function workerPass(receipt?:string,after?:string) {
   await reconcileSmsCosts().catch(() => 0);
   const scans = await Promise.allSettled([collect(undefined,id=>{waiting=id},{
     started:job=>{if(twoSlots(job.workspace_id) && job.requested_since) firstBatch=job.id},
+    resumed:job=>{if(twoSlots(job.workspace_id) && job.requested_since) firstBatch=job.id},
   })]);
   const results = [...scans, ...(await Promise.allSettled([qualify(), qualify(), qualify()]))];
   // Independent local bookkeeping must not block the SMS lane or undo

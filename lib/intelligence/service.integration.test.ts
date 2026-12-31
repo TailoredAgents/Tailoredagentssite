@@ -1036,6 +1036,51 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(result).toMatchObject({firstBatch:id});
      return id as string;
    }
+   async function carryover(){
+     fixture.start.mockResolvedValueOnce({id:'run70001',defaultDatasetId:'dataset70001'});
+     const id=await first();
+     // Move the exact accepted run and its dispatch markers to the previous
+     // scheduler slot. Nothing has been billed, imported or reviewed yet.
+     await db.query(`UPDATE intelligence_runs SET created_at=date_bin(interval '5 minutes',now(),timestamptz 'epoch')-interval '1 minute'
+       WHERE id=$1`,[id]);
+     await db.query(`UPDATE intelligence_sources SET last_dispatch_at=(SELECT created_at FROM intelligence_runs WHERE id=$1)
+       WHERE id IN (SELECT source_id FROM intelligence_run_sources WHERE run_id=$1)`,[id]);
+     const posts=fixture.start.mock.calls[0][0].map((url:string,i:number)=>({...story(),inputUrl:url,url:url+'posts/'+(99000+i)+'/'}));
+     const bill={id:'run70001',defaultDatasetId:'dataset70001',actId:'k2EGGSGLdqsrWoS6q',
+       status:'SUCCEEDED',finishedAt:new Date(Date.now()-40000).toISOString(),
+       startedAt:new Date(Date.now()-50000).toISOString(),...paid(.02)};
+     fixture.apify.mockResolvedValueOnce({data:bill}).mockResolvedValueOnce(dataset(posts));
+     return id;
+   }
+   it('recovers a slot after carryover settlement without duplicating the original start or its groups',async()=>{
+     const id=await carryover();
+     const resumed=await runIntelligenceWorker();
+     expect(fixture.start).toHaveBeenCalledTimes(1);
+     expect(resumed).toMatchObject({firstBatch:id,failed:0});
+     expect((await db.query('SELECT status FROM intelligence_runs WHERE id=$1',[id])).rows[0].status).toBe('completed');
+     await Promise.all([runIntelligenceWorker(undefined,id),runIntelligenceWorker(undefined,id)]);
+     await runIntelligenceWorker(undefined,id);
+     await runIntelligenceWorker();
+     const urls=fixture.start.mock.calls.flatMap(c=>c[0]);
+     expect(fixture.start).toHaveBeenCalledTimes(2);
+     expect(new Set(urls).size).toBe(urls.length);
+     expect((await db.query("SELECT count(*)::int n FROM intelligence_spend WHERE kind='collection' AND actual_micros=20000 AND reserved_micros=actual_micros")).rows[0].n).toBe(2);
+     expect(fixture.sms).not.toHaveBeenCalled();
+   });
+   it.each(['older','unsettled','budget','expired','replay','missing','paused','unknown'])('blocks unsafe carryover %s',async kind=>{
+     const id=await carryover();
+     await runIntelligenceWorker();
+     if(kind==='older')await db.query("UPDATE intelligence_runs SET updated_at=created_at");
+     if(kind==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+     if(kind==='budget')await db.query('UPDATE intelligence_settings SET monthly_limit_micros=20000');
+     if(kind==='expired')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+     if(kind==='replay')await runIntelligenceWorker();
+     if(kind==='missing')await db.query("UPDATE intelligence_sources SET last_dispatch_at=NULL");
+     if(kind==='paused')await db.query("UPDATE intelligence_settings SET enabled=false");
+     if(kind==='unknown')await db.query("UPDATE intelligence_runs SET status='unknown'");
+     await runIntelligenceWorker(undefined,id);
+     expect(fixture.start).toHaveBeenCalledTimes(kind==='replay'?2:1);
+   });
    it('covers all 100 distinct eligible sources in four compressed cycles and leaves 49 holds untouched',async()=>{
      await db.query(`INSERT INTO intelligence_sources(id,workspace_id,name,url,enabled,coverage_hold,approval_ref,approved_until)
        SELECT gen_random_uuid(),$1,'Held '||n,'https://www.facebook.com/groups/'||(30000+n)||'/',true,

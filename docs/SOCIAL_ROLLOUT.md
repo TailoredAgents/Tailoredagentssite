@@ -48,6 +48,10 @@ The server checks the current owner role and locks the same settings row for lim
 
 ## Two serial batches
 
+When a normal worker finishes an accepted run from the immediately preceding five-minute interval, it can identify that run for the existing additional request. This recovers time that would otherwise be idle. The scheduler still needs enough time for another request. The server requires the final import and settlement in the current interval, a matching source dispatch, a covered result, no run warning and no other start in this interval. The prior group set stays excluded. Late price checks never start paid work themselves. An older, incomplete, disputed or unmatched receipt cannot enable this path.
+
+Verify in **Performance & health** by comparing two adjacent scheduled passes. Record the original provider identity, final charge and completion time. Check that any following batch has its own reservation, distinct sources and fresh permission. A slow first run can still delay the next pass. No new setting, migration, provider schedule or increase in concurrent runs is required.
+
 The optional web setting `LEAD_INTELLIGENCE_SECOND_BATCH=true` is for the internal TA workspace in reviewed ongoing adaptive mode with SMS off and no open timed observation. It defaults off. Keep it off unless the exact release and added processing have been approved. It supplies no group permission, funds, budget changes or new alert rights. With the option off use the ordinary one-batch capacity plan. The web route and scheduled command must both support the protocol before activation.
 
 The five-minute job can ask for one further batch after a successful reporting pass. The first slot prioritizes due ten-minute sources. The second gives the oldest due source first choice of compatible groups. The existing worker deadline is 210 seconds. A second request needs 110 seconds remaining. Early or slow prices, imports, other work and delivery traffic can consume that margin. No new cron or simultaneous paid scans. The existing active-run constraint remains in place.

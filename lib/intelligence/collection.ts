@@ -536,7 +536,7 @@ async function page(job: Job) {
 }
 
 export async function collect(resume?:string,pending?:(id:string)=>void,dispatch?:{
-  after?:string; started:(job:Job)=>void;
+  after?:string; started:(job:Job)=>void; resumed?:(job:Job)=>void;
 }) {
   if (!resume && !dispatch?.after) await reconcile();
   let until = Date.now() + 30000;
@@ -585,6 +585,9 @@ export async function collect(resume?:string,pending?:(id:string)=>void,dispatch
       } else {
         if (!providerId(job.provider_id) || !providerId(job.dataset_id))
           throw Error('invalid_provider_identity');
+        // Give the normal scheduler a candidate only. No receipt request can
+        // open another batch. The separate after request must prove settlement.
+        if (!resume && !dispatch?.after && step===0) dispatch?.resumed?.(job);
         if (
           !(job.status === 'running'
             ? await poll(job, resume && job.requested_since ? until : 0, recheckRunning, pending)
