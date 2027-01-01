@@ -9,6 +9,7 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+    <key>ITSAppUsesNonExemptEncryption</key><false/>
     <key>TAAPNSEnvironment</key><string>$(TA_APNS_ENVIRONMENT)</string>
     <key>LSRequiresIPhoneOS</key><true/>
     <key>NSFaceIDUsageDescription</key><string>Unlock your Tailored Agents workspace when app lock is enabled.</string>
