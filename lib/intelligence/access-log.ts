@@ -11,6 +11,14 @@ function logAccess(line:string) {
   return accessIssue(text) || /\blog[ -]?in\b|not available|restricted|blocked|not public|challenge|\b(?:HTTP(?: status)?|status(?: code)?|error)[: =]+(?:401|403|429)\b|^(?:401|403|429)\b/i.test(text);
 }
 
+// The actor uses both URL and numeric warning lines, including on zero-item runs.
+export function accessTargets(text:string) {
+  const targets=[...text.matchAll(/https:\/\/www\.facebook\.com\/groups\/[\w.-]+\/(?=$|[\s);,])/g)].map(m=>m[0]);
+  const explicit=/^\[GROUP_FEED\] Group (\d+):/.exec(text);
+  if (explicit) targets.push('https://www.facebook.com/groups/'+explicit[1]+'/');
+  return targets;
+}
+
 export function inspectAccessLog(log:string, run:Run, total:number) {
   const blocked=new Set<string>();
   const groups=run.source_snapshot.length;
@@ -21,9 +29,7 @@ export function inspectAccessLog(log:string, run:Run, total:number) {
     const time=match && Date.parse(match[1]);
     if (!time || time<+run.created_at-60000 || time>+run.created_at+600000) bad=true;
     if (logAccess(text)) {
-      const targets=[...text.matchAll(/https:\/\/www\.facebook\.com\/groups\/[\w.-]+\/(?=$|[\s);,])/g)].map(m=>m[0]);
-      const explicit=/^\[GROUP_FEED\] Group (\d+):/.exec(text);
-      if (explicit) targets.push('https://www.facebook.com/groups/'+explicit[1]+'/');
+      const targets=accessTargets(text);
       const ids=targets.map(url=>{
         const hits=run.source_snapshot.filter(g=>receiptUrl(g.url)===receiptUrl(url));
         return hits.length===1?hits[0].id:undefined;

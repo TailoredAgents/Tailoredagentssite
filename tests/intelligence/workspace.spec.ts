@@ -222,5 +222,13 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  expect(submitted.independent).toBe(true);
  expect(submitted.reviewTestId).toBeUndefined();
  expect(await snapshot()).toEqual(priorCohort);
+ // The local worker is disabled. A future check outside this fixture's
+ // permission must not be advertised, even while its approval is current.
+ await pool.query("UPDATE intelligence_settings SET adaptive=true WHERE workspace_id=$1",[ws]);
+ await pool.query(`UPDATE intelligence_sources SET enabled=true,approval_ref='fictional',approved_until=now()+interval '5 minutes',
+   next_due_at=now()+interval '25 minutes' WHERE id=$1`,[src]);
+ await page.reload();
+ await page.getByRole('button',{name:'Performance & health',exact:true}).click();
+ await expect(page.getByText('Approval expires before the next check',{exact:false})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });

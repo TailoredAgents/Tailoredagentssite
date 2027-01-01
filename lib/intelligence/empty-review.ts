@@ -226,7 +226,8 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
       const original=filteredWindow(mixed?.checked||resolved||log,row);
       const isolated=settled?.some(c=>c.quarantined);
       const sibling=settled && row.cadence_minutes===25 && row.checkpoint_at &&
-        !row.warned.length && !row.missing && (isolated || (rows.length===1 && original.kind==='unproven'))
+        !row.warned.length && !row.missing && (isolated || (original.kind==='unproven' &&
+          rows.length===settled.filter(c=>c.coverage==='empty').length))
         ? settledSibling(log,row,settled) : undefined;
       const evidence=sibling?.sample??(isolated && original.kind==='filtered'?{kind:'unproven' as const}:original);
       // Only a newly dispatched regular watch can issue its next appointment.

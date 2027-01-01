@@ -485,7 +485,7 @@ async function page(job: Job) {
       );
       const covered = receipts.rows.filter((r) => r.coverage === 'covered').map((r) => r.source_id);
       if(independent && !partial && (covered.length===sources.length-1 ||
-        (offset===0 && covered.length===1 && receipts.rows.every(r=>r.coverage==='covered'||r.coverage==='empty'))))
+        (offset===0 && covered.length>0 && receipts.rows.every(r=>r.coverage==='covered'||r.coverage==='empty'))))
         settled=receipts.rows;
       if(independent && !partial && offset===0 && authorized.size===sources.length &&
          counters.every(c=>!c.access && !c.skipped && !c.uncertain && c.returned<job.depth &&

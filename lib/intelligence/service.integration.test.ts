@@ -1412,6 +1412,126 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect((await db.query("SELECT count(*)::int n FROM intelligence_opportunities")).rows[0].n).toBe(100);
      expect((await db.query("SELECT sum(actual_micros)::int cost FROM intelligence_spend WHERE kind='collection'")).rows[0].cost).toBe(160000);
    });
+   // Fictional, source-addressed terminal samples. The second batch ends in a
+   // recovered opening timeout after two productive and seven quiet siblings.
+   function rotationLog(urls:string[],active:number,total:number,batch:number){
+     const lines=['ACTOR: Pulling container image of build build1234 from registry.'];
+     const feed=(text:string)=>lines.push('[GROUP_FEED] '+text);
+     const old=new Date(Date.now()-12*3600000).toISOString();
+     if(batch===4)feed('Group page request failed (primary login wall for '+urls[0]+'); retrying');
+     if(active<urls.length){
+       for(const u of urls)feed('Opening '+u);
+       urls.forEach((u,i)=>{
+         const id=u.split('/')[4],late=batch===2 && i===urls.length-1;
+         if(late){
+           feed('Group page request failed (Request timeout (45000 ms) exceeded. (TimeoutException(Some(45000)))); retrying '+u);
+           feed('Group page retry also failed (Failed to connect to the server.) for '+u);
+           feed('Initial fetch failed (Failed to connect to the server.); retrying, attempt 2/5');
+         }
+         feed('Group page loaded (attempt '+(late?2:1)+'/5)');
+         feed('Read the group page for '+u+'.');
+         const pages=i<active?6:5;
+         for(let page=0;page<pages;page++){
+           feed('fetching page for '+id+' with cursor: '+(page?'cursor000'+page:'null'));
+           feed('Page payload length: 587655 (Processing: 1) fetched in 500 ms');
+           feed('Page parsed into 4 lines');
+           if(page>=pages-5)for(let j=0;j<3;j++)feed('Skipping post older than 1 hour');
+         }
+         feed('Hit 5 consecutive pages outside the requested window (newer than 1 hour). Stopping pagination.');
+         feed(i<active?'Waiting for final 1 items to push for group '+id+'...':
+           'Group '+id+': fetched 15 post(s) covering '+old+' → '+old+', but none survived the active filter(s): newer-than=1 hour.');
+       });
+     }
+     feed('Processed '+urls.length+'/'+urls.length+' group(s).');
+     lines.push('Crawl finished.','[MAIN] Dataset item count: '+total,total?'✓ '+total+' row(s) delivered.':'[MAIN] zeroReason=filtered_out');
+     const start=Date.now()-2000;
+     return lines.map((line,i)=>new Date(start+i).toISOString()+' '+line).join('\n');
+   }
+   it('counts only regular appointments before the permission deadline',async()=>{
+     await expand();
+     await db.query("UPDATE intelligence_sources SET approved_until=now()+interval '5 minutes',next_due_at=now()+interval '25 minutes'");
+     const h=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+     expect(h).toMatchObject({authorizedGroups:100,schedulableGroups:0,nextRunAt:null});
+     expect(h.groups.every((g:{expiresBeforeCheck:boolean})=>g.expiresBeforeCheck)).toBe(true);
+     expect(fixture.start).not.toHaveBeenCalled();
+   });
+
+   it('regular rotation acceptance: 60 groups from paid admission to private handoff',async()=>{
+     await expand();
+     await db.query(`DELETE FROM intelligence_sources WHERE id IN (SELECT id FROM intelligence_sources ORDER BY url DESC LIMIT 40);
+       UPDATE intelligence_sources SET watch_opened_at=now()-interval '2 hours',checkpoint_at=now()-interval '30 minutes';
+       UPDATE intelligence_settings SET minimum_score=75`);
+     const send=vi.fn(async()=>new Response('accepted',{status:200}));
+     vi.stubGlobal('fetch',send);
+     try {
+       const state=async()=>(await workspace(owner)).grokAdmin!;
+       await manageGrok(owner,{kind:'save',url:'https://api2.cursor.sh/automations/webhook/12345678-abcd-5000-8000-123456789abc',key:'secret-fictional-test-key',revision:null});
+       await manageGrok(owner,{kind:'test',revision:(await state()).revision,approveUsage:true});
+       const saved=await state();
+       await manageGrok(owner,{kind:'activate',revision:saved.revision,testId:saved.attempts[0].id,confirmed:true,summary:true,dailyLimit:100});
+       await db.query("UPDATE intelligence_grok_connections SET activated_at=now()-interval '5 minutes'");
+       send.mockClear();
+       let batches=0;
+       fixture.start.mockImplementation(async(urls:string[])=>{
+         const batch=++batches, id='run61000'+batch,defaultDatasetId='dataset61000'+batch;
+         const active=batch===2?2:batch===3?0:10;
+         const posts=urls.slice(0,active).map((u,i)=>({...story(),inputUrl:u,
+           groupPrivacy:batch===5 && i===0?null:'Public group',
+           url:(batch===5 && i===1?'https://www.facebook.com/groups/999999/':u)+'posts/'+(60000+batch*100+i)+'/',
+           time:new Date(Date.now()-(batch===1 && i===0?60000:1800000)).toISOString()}));
+         if(batch===1)posts.push(posts[0]);
+         const total=posts.length;
+         const bill={id,defaultDatasetId,status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',buildId:'build1234',
+           startedAt:new Date(Date.now()-65000).toISOString(),finishedAt:new Date(Date.now()-40000).toISOString(),
+           usageTotalUsd:.008+total*.0015,chargedEventCounts:{'apify-actor-start':1,'apify-default-dataset-item':total},
+           eventUsage:{'apify-actor-start':{eventTotalUsd:.008},'apify-default-dataset-item':{eventTotalUsd:total*.0015}}};
+         fixture.apify.mockResolvedValueOnce({data:bill}).mockResolvedValueOnce({data:{id:defaultDatasetId,actRunId:id,itemCount:total}})
+           .mockResolvedValueOnce(dataset(posts));
+         receiptLog.mockResolvedValueOnce(rotationLog(urls,active,total,batch));
+         return batch===1?{id,defaultDatasetId}:bill;
+       });
+       const dashboard=async()=> (await (await GET(new Request('http://localhost:3100/api/intelligence'))).json());
+       const id=await first();
+       expect((await dashboard()).pending).toBe(.5);
+       // A restarted worker settles the existing run. Duplicate callbacks cannot buy another slot.
+       await runIntelligenceWorker(id);
+       await runIntelligenceWorker(id);
+       await runIntelligenceWorker(undefined,id);
+       await runIntelligenceWorker(undefined,id);
+       expect(batches).toBe(2);
+       for(let i=0;i<2;i++){
+         // Compress only the admission clock, keeping each source's exact dispatch link.
+         await db.query(`UPDATE intelligence_runs SET created_at=created_at-interval '5 minutes',updated_at=updated_at-interval '5 minutes';
+           UPDATE intelligence_sources g SET last_dispatch_at=r.created_at FROM intelligence_runs r
+           JOIN intelligence_run_sources x ON r.id=x.run_id WHERE x.source_id=g.id`);
+         const next=await runIntelligenceWorker();
+         expect(next.firstBatch).toBeTruthy();
+         await runIntelligenceWorker(undefined,next.firstBatch);
+       }
+       expect(fixture.start.mock.calls.map(([urls])=>urls.length)).toEqual([10,10,10,10,10,10]);
+       expect(new Set(fixture.start.mock.calls.flatMap(([urls])=>urls)).size).toBe(60);
+       for(let i=0;i<15 && (await db.query("SELECT 1 FROM intelligence_opportunities WHERE qualification_status='pending'")).rowCount;i++)
+         await runIntelligenceWorker();
+       await runIntelligenceWorker();
+       const view=await dashboard();
+       const measured=(await db.query(`SELECT x.coverage,count(*)::int n,count(*) FILTER(WHERE x.recovery_after IS NOT NULL)::int later,
+         count(*) FILTER(WHERE checkpoint_at=last_dispatch_at+interval '0 minutes' OR checkpoint_at>now()-interval '15 minutes')::int advanced
+         FROM intelligence_run_sources x JOIN intelligence_sources g ON x.source_id=g.id GROUP BY 1 ORDER BY 1`)).rows;
+       expect(measured).toEqual([{coverage:'covered',n:39,later:0,advanced:39},{coverage:'empty',n:18,later:18,advanced:0},
+         {coverage:'invalid',n:3,later:0,advanced:0}]);
+       expect(view.health).toMatchObject({authorizedGroups:60,schedulableGroups:57,latestCovered:39});
+       expect(view.health.groups.filter((g:{recoveryAt:string|null})=>g.recoveryAt)).toHaveLength(18);
+       expect(batches).toBe(6);
+       expect(fixture.qualify).toHaveBeenCalledTimes(39);
+       expect(fixture.sms).not.toHaveBeenCalled();
+       expect(send).toHaveBeenCalledTimes(1);
+       expect(view.grokAccepted).toBe(1);
+       expect(view.health.grok.delivered).toBe(0);
+       expect(view.pending).toBe(0);
+       expect(view.confirmed).toBeCloseTo(6*.008+43*.0015+39*.002,6);
+       expect(await transaction(db=>reserve(db,ws,'collection',12000000))).toBeFalsy();
+     } finally {vi.unstubAllGlobals()}
+   },30000);
    it('regular watch packs 21 mixed tiers into three starts and leaves separate holds untouched',async()=>{
      await expand();
      await db.query(`WITH numbered AS (SELECT id,row_number() OVER (ORDER BY id) n FROM intelligence_sources)
@@ -1544,7 +1664,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          [randomUUID(),ws,otherGroup]);
      });
      it.each(['complete','unparsed','access','extra error','ambiguous','stale','prior hold','wrong group','no checkpoint','duplicate page',
-       'wrong count','privacy','early','second retry','truncated'])('regular watch checks settled sibling retry (%s)',async mode=>{
+       'wrong count','privacy','early','second retry','truncated','two empty','two empty ambiguous'])('regular watch checks settled sibling retry (%s)',async mode=>{
        vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
        try {
          await db.query("UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1",[randomUUID()]);
@@ -1562,8 +1682,16 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
            mode==='early'?retry:'',stop,sample,mode==='ambiguous'?page('123456',6):'',mode==='early'?'':retry,
            mode==='access'?'login wall':mode==='extra error'?'error processing page':mode==='privacy'?'privacy warning':mode==='second retry'?retry:'',
            payload,mode==='unparsed'?'':parsed,stop,'Waiting for final '+(mode==='wrong count'?2:1)+' items to push for group '+(mode==='wrong group'?'765432':'123456')+'...'];
+         const extra=mode.startsWith('two empty');
+         if(extra){
+           await db.query(`INSERT INTO intelligence_sources (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at,checkpoint_at)
+             VALUES($1,$2,$3,'Quiet',true,'standard','synthetic',now()+interval '4 hours',now(),now(),now()-interval '8 hours')`,
+             [randomUUID(),ws,group.replace('12345','654321')]);
+           lines.unshift(...Array.from({length:5},(_,n)=>[page('654321',n),payload,parsed]).flat(),stop,
+             sample.replace('12345',mode==='two empty'?'654321':'999999'));
+         }
          const log=filteredLog().replace(/^.*fetched 15 .*$/m,lines.filter(Boolean).map(l=>time+' [GROUP_FEED] '+l).join('\n'))
-           .replace('1/1','2/2').replace('count: 0','count: 1').replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.');
+           .replace('1/1',extra?'3/3':'2/2').replace('count: 0','count: 1').replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.');
          await emptyScan(1,mode==='stale'?log.replace('newer-than=1','newer-than=6'):mode==='truncated'?log.split('Crawl finished.')[0]:log,[returned()[1]]);
          if(mode==='prior hold'){
            await db.query("UPDATE intelligence_run_sources SET recovery_after=NULL,empty_review=NULL,filtered_latest=NULL,empty_step=NULL WHERE coverage='empty'");
@@ -1572,7 +1700,8 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          }
          const h=(await workspace(owner)).health;
          const empty=h.groups.find(g=>g.id===src.id);
-         if(mode==='complete'){
+         if(extra)expect(h.schedulableGroups).toBe(mode==='two empty'?3:1);
+         else if(mode==='complete'){
            expect(empty).toMatchObject({held:true,coverage:'empty',cadence:25,emptyReview:'filtered',recoveryAt:expect.any(String)});
            expect(h.latestCovered).toBe(1);
            expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.sibling_review'")).rowCount).toBe(1);
@@ -2262,17 +2391,23 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
            'unresolved timeout','group access denied','truncated'].map(x=>log+'\n'+start.toISOString()+' '+x),
        ])expect(opening.resolvedOpening(bad,pair)).toBe(false);
      });
-     it('isolates a login wall in a settled zero-row continuation even when both feeds returned older samples',async()=>{
+     it.each(['url','numeric','unmatched'])('isolates a login wall in a settled zero-row continuation (%s)',async mode=>{
        const blocked=group.replace('12345','789123');
        await db.query(`INSERT INTO intelligence_sources
          (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
          VALUES($1,$2,$3,'Blocked',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
          [randomUUID(),ws,blocked]);
        const parts=filteredLog().split('\n');
-       parts.splice(1,0,new Date().toISOString()+' [GROUP_FEED] Initial fetch failed (Facebook returned login wall for '+blocked+'); retrying, attempt 2/5',
+       const warning=mode==='numeric'?'Group 789123: login wall':
+         'Initial fetch failed (Facebook returned login wall for '+(mode==='url'?blocked:blocked.replace('789123','999999'))+'); retrying, attempt 2/5';
+       parts.splice(1,0,new Date().toISOString()+' [GROUP_FEED] '+warning,
          filteredLog('789123').split('\n')[1]);
        await emptyScan(1,parts.join('\n').replace('1/1','2/2'),[],true);
        const h=await dashboard();
+       if(mode==='unmatched'){
+         expect(h).toMatchObject({latestCovered:0,schedulableGroups:0});
+         return;
+       }
        expect(h).toMatchObject({latestCovered:0,schedulableGroups:1});
        expect(h.groups.find((g:{id:string})=>g.id===src.id)).toMatchObject({emptyReview:'filtered',held:true,recoveryAt:expect.any(String)});
        expect(h.groups.find((g:{name:string})=>g.name==='Blocked')).toMatchObject({emptyReview:'access',held:true,recoveryAt:null});

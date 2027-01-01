@@ -2,7 +2,11 @@
 
 ## Regular group checks
 
-For a mixed result with one group returning posts, the worker can recognize a timeout followed by a connection failure and a successful second opening of the last group. All other groups must have finished before the timeout. All pages, group identities, age filters and charges must reconcile. The final push can contain fewer items than the settled total because it is the remaining buffer. Only the recovered group waits 50 minutes. Its already finished peers keep their 25-minute checks. Empty windows stay unverified. This applies only during the original import.
+A single mixed run can contain multiple groups with posts and multiple groups with older samples. On original settlement the worker can recognize a timeout followed by a connection failure and a successful second opening of the last group. All peers must have finished before the timeout. The final buffer for each group must fit that group's own settled count. Only the recovered group waits 50 minutes. For a single recovered decoding error, completed older samples can keep their next check only when the sole outstanding page reconciles. All pages, identities, age filters and charges must match. These checks grant no historical coverage and never reopen old holds.
+
+A login warning can name a group by numeric ID or exact URL. Isolate the named group. An unmatched identity cannot clear a batch. In Performance & health, appointments due at or after permission expiry do not count as scheduled. Renew only within documented rights.
+
+For a local acceptance check, run the “regular rotation acceptance” case in `lib/intelligence/service.integration.test.ts` with the isolated test database. It exercises six batches of ten fictional groups through the worker and dashboard API. Measure actual scheduled groups and consecutive successful reads separately in production. Count a private handoff as confirmed only with independent recipient evidence matching the handoff ID and evidence version. HTTP acceptance alone cannot establish delivery.
 
 January 1, 2027. For ongoing TA monitoring with the approved expanded budget and second serial slot enabled, normal checks target every 25 minutes day and night. Existing clean longer appointments can move forward. Scheduled gap checks keep their existing cooldown until consumed. Pilots and observations retain their own schedules. No grant, historical hold or checkpoint is reset.
 

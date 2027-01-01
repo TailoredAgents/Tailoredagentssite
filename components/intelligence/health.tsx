@@ -369,7 +369,8 @@ export function IntelligenceHealth({ data, review, action }: { data: Workspace; 
                     {g.depth ? g.depth + ' posts per scan' : 'Depth pending'}
                     {g.cadenceReason && <> · {g.cadenceReason}</>}
                     <br />
-                    {g.held && !g.recoveryAt ? 'No check scheduled' : <>Next due {date(h.adaptive ? g.due : h.nextRunAt)}</>}
+                    {g.held && !g.recoveryAt ? 'No check scheduled' : g.expiresBeforeCheck
+                      ? 'Approval expires before the next check' : <>Next due {date(h.adaptive ? g.due : h.nextRunAt)}</>}
                   </p>
                 )}
                 {g.authorized && g.gap && h.adaptive && (

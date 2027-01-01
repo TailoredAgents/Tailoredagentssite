@@ -150,7 +150,7 @@ export async function readHealth(
   ).rows[0];
   const groups = (
     await db.query(
-      `SELECT g.id,g.name,g.enabled,g.coverage_hold,
+      `SELECT g.id,g.name,g.enabled,g.coverage_hold,g.approved_until,
  (SELECT item->>'reason' FROM intelligence_runs r CROSS JOIN LATERAL jsonb_array_elements(r.source_snapshot) item
    WHERE r.workspace_id=g.workspace_id AND r.created_at=g.last_dispatch_at AND item->>'id'=g.id::text LIMIT 1) cadence_reason,
  (SELECT e.empty_review FROM intelligence_run_sources e WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) empty_review,
@@ -197,6 +197,7 @@ export async function readHealth(
     authorized: enabledSources.includes(r.id),
     tier: r.tier as string,
     due: iso(r.next_due_at),
+    expiresBeforeCheck: !!(saved?.adaptive && r.approved_until && r.next_due_at>=r.approved_until),
     depth: r.scan_depth as number | null,
     cadence: r.cadence_minutes as number | null,
     cadenceReason: r.cadence_reason as string|null,
@@ -316,7 +317,7 @@ export async function readHealth(
       .flatMap((g) => (g.lastCovered ? [g.lastCovered] : []))
       .sort()
       .at(-1) ?? null;
-  const schedulable = authorized.filter(g=>!g.held || (adaptive && g.recoveryAt));
+  const schedulable = authorized.filter(g=>!g.expiresBeforeCheck && (!g.held || (adaptive && g.recoveryAt)));
   const regular = twoSlots(ws) && !!saved?.expanded_budget &&
     !(await db.query('SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL',[ws])).rowCount;
   const nextDue = schedulable.flatMap((g) => (g.due ? [g.due] : [])).sort()[0] ?? null;
@@ -358,7 +359,9 @@ export async function readHealth(
                 : !enabledSources.length
                   ? 'No groups have current public collection approval'
                   : !schedulable.length
-                  ? 'All approved sources are held for coverage review'
+                  ? authorized.some(g=>g.expiresBeforeCheck && !g.held)
+                    ? 'No checks due before approval expires'
+                    : 'All approved sources are held for coverage review'
                   : !pairUntil && !saved?.pilot_reviewed_at && enabledSources.length > 3
                     ? 'Pilot limited to three authorized groups'
                     : pairUntil && saved?.collection_block_reason === 'batch_receipt_review'

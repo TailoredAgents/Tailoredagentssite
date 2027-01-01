@@ -47,12 +47,12 @@ export function settledSibling(log:string,r:WindowReceipt & {source_snapshot:Sou
 }
 
 // One last group timed out before its first page. Require a closed batch,
-// one fully attributed nonempty source and no pending pages in its peers.
+// fully attributed nonempty sources and no pending pages in their peers.
 // Never apply this exception to a historical review, warning or partial import.
 export function resolvedBatchOpening(log:string,rows:(WindowReceipt & {source_snapshot:Source[]})[],counts:Counts[]){
   const first=rows[0];
-  if(!first || !first.total || first.groups!==rows.length+1 || !log.includes(openTimeout) ||
-     counts.some(c=>c.quarantined) || counts.filter(c=>c.coverage==='covered').length!==1)return;
+  if(!first || !first.total || !log.includes(openTimeout) || counts.some(c=>c.quarantined) ||
+     first.groups!==rows.length+counts.filter(c=>c.coverage==='covered').length)return;
   const lines=log.trim().split(/\r?\n/),events=lines.map(l=>l.replace(/^\S+\s+/,''));
   const i=events.findIndex(e=>e.startsWith(openTimeout));
   if(i<0)return;
@@ -108,7 +108,7 @@ function reconcile(log:string,r:WindowReceipt & {source_snapshot:Source[]},count
   for(const s of r.source_snapshot){
     const c=counts.find(x=>x.source_id===s.id);
     if(!c)return;
-    if(s.url===r.url || ((isolated || opening) && c.coverage==='empty')){
+    if(s.url===r.url || c.coverage==='empty'){
       if(c.coverage!=='empty'||c.returned!==0)return;
     }else if(c===isolated){
       if(c.coverage!=='invalid'||c.returned!==1)return;
@@ -156,9 +156,9 @@ function reconcile(log:string,r:WindowReceipt & {source_snapshot:Source[]},count
       const id=sample?.[1]??pushed?.[2];
       if(!id || last!==stop || done.has(id) ||
          (sample ? expected.get(id)!==0 || requests.get(id)!==5
-           // "final" describes the remaining buffered items. In the mixed
-           // opening case all dataset rows belong to one covered source.
-           : (requests.get(id)??0)<6 || (opening ? expected.get(id)!==r.total || Number(pushed?.[1])>r.total
+           // "final" is the remaining buffer for this exact source. Never
+           // cover a mismatch with another source's share of the dataset.
+           : (requests.get(id)??0)<6 || (opening ? Number(pushed?.[1])>(expected.get(id)??0)
              : expected.get(id)!==Number(pushed?.[1]))) ||
          (retry!==-1 && (remaining!==id || parsed!==pages.size)))return;
       done.add(id);

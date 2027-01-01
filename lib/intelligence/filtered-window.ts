@@ -1,7 +1,9 @@
 import { accessIssue } from './recovery';
 import {receiptUrl} from './source-alias';
+import {accessTargets} from './access-log';
 
 export type WindowReceipt = {
+  source_snapshot?:{id:string;url:string}[];
   url: string; build: string; total: number; groups: number; hours: number; start: Date; since: Date;
 };
 type Decision = { kind: 'access' | 'unproven' } | { kind: 'filtered'; latest: Date };
@@ -26,11 +28,11 @@ export function filteredWindow(log: string, r: WindowReceipt): Decision {
     // timing line. Any appended warning or ambiguous line still gets checked.
     if (/^\[GROUP_FEED\] Page payload length: \d+ \(Processing: \d+\) fetched in \d+ ms$/.test(text)) continue;
     if (accessIssue(text) || /\blog[ -]?in\b|not available|restricted|rate.limit|blocked|permission denied|not public|unauthori[sz]ed|challenge|\b(401|403|429)\b/i.test(text)) {
-      const targets = [...text.matchAll(/https:\/\/www\.facebook\.com\/groups\/[\w.-]+\//g)]
-        .map(t=>receiptUrl(t[0]).split('/')[4]);
+      const targets=accessTargets(text).map(t=>receiptUrl(t).split('/')[4]);
       // Unscoped access failures cannot safely be assigned to a sibling.
       if (!targets.length || targets.includes(slug)) return {kind:'access'};
-      if (!/^\d+$/.test(slug) || targets.some(t=>!/^\d+$/.test(t))) bad=true;
+      if (!/^\d+$/.test(slug) || targets.some(t=>!/^\d+$/.test(t) ||
+          (r.source_snapshot && r.source_snapshot.filter(s=>receiptUrl(s.url).split('/')[4]===t).length!==1))) bad=true;
       continue;
     }
     if (text.startsWith('ACTOR:') && /Pulling container image of build /.test(text)) {
