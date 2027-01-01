@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Outreach after a call** — [Manual and Vision next steps](OUTREACH_WORKSPACE_PLAN.md#after-a-sales-call) share Sales deal linking, callbacks, prefilled referrals and calendar booking or rescheduling. Confirmation texts have a separate review and send check. Finance retains agreement control. Local source requires migration 0128. Live release and employee acceptance remain pending.
+
 **January 1, 2027 · Social Opportunities data scope** — [Collection permissions](SOCIAL_ROLLOUT.md#collection-permissions) require explicit permission for the existing posts and permitted comments workflow. Posts-only requests must be rejected before collection. This source change supplies no new authorization or acquisition route. Check the deployed revision before relying on the guard.
 
 **January 1, 2027 · Social Opportunities reliability** — [Regular checks](SOCIAL_ROLLOUT.md#regular-group-checks) distinguish appointments before approval expires, verified reads, and gaps. The new mixed-batch checks run only on original settlement. The 60-group exercise uses fictional sources. No expansion rights, budget changes or live receipt confirmations follow from it.

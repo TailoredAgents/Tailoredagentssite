@@ -1,4 +1,5 @@
 import 'server-only';
+import {interactiveVision,outreachReads,outreachChanges} from './tools/outreach';
 import {prepareFromTurn} from './team-proposals';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
@@ -22,8 +23,10 @@ export const researchModelTool={type:'function',name:'research_or_calculate',des
 const permitted=(p:Principal,scopes:string[])=>scopes.every(s=>p.scopes.includes(s as Principal['scopes'][number]));
 export function nativeCatalog(p:Principal,turnId?:string){
  const status:ReadTool={name:'get_saved_work_status',description:'Check a saved brief and Inbox reply in this chat, including independent review issues or timeout.',schema:z.object({}).strict(),scopes:['operations:read','conversations:read'],limits:'Current private conversation only.',run:current=>workStatus(current,turnId??'')};
- return [...[...readTools,status].filter(t=>permitted(p,t.scopes)).map(t=>({...t,kind:'read' as const})),
-  ...changeTools.filter(t=>!routinePolicy.getStore()?.recommendationsOnly&&p.context.role!=='viewer'&&!['book_consultation','reschedule_consultation','cancel_consultation'].includes(t.name)&&(!t.external||['send_sms','send_email','call_customer'].includes(t.name))&&permitted(p,t.scopes)).map(t=>({...t,kind:'change' as const}))];
+ const policy=routinePolicy.getStore();
+ const outreach=interactiveVision(p)&&!policy?.routine&&!policy?.recommendationsOnly;
+ return [...[...readTools,status,...(outreach?outreachReads:[])].filter(t=>permitted(p,t.scopes)).map(t=>({...t,kind:'read' as const})),
+  ...[...changeTools,...(outreach?outreachChanges:[])].filter(t=>!routinePolicy.getStore()?.recommendationsOnly&&p.context.role!=='viewer'&&!['book_consultation','reschedule_consultation','cancel_consultation'].includes(t.name)&&(!t.external||['send_sms','send_outreach_text','send_email','call_customer'].includes(t.name))&&permitted(p,t.scopes)).map(t=>({...t,kind:'change' as const}))];
 }
 export function discoverNativeTools(p:Principal,query:string){
  const catalog=nativeCatalog(p);
@@ -38,6 +41,10 @@ export async function invokeNativeTool(p:Principal,turnId:string,name:string,arg
   if(name==='get_action_receipts')return listActions(fresh,1);
   const tool=nativeCatalog(fresh,turnId).find(t=>t.name===name);
   if(!tool)throw new AssistantError('unsupported_tool','This tool is unavailable with your current permissions.',403);
+  if(outreachChanges.some(t=>t.name===name)||outreachReads.some(t=>t.name===name)){
+   const active=await getDatabasePool().query('SELECT 1 FROM assistant_owned_turns WHERE id=$1 AND grant_id=$2 AND routine_id IS NULL AND status IN (\'queued\',\'running\')',[turnId,fresh.grantId]);
+   if(!active.rowCount)throw new AssistantError('stopped','Open Vision to review this contact.',403);
+  }
   const input=tool.schema.parse(JSON.parse(args));
   await recordChatActivity(turnId,{label:tool.kind==='change'?tool.title:tool.name.replaceAll('_',' '),status:'started'});
   if(tool.kind==='read'){

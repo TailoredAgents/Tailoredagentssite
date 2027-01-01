@@ -11,6 +11,8 @@ import { channelHistory } from "./channels";
 export type Details = ImportRow & { ownerName?: string; ownerPhone?: string };
 type Member = {
   position: number;
+  deal: string|null;
+  referral: string|null;
   available: boolean;
   reply: boolean;
   wrong: string[];
@@ -57,7 +59,7 @@ export async function outreachWorkspace(
     ? (
         await db.query<Member & { total: number }>(
           `
-    WITH candidates AS (SELECT m.id,m.details,m.worked_at,m.created_at,m.callback_at,m.outcome,m.callback_at::text AS callback,m.xmin::text AS revision,
+    WITH candidates AS (SELECT m.id,(SELECT id FROM crm_opportunities o WHERE o.workspace_id=m.workspace_id AND o.id=m.opportunity_id AND o.owner_user_id=$5) deal,(SELECT id FROM crm_partner_prospects p WHERE p.workspace_id=m.workspace_id AND p.id=m.partner_prospect_id AND p.recruiter_id=$5) referral,m.details,m.worked_at,m.created_at,m.callback_at,m.outcome,m.callback_at::text AS callback,m.xmin::text AS revision,
       EXISTS(SELECT 1 FROM unnest(ARRAY[m.details->>'phone',m.details->>'ownerPhone',m.details->>'alternatePhone']) p
         WHERE p IS NOT NULL AND p<>'' AND NOT(p=ANY(m.wrong_phones)) AND NOT EXISTS(SELECT 1 FROM crm_channel_preferences b
           WHERE b.workspace_id=m.workspace_id AND b.channel='call' AND b.normalized_address=p AND b.status='blocked')) AS available,
@@ -82,7 +84,7 @@ export async function outreachWorkspace(
       (worked_at IS NULL) DESC,worked_at ASC,created_at,(details->>'rowNumber')::int,id)-1)::int AS position FROM filtered),
     bounds AS (SELECT coalesce((SELECT (position / $3::int)*$3 FROM ranked WHERE id::text=$9),
       least($4::int, (SELECT (max(position) / $3::int)*$3 FROM ranked))) AS start)
-    SELECT id,details,outcome,callback,revision,available,wrong,owner,reply,position,total FROM ranked,bounds
+    SELECT id,deal,referral,details,outcome,callback,revision,available,wrong,owner,reply,position,total FROM ranked,bounds
     WHERE position>=start AND position<start+$3 ORDER BY position`,
           [
             ws,

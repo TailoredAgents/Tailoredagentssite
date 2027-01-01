@@ -88,10 +88,12 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
   if(searchParams.has('lead'))updateThreadUrl(thread);
   focus.select(next);setError('');composer.current?.focus();
  }
+ const outreach=searchParams.get('outreach'),outreachCall=searchParams.get('call');
+ const outreachPrompt=outreach&&/^[0-9a-f-]{36}$/i.test(outreach)?`For Outreach contact ${outreach}${outreachCall&&/^[0-9a-f-]{36}$/i.test(outreachCall)?' and call '+outreachCall:''}, `:'';
  const relationshipRequest=searchParams.get('relationship');
  const relationshipPrompt=relationshipRequest&&/^(lead|business|opportunity|client|contact):[0-9a-f-]{36}$/i.test(relationshipRequest)?`Help me draft a solution brief for this CRM relationship: ${relationshipRequest}. Read its relationship overview, discovery notes and existing solution briefs. Use only permitted team-shared meeting sources if available. Identify confirmed needs, unknowns, a practical pilot, human checkpoints, acceptance criteria, delivery responsibility and support scope. Keep unsupported savings and integration promises out. Prepare a draft for us to review; do not mark it reviewed, start a website build, contact anyone, or run paid external research.`:'';
 
- useEffect(()=>{const id=requestedThread&&/^[0-9a-f-]{36}$/i.test(requestedThread)?requestedThread:undefined;if(initialized.current&&currentThread.current===id)return;initialized.current=true;if(currentThread.current!==id)focus.clear();setPilot(undefined);setMessage(!id?relationshipPrompt:'');setFileIds([]);followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);void load(id);},[requestedThread,relationshipPrompt,load]);
+ useEffect(()=>{const id=requestedThread&&/^[0-9a-f-]{36}$/i.test(requestedThread)?requestedThread:undefined;if(initialized.current&&currentThread.current===id)return;initialized.current=true;if(currentThread.current!==id)focus.clear();setPilot(undefined);setMessage(!id&&!outreachPrompt?relationshipPrompt:'');setFileIds([]);followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);void load(id);},[requestedThread,relationshipPrompt,outreachPrompt,load]);
  const accessKey=JSON.stringify(state?.connection);
  const ready=Boolean(state);
  useLayoutEffect(()=>{
@@ -150,7 +152,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
   document.addEventListener('focusin',dismiss);
   return()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('focusin',dismiss);};
  },[]);
- function updateThreadUrl(id?:string){const url=new URL(window.location.href);url.searchParams.delete('relationship');url.searchParams.delete('lead');if(id)url.searchParams.set('thread',id);else url.searchParams.delete('thread');window.history.replaceState(null,'',url.pathname+url.search);}
+ function updateThreadUrl(id?:string){const url=new URL(window.location.href);url.searchParams.delete('outreach');url.searchParams.delete('call');url.searchParams.delete('relationship');url.searchParams.delete('lead');if(id)url.searchParams.set('thread',id);else url.searchParams.delete('thread');window.history.replaceState(null,'',url.pathname+url.search);}
  function select(id?:string){pendingSubmission.current=undefined;focus.clear();setPilot(undefined);setFileIds([]);setMessage('');followLatest.current=true;currentThread.current=id;setThread(id);setLoading(true);setError('');updateThreadUrl(id);void load(id);historyDialog.current?.close();}
  function suggest(prompt:string){setMessage(prompt);composer.current?.focus();}
  function closeOptions(){
@@ -164,7 +166,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
   e.preventDefault();if(!message.trim()||disabled)return;
   if(!briefTarget&&activeWork?.status==='waiting_input'){await control({operation:'assignment',id:activeWork.id,threadId:thread,action:'resume',message:message.trim(),...(!activeWork.budget_managed?{maxCostDollars:Number(maxCost)}:{})});setMessage('');return;}
   const meetingId=state?.analysisContext?.meetingId??pilot;
-  const id=thread??crypto.randomUUID(),text=message.trim();
+  const id=thread??crypto.randomUUID(),text=(!thread&&!briefTarget&&!pilot?outreachPrompt:'')+message.trim();
   let requestId=crypto.randomUUID();
   const target=briefTarget;
   if(target==='choose'){setError('Which brief should I change? Choose Revise brief on the one you mean.');return;}
@@ -250,6 +252,7 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
        {!canBrief&&focus.selection&&<button className="assistant-chat-meta" type="button" onClick={focus.clear}>Clear lead selection</button>}
        {focus.problem&&<p role="alert">{focus.problem} <button type="button" onClick={focus.clear}>Clear selection</button></p>}
        {canBrief&&<BriefPicker busy={busy||focus.pending} value={focus.selection} canRead={!!state.connection?.conversations} onChange={chooseBrief}/>}
+       {!thread&&outreachPrompt&&!briefTarget&&!pilot&&<p className="assistant-composer-note">Selected Outreach contact{outreachCall?" and call":""} · Vision will check the record first. <button type="button" className="dashboard-secondary-button" onClick={()=>select()}>Clear</button></p>}
        {followUp&&<p className="assistant-composer-note">Following up on {followUp.label} · Read only</p>}
        {correction&&correction!=='choose'&&<p className="assistant-composer-note">Updating the brief for {correction.label}</p>}
        {!thread&&!focus.selection&&state.meetingPilot&&<label className="assistant-chat-meta"><input type="checkbox" checked={!!pilot} disabled={busy||fileIds.length>0} onChange={e=>setPilot(e.target.checked?state.meetingPilot?.id:undefined)}/> Ask about this meeting · {state.meetingPilot.title} · Read-only pilot for fictional questions</label>}
@@ -257,9 +260,9 @@ export function AssistantChat({pendingCount=0,firstName='there',section='chat',o
        {finishedPilot&&!running?<button type="button" className="dashboard-secondary-button" onClick={()=>select()}>Start a new chat</button>:<div className="agent-compose" data-tools={showTools}>
         {showTools&&<AssistantDocuments selected={fileIds} onChange={setFileIds} disabled={!!focus.selection||!!pilot||busy||!!activeWork||state.viewer}/>}
         <label className="assistant-sr-only" htmlFor="assistant-message">Message your assistant</label>
-        <textarea ref={composer} id="assistant-message" rows={1} maxLength={8000} value={message} onChange={e=>setMessage(e.target.value)}
+        <textarea ref={composer} id="assistant-message" rows={1} maxLength={8000-(!thread?outreachPrompt.length:0)} value={message} onChange={e=>setMessage(e.target.value)}
          onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing&&(e.ctrlKey||e.metaKey||!window.matchMedia('(pointer: coarse)').matches)){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}
-         placeholder={briefTarget?'Ask about this lead…':redirecting?'Update the instructions…':'Ask your agent…'} disabled={busy||!!running&&!redirecting&&!briefTarget}/>
+         placeholder={briefTarget?'Ask about this lead…':redirecting?'Update the instructions…':!thread&&outreachPrompt?'What should we do after this call?':'Ask your agent…'} disabled={busy||!!running&&!redirecting&&!briefTarget}/>
         {showTools&&<AssistantDictation key={thread??'new'} disabled={disabled||state.dictationAvailable===false||section!=='chat'} onUse={text=>{const combined=message?message+'\n'+text:text;if(combined.length>8000)return false;setMessage(combined);composer.current?.focus();return true;}}/>}
         <button type="submit" className="agent-send" aria-label={sendLabel} title={sendLabel} disabled={disabled||!message.trim()}><ArrowUp size={21} aria-hidden="true"/></button>
        </div>}

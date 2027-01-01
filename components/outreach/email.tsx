@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { InboxComposer } from "@/components/inbox/composer";
 import { outreachMail } from "@/lib/outreach/email";
 
-export function OutreachEmail({ memberId, userId, email, active }: {
-  memberId: string; userId: string; email: string; active: boolean;
+export function OutreachEmail({ memberId, userId, email, active, outreachDraft }: {
+  memberId: string; userId: string; email: string; active: boolean; outreachDraft?:import("@/lib/outreach/draft").OutreachDraft;
 }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof outreachMail>>>();
   const [failed, setFailed] = useState(false);
@@ -38,7 +38,7 @@ export function OutreachEmail({ memberId, userId, email, active }: {
     </label>
     {data.accounts.filter(({mailbox}) => from === mailbox.id || visited.includes(mailbox.id)).map(({mailbox, draft}) =>
       <div key={mailbox.id} hidden={mailbox.id !== from}>
-        <InboxComposer outreach={{id: memberId, email}} mailbox={mailbox} draft={draft} userId={userId}
+        <InboxComposer outreachDraft={outreachDraft} outreach={{id: memberId, email}} mailbox={mailbox} draft={draft} userId={userId}
           readOnly={false} conversationHref="/dashboard/outreach" compact />
       </div>)}
   </div>;

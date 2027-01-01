@@ -272,6 +272,7 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
   const router = useRouter();
   const [importing, setImporting] = useState(false),
     [receipt, setReceipt] = useState("");
+  const [savedHref,setSavedHref]=useState("");
   const { active, selected, page, filter, q, report } = data;
   const { workspace } = useConversationViewport();
   const [callMode, setCallMode] = useState<"browser" | "phone" | null>(null);
@@ -301,16 +302,30 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
     if (importing) dialog.current?.showModal();
   }, [importing]);
   useEffect(() => {
-    if (!receipt || receipt.includes("skipped")) return;
+    if (savedHref || !receipt || receipt.includes("skipped")) return;
     const timer = window.setTimeout(() => setReceipt(""), 4000);
     return () => window.clearTimeout(timer);
-  }, [receipt]);
+  }, [receipt,savedHref]);
   useEffect(() => {
     if (active) {
+      // A redirect to the next contact can remount this component. Recover only
+      // the last internal link, scoped to the employee, workspace and list.
+      const pendingKey=cookie+":saved:"+active.id;
+      try{
+        const stored=sessionStorage.getItem(pendingKey);
+        if(stored){
+          sessionStorage.removeItem(pendingKey);
+          const {url,message,at}=JSON.parse(stored);
+          if(Date.now()-at<30000 && typeof message==="string" && typeof url==="string" &&
+             /^\/dashboard\/(sales\/|outreach\?list=|partners\?focus=)[a-z0-9?&=#-]+$/i.test(url)){
+            setSavedHref(url);setReceipt(message);
+          }
+        }
+      }catch{/* Storage can be unavailable. Keep the in-memory receipt. */}
       const resultKey = cookie + ":import:" + active.id;
       const message = sessionStorage.getItem(resultKey);
       if (message) {
-        setReceipt(message);
+        setSavedHref("");setReceipt(message);
         sessionStorage.removeItem(resultKey);
       }
     }
@@ -379,6 +394,7 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
       {receipt && (
         <div className="out-receipt">
           <span role="status">{receipt}</span>
+          {savedHref&&<Link href={savedHref} onClick={()=>setReceipt("")}>{savedHref.startsWith("/dashboard/sales/")?"Open deal":savedHref.startsWith("/dashboard/partners?")?"Review agreement":receipt.startsWith("Appointment")?"Open booked contact":"Open saved contact"}</Link>}
           <button onClick={() => setReceipt("")}>Dismiss</button>
         </div>
       )}
@@ -545,8 +561,10 @@ export function Outreach({ data, cookie, detailOpen }: { data: Workspace; cookie
                     </Link>;
               })}
             </nav>}
-            onNext={(message) => {
-              setReceipt(message);
+            onNext={(message,destination) => {
+              const url=destination||href(active?.id||"",1,selected.id);
+              setSavedHref(url);setReceipt(message);
+              try{if(active)sessionStorage.setItem(cookie+":saved:"+active.id,JSON.stringify({url,message,at:Date.now()}));}catch{/* In-memory only. */}
               router.push(go(1) + "&next=1", { scroll: false });
             }}
           />

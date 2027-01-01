@@ -68,13 +68,13 @@ test("import, select, edit and resume the same list entry",async({page},info)=>{
   await expect(page.getByRole("link",{name:/Sample B/})).toHaveCount(0);
 });
 
-test("book an on-site handoff and open the conversation from the calendar",async({page})=>{
-  const business="Shop "+randomUUID().slice(0,8);
+test("book an on-site handoff and open the conversation from the calendar",async({page},info)=>{
+  const business="Shop "+info.project.name,phone=info.project.name==="phone"?"2125550156":"2125550155";
   await signInForOutreach(page,"Reporting");
   await page.goto("/dashboard/outreach");
   await page.getByRole("button",{name:"Import CSV"}).click();
   await page.getByLabel("List name").fill(business);
-  await page.getByLabel("CSV file").setInputFiles({name:"shop.csv",mimeType:"text/csv",buffer:Buffer.from("business,name,phone,address\n"+business+",Maria,2125550155,12 Fixture Street")});
+  await page.getByLabel("CSV file").setInputFiles({name:"shop.csv",mimeType:"text/csv",buffer:Buffer.from("business,name,phone,address\n"+business+",Maria,"+phone+",12 Fixture Street")});
   await page.getByRole("button",{name:"Import contacts"}).click();
   await expect(page.getByRole("status").filter({hasText:"1 added"})).toBeVisible();
   await page.getByRole("link",{name:new RegExp(business)}).click();
@@ -83,6 +83,10 @@ test("book an on-site handoff and open the conversation from the calendar",async
   await expect(page.getByLabel("Meeting contact")).toHaveValue("Maria");
   await expect(page.getByLabel("Meeting address")).toHaveValue("12 Fixture Street");
   await page.getByLabel("Handoff note").fill("Discuss scheduling with Maria.");
+  const times=page.getByLabel("Available time (Eastern)");
+  await expect(page.getByRole("button",{name:"Confirm appointment"})).toBeDisabled();
+  await expect(times).toBeEnabled();
+  await times.selectOption({index:1});
   await page.getByRole("button",{name:"Confirm appointment"}).click();
   await expect(page.getByRole("link",{name:"View team calendar"})).toBeVisible();
   await expect(page.getByLabel("List activity")).toContainText("1 meeting booked");
@@ -108,6 +112,8 @@ test("books from wrap-up, keeps the note and advances once",async({page},info)=>
   await page.getByLabel("Call note").fill("Owner requested a scheduling demo.");
   await page.getByRole("button",{name:"Book meeting"}).click();
   await page.getByLabel("Handoff note").fill("Bring the sample calendar.");
+  await expect(page.getByLabel("Available time (Eastern)")).toBeEnabled();
+  await page.getByLabel("Available time (Eastern)").selectOption({index:1});
   await page.getByRole("button",{name:"Book & next"}).click();
   const thread=page.getByRole("region",{name:"Conversation",exact:true});
   await expect(thread.getByRole("heading",{name:"Cedar",exact:true})).toBeVisible();
@@ -117,4 +123,52 @@ test("books from wrap-up, keeps the note and advances once",async({page},info)=>
   await page.getByRole("link",{name:/Oak Ridge/}).click();
   await expect(thread.getByText("Owner requested a scheduling demo.")).toBeVisible();
   await expect(thread.getByText("Bring the sample calendar.")).toBeVisible();
+  await page.getByRole("button",{name:"Reschedule"}).click();
+  await expect(page.getByLabel("Handoff note")).toHaveValue("Bring the sample calendar.");
+  await expect(page.getByLabel("Available time (Eastern)")).toBeEnabled();
+  await page.getByLabel("Available time (Eastern)").selectOption({index:1});
+  await page.getByRole("button",{name:"Confirm new time"}).click();
+  await expect(page.getByRole("heading",{name:"Reschedule appointment"})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Reschedule"})).toBeVisible();
+});
+
+test("offers manual and Vision next steps and retains direct links to Sales and Partners",async({page},info)=>{
+  await signInForOutreach(page,"Reporting");
+  if(process.env.OUTREACH_TEST_VISION==="true")await page.request.get("/dashboard/assistant");
+  const phone=info.project.name==="phone";
+  const imported=await page.request.post("/api/dashboard/outreach/import",{
+    headers:{origin:"http://127.0.0.1:3170"},
+    data:{listName:"Handoff "+randomUUID(),csv:"business,name,phone,email\nRiver Garage,Pat,"+(phone?"2125550161":"2125550162")+",pat-"+info.project.name+"@example.test\nHarbor Studio,Jo,"+(phone?"2125550163":"2125550164")+",jo-"+info.project.name+"@example.test"}
+  });
+  expect(imported.ok()).toBeTruthy();
+  await page.goto("/dashboard/outreach?list="+(await imported.json()).listId);
+  await page.getByRole("link",{name:/River Garage/}).click();
+  await page.getByRole("tab",{name:"Log outcome"}).click();
+  const next=page.getByRole("region",{name:"Next step"});
+  const vision=next.getByRole("link",{name:"Ask Vision"});
+  await expect(vision).toHaveAttribute("href",/^\/dashboard\/assistant\?outreach=[\da-f-]{36}$/);
+  // Vision requires HTTPS in production. Only open the local HTTP page in Next dev.
+  if(process.env.OUTREACH_TEST_VISION==="true"){
+    await page.getByLabel("Call note").fill("Unfinished note");
+    const [chat]=await Promise.all([page.context().waitForEvent("page"),vision.click()]);
+    await expect(chat.getByText(/Selected Outreach contact/)).toBeVisible({timeout:25000});
+    await expect(chat.locator("#assistant-message")).toHaveValue("");
+    await chat.close();
+    await expect(page.getByLabel("Call note")).toHaveValue("Unfinished note");
+  }
+  await next.getByRole("button",{name:"Client interested"}).click();
+  await page.getByLabel("Call note").fill("Requested a demo.");
+  await next.scrollIntoViewIfNeeded();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({path:info.outputPath("handoff.png")});
+  await page.getByRole("button",{name:"Save & next"}).click();
+  await expect(page.getByRole("link",{name:"Open deal"}).first()).toHaveAttribute("href",/^\/dashboard\/sales\/[\da-f-]{36}$/);
+  await expect(page.getByRole("region",{name:"Conversation",exact:true}).getByRole("heading",{name:"Harbor Studio",exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"Log outcome"}).click();
+  await next.getByRole("button",{name:"Partner interested"}).click();
+  await page.getByRole("button",{name:"Save & next"}).click();
+  const link=page.getByRole("link",{name:"Review agreement"}).first();
+  await expect(link).toHaveAttribute("href",/^\/dashboard\/partners\?focus=/);
+  await link.click();
+  await expect(page.locator('[id^="prospect-"]').filter({has:page.locator('input[value="Jo"]')}).first()).toBeVisible();
 });

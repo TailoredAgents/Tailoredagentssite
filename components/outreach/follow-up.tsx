@@ -15,6 +15,7 @@ import { saveOutreachOutcome, addOutreachNote } from "@/lib/outreach/actions";
 import { outcomes,canBookOutcome,canScheduleCallback,isPartnerOutcome } from "@/lib/outreach/outcomes";
 import type { Workspace } from "@/lib/outreach/workspace";
 import { OutreachEmail } from "./email";
+import {followUpDraft} from "@/lib/outreach/draft";
 import { Booking, type WrapUp } from "./booking";
 
 type Member = NonNullable<Workspace["selected"]>;
@@ -180,7 +181,7 @@ export function FollowUp({
   member: Member;
   channels: Channels;
   editable: boolean;
-  onNext: (message: string) => void;
+  onNext: (message: string, destination?:string) => void;
   callMode: "phone" | "browser" | null;
   setCallMode: (mode: "phone" | "browser") => void;
   navigation: ReactNode;
@@ -192,6 +193,9 @@ export function FollowUp({
   const router = useRouter(),
     voice = useBrowserPhone();
   const d = member.details;
+  const draft=followUpDraft(member.revision,appointment);
+  const optedOut=member.outcome==="Do not contact";
+  const callback=useRef<HTMLInputElement>(null);
   const phones = [...new Set([d.phone, d.ownerPhone, d.alternatePhone].filter((v): v is string => !!v))];
   const latest = channels.messages[0];
   const [choice, choose] = useState(() =>
@@ -241,7 +245,7 @@ export function FollowUp({
   const [visited, setVisited] = useState<string[]>([]);
   const wrong = member.wrong.includes(phone);
   const blocked = (channel: string, num = phone) =>
-    member.wrong.includes(num) || channels.blocks.some((b) => b.phone === num && b.channel === channel);
+    optedOut || member.wrong.includes(num) || channels.blocks.some((b) => b.phone === num && b.channel === channel);
   const canBookWithOutcome = canBookOutcome(result);
   const title =
     d.businessName || d.contactName || d.ownerName || d.email || displayPhone(phone) || d.websiteUrl || "Contact";
@@ -338,14 +342,24 @@ export function FollowUp({
           {member.owner && <span className="conversation-work-owner">{member.owner}</span>}
         </div>
         {appointment?.upcoming ? (
+          <>
+          {editable&&!optedOut&&<>
+            <button className="conversation-button" onClick={()=>{setBooking("direct");showLog()}}>Reschedule</button>
+            {((appointment.phone&&channels.number&&!blocked("sms",appointment.phone))||d.email)&&
+              <button className="conversation-button" onClick={()=>{
+                if(appointment.phone&&channels.number&&!blocked("sms",appointment.phone)){choose(appointment.phone);setTab("sms")}
+                else setTab("email");
+                setReveal(v=>v+1);
+              }}>Review confirmation</button>}
+          </>}
           <Link
             className="conversation-button"
             href={"/dashboard/calendar?view=day&date=" + businessDateKey(new Date(appointment.starts))}
           >
             View team calendar
-          </Link>
+          </Link></>
         ) : (
-          editable && (
+          editable && !optedOut && (
             <button
               className="conversation-button"
               aria-label="Book appointment"
@@ -376,7 +390,7 @@ export function FollowUp({
           <div role="tabpanel" id="conversation-compose-email" className="conversation-composer-slot"
             aria-labelledby="conversation-tab-email" hidden={tab !== "email"}>
             {member.outcome === "Do not contact" ? <p className="out-hint">This contact requested no further outreach.</p> :
-              d.email ? <OutreachEmail key={d.email} memberId={member.id} email={d.email} userId={channels.user} active={tab === "email"} />
+              d.email ? <OutreachEmail outreachDraft={draft} key={d.email} memberId={member.id} email={d.email} userId={channels.user} active={tab === "email"} />
               : <p className="out-hint">Add an email address in Details.</p>}
           </div>
           <div
@@ -413,6 +427,7 @@ export function FollowUp({
                         compact
                         lockRecipient
                         outreachId={member.id}
+                        outreachDraft={!appointment?.upcoming||appointment.phone===n?draft:undefined}
                       />
                     </div>
                   );
@@ -449,6 +464,7 @@ export function FollowUp({
             {booking && (
               <Booking
                 entry={member}
+                previous={appointment?.upcoming?appointment:undefined}
                 wrap={booking === "direct" ? undefined : booking}
                 onClose={() => setBooking(null)}
                 onBooked={() => {
@@ -483,7 +499,7 @@ export function FollowUp({
                   if (receipt.error) {
                     key.current = "";
                     setFeedback(receipt.error);
-                  } else onNext(!internal&&["Partner interested","Partner next step agreed"].includes(result)?"Saved to Partners.":"Outcome saved.");
+                  } else onNext(!internal&&result==="Client interested"?"Deal saved.":!internal&&["Partner interested","Partner next step agreed"].includes(result)?"Saved to Partners.":"Outcome saved.",receipt.href);
                 } catch {
                   setFeedback("Could not confirm the save. Retry to check the same result.");
                 } finally {
@@ -491,6 +507,29 @@ export function FollowUp({
                 }
               }}
             >
+              <section className="out-steps" aria-label="Next step">
+                <div className="out-actions">
+                  <strong>Next step</strong>
+                  <Link target="_blank" rel="noopener" title="Open Vision in a new tab and keep this call note here" href={"/dashboard/assistant?outreach="+member.id+(callId?"&call="+callId:"")}>Ask Vision</Link>
+                </div>
+                <div className="out-choices">
+                  {(["Client interested","Partner interested","Callback","Not interested","Do not contact"] as const).map(value=>(
+                    <button type="button" key={value} className="conversation-button"
+                      aria-pressed={value==="Callback"?undefined:result===value} disabled={busy||optedOut}
+                      onClick={()=>{
+                        revision.current=member.revision;setFeedback("");
+                        if(value==="Callback"){
+                          if(!canScheduleCallback(result)||!result)setResult("Callback requested");
+                          requestAnimationFrame(()=>callback.current?.focus());
+                        }else {setResult(value);setRespondent("")}
+                      }}>{value==="Not interested"?"Decline":value}</button>
+                  ))}
+                  {member.deal&&<Link href={"/dashboard/sales/"+member.deal}>Open deal</Link>}
+                  {member.referral&&<Link href={"/dashboard/partners?focus="+member.referral+"#prospect-"+member.referral}>Review agreement</Link>}
+                </div>
+                {result==="Client interested"&&!internal&&<p>Save to link this contact and note to your deal. A callback also creates a Sales task.</p>}
+                {optedOut&&<p>This contact opted out. Further outreach is blocked.</p>}
+              </section>
               <div className="out-fields">
                 {phones.length > 0 && picker("Outcome number")}
                 {choices.length>0 && <label>Link to call
@@ -527,13 +566,13 @@ export function FollowUp({
                 {canScheduleCallback(result) && (
                   <label>
                     Callback (Eastern)
-                    <input name="callback" type="datetime-local" onChange={()=>{if(!result)setResult("");}} />
+                    <input ref={callback} required={result==="Callback requested"} name="callback" type="datetime-local" onChange={()=>{if(!result)setResult("");}} />
                   </label>
                 )}
               </div>
               {unanswered&&manualResult===null&&<p>Call status suggests No answer. Review before saving.</p>}
               {suggestion&&manualResult===null&&<p role="status">AI suggests <strong>{suggestion.value}</strong> · “{suggestion.quote}” {sensitive?"Select manually to confirm.":"Review before saving."}</p>}
-              {["Partner interested","Partner next step agreed"].includes(result)&&!internal&&<p>Saving adds this contact to Partners. No email is sent.</p>}
+              {["Partner interested","Partner next step agreed"].includes(result)&&!internal&&<p>Save to prefill Partners for agreement review. Finance prepares and releases the agreement. Nothing is sent.</p>}
               {isPartnerOutcome(result)&&<p>{result==="Partner next step agreed"?"Note the agreed referral action. Only schedule a callback if requested.":result==="Partner interested"?"Use Partner next step agreed if they requested a follow-up.":"Respect the decline. No further pitch."}</p>}
               {callId && <label className="out-test"><input type="checkbox" name="internal" checked={internal} onChange={e=>setInternal(e.target.checked)}/>Internal test · exclude from Performance</label>}
               <label>

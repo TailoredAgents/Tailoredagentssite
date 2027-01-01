@@ -1,3 +1,4 @@
+import {currentOutreachDraft} from "../outreach/check-draft";
 import {emailEnvelopeIdentity,type EmailEnvelope} from '@/lib/assistant/email-contract';
 import "server-only";
 import {draftRevisionMatches} from '@/lib/conversations/draft-revision';
@@ -179,6 +180,8 @@ async function checkOutreachAddress(db: PoolClient, context: DashboardContext, i
     "SELECT 1 FROM outreach_members WHERE workspace_id=$1 AND id=$2 AND outcome IS DISTINCT FROM 'Do not contact' AND lower(details->>'email')=lower($3) FOR SHARE",
     [context.workspace.id, id, input.to],
   );
+  if(input.outreachReview && !await currentOutreachDraft(db,context.workspace.id,id,context.user.id,input.outreachReview))
+    throw new InboxInputError("This follow-up changed. Refresh Outreach and review the current recipient and appointment.");
   if (!result.rowCount || input.threadId || input.replyToMessageId)
     throw new InboxInputError("The outreach email address changed. Refresh and check this contact before continuing.");
 }
@@ -348,7 +351,7 @@ export async function sendInboxMessage(
     .update(
       JSON.stringify({
         ...(guard?.emailEnvelope?{envelope:emailEnvelopeIdentity(guard.emailEnvelope)}:{}),
-        ...(input.composeKey?.startsWith("outreach:") ? { outreach: input.composeKey } : {}),
+        ...(input.composeKey?.startsWith("outreach:") ? { outreach: input.composeKey,version:input.outreachReview } : {}),
         actor: context.user.id,
         mailbox: mailbox.id,
         thread: input.threadId ?? null,

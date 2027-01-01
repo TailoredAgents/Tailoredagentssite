@@ -1,3 +1,4 @@
+import {currentOutreachDraft} from "@/lib/outreach/check-draft";
 import { bookOutreach,outreachTimes,outreachReport } from "@/lib/outreach/bookings";
 import { changeCalendar,getBookingCalendar } from "@/lib/booking/calendar";
 import { businessDateKey } from "@/lib/time";
@@ -291,6 +292,54 @@ describe.skipIf(!databaseUrl)(
       await expect(bookOutreach(member,{...call,wrap:{...wrap,revision:"stale"}})).rejects.toThrow("changed");
       expect(await Promise.all([bookOutreach(member,call),bookOutreach(member,call)])).toEqual([call.slot,call.slot]);
       expect((await pool.query("SELECT note FROM outreach_attempts WHERE member_id=$1 AND event_key=$2",[booked,"wrap:booking:"+call.request])).rows).toEqual([{note:wrap.note}]);
+    });
+
+    it("links one owned deal and task, rejects changed retries and invalidates superseded confirmations",async()=>{
+      actionSession.context=member;
+      const list=await importOutreachRows(member,{listName:"Next steps",rows:[{business:"Pine Garage",name:"Taylor",phone:"2125550194"}]});
+      const read=async()=>(await pool.query("SELECT id,xmin::text revision,opportunity_id,callback_task_id FROM outreach_members WHERE list_id=$1",[list.listId])).rows[0];
+      const row=await read();
+      const phone="+12125550194";
+      const data=form({id:row.id,revision:row.revision,requestId:randomUUID(),outcome:"Client interested",phone,note:"Discuss routing.",callback:"2031-04-18T13:00"});
+      const results=await Promise.all([saveOutreachOutcome(data),saveOutreachOutcome(data)]);
+      const saved=await read();
+      expect(saved.opportunity_id).toBeTruthy();
+      for(const result of results)expect(result).toEqual({error:"",href:"/dashboard/sales/"+saved.opportunity_id});
+      const duplicate=await importOutreachRows(member,{listName:"Conflict",rows:[{business:"Different company",name:"Taylor",phone}]});
+      expect(duplicate.skipped).toBe(1);
+      data.set("note","Altered");
+      expect((await saveOutreachOutcome(data)).error).toContain("different");
+      data.set("requestId",randomUUID());data.set("revision",saved.revision);
+      actionSession.context=owner;
+      expect((await saveOutreachOutcome(data)).error).toContain("teammate");
+      actionSession.context=member;
+      const tasks=async()=>(await pool.query("SELECT owner_user_id,status FROM crm_tasks WHERE id=$1",[saved.callback_task_id])).rows[0];
+      expect(await tasks()).toMatchObject({owner_user_id:member.user.id,status:"open"});
+      await pool.query("UPDATE booking_schedules SET generated_through=NULL WHERE workspace_id=$1 AND profile_slug='jeffrey'",[workspaceId]);
+      const slots=await outreachTimes(member,"jeffrey","");
+      const appointment={member:row.id,profile:"jeffrey",kind:"call",person:"Taylor",phone,note:"Discuss routing.",address:""};
+      const reserve={...appointment,request:randomUUID(),revision:saved.revision,slot:slots[0].id,startsAt:slots[0].startsAt,endsAt:slots[0].endsAt};
+      await expect(bookOutreach(member,{...reserve,startsAt:slots[1].startsAt})).rejects.toThrow("changed");
+      expect(await bookOutreach(member,reserve)).toBe(reserve.slot);
+      expect((await tasks()).status).toBe("cancelled");
+      const latest=await read(),old=(await outreachReport(workspaceId,list.listId,row.id)).appointment!;
+      const token=[latest.revision,old.id,old.version].join(":");
+      const valid=async(number?:string)=>{
+        const db=await pool.connect();
+        try{return await currentOutreachDraft(db,workspaceId,row.id,member.user.id,token,number);}
+        finally{db.release();}
+      };
+      expect(await valid(phone)).toBe(true);
+      expect(await valid("+12125550195")).toBe(false);
+      const move={...appointment,revision:latest.revision,request:randomUUID(),slot:slots[1].id,previous:{id:old.id,version:old.version}};
+      await expect(bookOutreach(member,{...move,previous:{...move.previous,version:"stale"}})).rejects.toThrow("original");
+      expect(await valid()).toBe(true);
+      expect(await bookOutreach(member,move)).toBe(move.slot);
+      expect(await bookOutreach(member,move)).toBe(move.slot);
+      expect(await valid()).toBe(false);
+      expect((await read()).opportunity_id).toBe(saved.opportunity_id);
+      expect((await pool.query("SELECT owner_user_id,stage FROM crm_opportunities WHERE workspace_id=$1",[workspaceId])).rows).toEqual([{owner_user_id:member.user.id,stage:"discovery"}]);
+      expect((await outreachReport(workspaceId,list.listId,row.id)).totals.booked).toBe(1);
     });
 
     it("filters the complete list and appends notes without advancing or changing ownership",async()=>{

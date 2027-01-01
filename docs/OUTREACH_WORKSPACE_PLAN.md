@@ -1,5 +1,32 @@
 # Outreach workspace implementation plan
 
+## After a sales call
+
+January 1, 2027 · Local implementation. Apply migration `0128_outreach_handoffs.sql` before serving this version. Existing appointments, conversations and attempts stay in place. There is no historical conversion or automatic send.
+
+Open **Log outcome**. Use the buttons or **Ask Vision**. Vision opens a new tab with the selected record and any selected call attached. Your unfinished call note stays in Outreach. Include anything Vision needs in your request.
+
+| What happened | In Outreach | Tell Vision |
+| --- | --- | --- |
+| Interested client | Choose **Client interested**. Add the note, optionally set the callback and choose **Save & next**. Open the deal from the receipt. | “They want a demo. Add this to my pipeline and remind me Tuesday at 2 Eastern.” |
+| Agreed meeting | Choose **Book meeting** with the result, or **Book appointment** from the header. Select the exact host, date and time. Use **Reschedule** to move an upcoming meeting. | “They agreed to a phone call with Jeffrey next Tuesday at 11 Eastern. Check that time and book it. Then prepare the confirmation text.” |
+| Referral partner | Choose **Partner interested**, save, and use **Review agreement** to check and submit the prefilled details to Finance. | “They want the referral agreement. Get their details ready for Finance.” Confirm the signer email before submitting. |
+| Callback or decline | **Callback** requires a future Eastern time. Record a decline separately from **Do not contact**. Confirm the number for an opt-out. | “Call this person back on Thursday at 3 Eastern.” Or “They asked us to stop calling and texting this number.” |
+
+A client result or client booking links a single active Sales opportunity to the list entry. The salesperson keeps the deal when a teammate hosts the meeting. Resolve conflicting identities and ownership in Sales first. A callback without a deal stays on the Outreach list. A callback on an owned deal also creates a Sales task. Changing it replaces only that open Outreach task.
+
+The slot must still be open when the appointment is saved. The team calendar controls Jeffrey's slots. Austin also needs a fresh, verified private availability check. A failed move preserves the original. After confirmation, open the booked contact and review **SMS** or **Email**. The draft button appears in an empty composer with an available channel. Generated text stays tied to the reviewed record and appointment while editing. Clear it to return to ordinary saved drafts. Existing drafts are preserved.
+
+Vision uses the employee's interactive native session with operations and conversation read access. Changes also require operations write access and an exact reviewed proposal. Scheduled routines and external connectors gain no new tools. Select the exact contact or call when names or recent calls are ambiguous. Vision checks the assignment, call line and current revision again. Check the receipt and refresh Outreach before retrying an uncertain result.
+
+For an explicitly requested confirmation text, first approve the booking, then have Vision recheck the contact and prepare the text. Review the number and exact message separately. This requires the employee's existing SMS send permission and business line grant. An accepted message can still fail delivery. Check its status before retrying. Email uses the existing composer. [Finance reviews the program, terms and signing details](AGREEMENT_AUTOMATION.md#prospecting-to-agreement) and controls preparation, signature and release. A referral submission only puts the details in that queue.
+
+### Release checks
+
+- Run the guarded Sales, Vision chat, voice, SMS and Inbox integration suites on disposable databases. Use the pinned OpenClaw worker with scripted model replies. Test revision changes, cross-user denials, retries, line revocation and the exact text proposal.
+- Run `playwright.outreach.config.ts` on the seeded reporting preview. Also run the next-step test with `OUTREACH_TEST_VISION=true` for local Next dev navigation to Vision. The production Assistant requires HTTPS.
+- Coordinate cutover around active calls and check for pre-scope Social Opportunities imports before the next shared release. Verify migration receipt, web health and authorized dashboard access. Use fictional fixtures in isolation for writes. Live provider and customer acceptance remain unverified.
+
 ## Saving a result
 
 Review the suggested outcome and quote in the wrap-up when available. With no recording, verified busy and no-answer prospect calls can still suggest No answer. A manual choice takes precedence. Wrong number and Do not contact require manual selection. Save the correct result even if notes have not arrived. Later analysis cannot change a saved outcome.

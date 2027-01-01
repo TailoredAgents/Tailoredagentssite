@@ -193,3 +193,10 @@
   .outreach[data-short=true] :is(.out-book-label,.out-heading-phone) { display:none; }
   .outreach .out-step :is(a,button) { width:36px; height:44px; }
 }
+.outreach .out-form { scroll-padding-bottom:64px; }
+.outreach .out-steps { display:grid; gap:8px; min-width:0; }
+.outreach .out-choices { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.outreach .out-choices button { min-height:34px; font-size:13px; }
+.outreach .out-choices [aria-pressed=true] { background:var(--dashboard-accent,#235bb5); color:white; }
+.outreach .out-steps :is(a,p),.outreach .out-receipt a { font-size:13px; margin:0; }
+.outreach .out-steps a,.outreach .out-receipt a { text-decoration:underline; text-underline-offset:3px; }

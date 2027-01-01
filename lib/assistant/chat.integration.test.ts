@@ -1,3 +1,4 @@
+import {importOutreachRows} from "@/lib/outreach/import";
 import {editStyle,replyStyle,styleMethod} from './reply-style';
 import {styleIntent,defaults} from './style-contract';
 import {controlKnowledge,readKnowledge} from './knowledge';
@@ -78,6 +79,122 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   vi.stubEnv('ASSISTANT_BACKGROUND_ENABLED','false');
  });
  afterAll(async()=>{await pool?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ it('Vision Outreach resolves one contact, rechecks a proposal and submits only a prefilled referral for Finance',async()=>{
+  await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id=$1",[owner.user.id]);
+  const list=await importOutreachRows(owner,{listName:randomUUID(),rows:[
+    {name:'Morgan Example',business:'Fictional Heating',phone:'2125550153',email:'morgan@example.test'},
+    {name:'Morgan Example',business:'Fictional Supply',phone:'2125550154'}]});
+  const {p,id}=await turn();
+  const run=(name:string,args:unknown)=>invokeNativeTool(p,id,name,JSON.stringify(args)) as unknown as Promise<{id:string;status:string;data:Record<string,unknown>}>;
+  const {routinePolicy}=await import('./routine-policy');
+  const names=()=>discoverNativeTools(p,'outreach').tools.map(t=>t.name);
+  expect(routinePolicy.run({routine:false,recommendationsOnly:false},names)).toContain('save_outreach_result');
+  expect(routinePolicy.run({routine:true,recommendationsOnly:false},names)).not.toContain('save_outreach_result');
+  for(const denied of [{...p,clientId:'ta_client_external'},{...p,scopes:[]},{...p,context:{...p.context,role:'viewer' as const}}])
+    expect(nativeCatalog(denied).some(t=>t.name==='find_outreach_contact')).toBe(false);
+  const find=(name:string)=>run('find_outreach_contact',{name});
+  expect((await find('Morgan Example')).data).toEqual(expect.objectContaining({status:'ambiguous'}));
+  expect((await find('Morgan Example')).data).not.toHaveProperty('member');
+  const r=(await find('Fictional Heating')).data;
+  const input={member:r.member,revision:r.revision,phone:'+12125550153',outcome:'Partner interested',note:'Fictional referral'};
+  const proposal=await run('save_outreach_result',input);
+  expect(proposal.status).toBe('awaiting_approval');
+  expect((await run('save_outreach_result',input)).id).toBe(proposal.id);
+  await expect(reviewAction(other,proposal.id,'approve')).rejects.toThrow();
+  expect((await reviewAction(p.context,proposal.id,'approve')).status).toBe('succeeded');
+  const now=(await find('Fictional Heating')).data;
+  const prospect=now.referral as {id:string;revision:string;email:string};
+  const submit={member:r.member,revision:now.revision,prospect:prospect.id,prospectRevision:prospect.revision,confirmedEmail:prospect.email};
+  await expect(run('submit_outreach_partner',{...submit,confirmedEmail:'wrong@example.test'})).rejects.toThrow();
+  const next=await run('submit_outreach_partner',submit);
+  expect((await reviewAction(p.context,next.id,'approve')).status).toBe('succeeded');
+  expect((await find('Fictional Heating')).data.referral).toMatchObject({submitted:true,prepared:false});
+  const stale=await run('save_outreach_result',{...input,revision:now.revision,outcome:'Not interested'});
+  await pool.query("UPDATE outreach_members SET assigned_user_id=$2 WHERE list_id=$1",[list.listId,other.user.id]);
+  expect((await reviewAction(p.context,stale.id,'approve')).status).toBe('failed');
+  expect((await find('Fictional Heating')).data.status).toBe('unavailable');
+  expect(fetch).not.toHaveBeenCalled();expect(smsGateway.create).not.toHaveBeenCalled();
+ });
+ it('Vision Outreach links an exact recent call only with line access, and checks again at approval',async()=>{
+  const number='+12125550192',to='+12125550193',account='AC'+'4'.repeat(32);
+  for(const [key,value] of Object.entries({TWILIO_ACCOUNT_SID:account,TWILIO_AUTH_TOKEN:'synthetic-token-'.repeat(3),TWILIO_API_KEY_SID:'SK'+'4'.repeat(32),TWILIO_API_KEY_SECRET:'synthetic-key-'.repeat(3),TWILIO_PHONE_NUMBER:number,TWILIO_VOICE_ENABLED:'true',TWILIO_VOICE_APP_SID:'AP'+'5'.repeat(32)}))vi.stubEnv(key,value);
+  const list=await importOutreachRows(owner,{listName:randomUUID(),rows:[{name:'Drew Example',business:'Garage One',phone:to}]});
+  const member=(await pool.query('SELECT id FROM outreach_members WHERE list_id=$1',[list.listId])).rows[0].id;
+  const line=randomUUID(),thread=randomUUID();
+  await pool.query("INSERT INTO voice_lines(id,workspace_id,account_sid,phone,provider_sid) VALUES($1,$2,$3,$4,$5)",[line,ws,account,number,'PN'+'4'.repeat(32)]);
+  await pool.query("INSERT INTO voice_conversations(id,workspace_id,line_id,remote_phone) VALUES($1,$2,$3,$4)",[thread,ws,line,to]);
+  const add=async()=>{
+    const call=randomUUID();
+    await pool.query("INSERT INTO voice_calls(id,workspace_id,line_id,voice_conversation_id,direction,from_phone,to_phone,actor_user_id,status,ended_at) VALUES($1,$2,$3,$4,'outbound',$5,$6,$7,'completed',now())",[call,ws,line,thread,number,to,owner.user.id]);
+    await pool.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,phone,call_id) VALUES($1,$2,$3,'Called',$4,$5)",[member,owner.user.id,'call:'+call,to,call]);
+    return call;
+  };
+  const callId=await add();
+  const {p,id}=await turn();
+  const find=async(args:unknown)=>{
+    const result=await invokeNativeTool(p,id,'find_outreach_contact',JSON.stringify(args));
+    if(!('data' in result))throw Error('Missing lookup');
+    return result.data as {status:string;member:string;revision:string;callId:string};
+  };
+  await expect(find({recent:true})).rejects.toThrow();
+  await pool.query('INSERT INTO voice_line_grants(workspace_id,line_id,user_id,can_read) VALUES($1,$2,$3,true)',[ws,line,owner.user.id]);
+  expect(await find({recent:true})).toMatchObject({status:'matched',member,callId});
+  await add();
+  expect((await find({member})).status).toBe('ambiguous');
+  const row=await find({member,callId});
+  const proposal=await invokeNativeTool(p,id,'save_outreach_result',JSON.stringify({member,revision:row.revision,callId,outcome:'Client interested',note:'Demo',phone:to}));
+  if(!('id' in proposal))throw Error('Missing receipt');
+  await pool.query("DELETE FROM voice_line_grants WHERE line_id=$1",[line]);
+  expect((await reviewAction(p.context,proposal.id,'approve')).status).toBe('failed');
+  expect((await pool.query('SELECT 1 FROM outreach_attempts WHERE source_call_id=$1',[callId])).rowCount).toBe(0);
+  expect(fetch).not.toHaveBeenCalled();
+ });
+ it('Vision Outreach books the exact reviewed opening, requires consent and stops after a revoked grant',async()=>{
+  await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id=$1",[owner.user.id]);
+  await importOutreachRows(owner,{listName:randomUUID(),rows:[{name:'Pat Lee',business:'Example Books',phone:'2125550163'}]});
+  const number=randomUUID(),account='AC'+'3'.repeat(32),phone='+16785550101';
+  for(const [key,value] of Object.entries({TWILIO_ACCOUNT_SID:account,TWILIO_AUTH_TOKEN:'synthetic-token-'.repeat(3),TWILIO_API_KEY_SID:'SK'+'2'.repeat(32),TWILIO_API_KEY_SECRET:'synthetic-key-'.repeat(3),TWILIO_PHONE_NUMBER:phone,TWILIO_SMS_ENABLED:'true'}))vi.stubEnv(key,value);
+  await pool.query("INSERT INTO sms_numbers(id,workspace_id,account_sid,phone,provider_sid,status) VALUES($1,$2,$3,$4,$5,'active')",[number,ws,account,phone,'PN'+'3'.repeat(32)]);
+  await pool.query('INSERT INTO sms_number_grants(workspace_id,number_id,user_id,can_send) VALUES($1,$2,$3,true)',[ws,number,owner.user.id]);
+  await connectNative(owner,'chat-session','direct',true,{sms:true});const p=await nativePrincipal(owner,'chat-session');
+  const id=randomUUID();await beginChatTurn(p,randomUUID(),id,'Book the meeting and text the confirmation.');
+  const run=(name:string,args:unknown)=>invokeNativeTool(p,id,name,JSON.stringify(args)) as unknown as Promise<{id:string;status:string;data:Record<string,unknown>}>;
+  const contact=(await run('find_outreach_contact',{name:'Example Books'})).data;
+  const date=new Date(Date.now()+4*86400000);
+  while([0,6].includes(date.getUTCDay()))date.setUTCDate(date.getUTCDate()+1);
+  const day=date.toISOString().slice(0,10);
+  const slots=(await run('outreach_openings',{profile:'jeffrey',day})).data as unknown as {id:string;startsAt:string;endsAt:string}[];
+  const first=slots[0];
+  const args={member:contact.member,revision:contact.revision,profile:'jeffrey',slot:first.id,startsAt:first.startsAt,endsAt:first.endsAt,kind:'call',purpose:'client',note:'Agreed intro',phone:'+12125550163',agreed:true};
+  await expect(run('book_outreach_meeting',{...args,agreed:false})).rejects.toThrow();
+  const proposal=await run('book_outreach_meeting',args);
+  expect(proposal.status).toBe('awaiting_approval');
+  const done=await reviewAction(p.context,proposal.id,'approve');
+  expect(done).toMatchObject({status:'succeeded',result:{booking:first.id,sent:false}});
+  const booked=(await run('find_outreach_contact',{name:'Example Books'})).data;
+  expect(booked.deal).toBeTruthy();expect(booked.appointment).toMatchObject({id:first.id});
+  const draft=booked.draft as {text:string;version:string};
+  const sms={member:booked.member,revision:booked.revision,draftVersion:draft.version,requested:true,numberId:number,to:args.phone,
+    expectedConversationId:null,expectedLastMessageId:null,requestId:randomUUID(),text:draft.text};
+  expect(nativeCatalog({...p,scopes:p.scopes.filter(s=>s!=='conversations:send')}).some(t=>t.name==='send_outreach_text')).toBe(false);
+  await expect(run('send_outreach_text',{...sms,to:'+12125550164'})).rejects.toThrow();
+  await expect(run('send_outreach_text',{...sms,text:'Different'})).rejects.toThrow();
+  const staleText=await run('send_outreach_text',sms);
+  expect(staleText.status).toBe('awaiting_approval');
+  await pool.query("UPDATE booking_slots SET updated_at=now() WHERE id=$1",[first.id]);
+  expect((await reviewAction(p.context,staleText.id,'approve')).status).toBe('failed');
+  expect(smsGateway.create).not.toHaveBeenCalled();
+  const refreshed=(await run('find_outreach_contact',{member:booked.member})).data.draft as {version:string};
+  const send=await run('send_outreach_text',{...sms,draftVersion:refreshed.version,requestId:randomUUID()});
+  smsGateway.create.mockImplementation(async(input)=>({sid:'SM'+randomUUID().replaceAll('-',''),status:'queued',accountSid:account,from:phone,to:input.to}));
+  expect(smsGateway.create).not.toHaveBeenCalled();
+  expect((await reviewAction(p.context,send.id,'approve')).status).toBe('succeeded');
+  expect((await reviewAction(p.context,send.id,'approve')).status).toBe('succeeded');
+  expect(smsGateway.create).toHaveBeenCalledTimes(1);
+  await manageConnection(owner,p.grantId,'revoke');
+  await expect(run('find_outreach_contact',{name:'Example Books'})).rejects.toThrow();
+  expect(fetch).not.toHaveBeenCalled();expect(smsGateway.create).toHaveBeenCalledTimes(1);
+ });
  it('Phase 4 C07 distinguishes a local override, saved corrections and forgetting across sessions and restore',async()=>{
   await saveChatBudget(owner,25);
   const p=await connection(),thread=randomUUID(),style={...defaults,length:'Short'};

@@ -34,14 +34,14 @@ export async function smsReview(p:Principal,raw:unknown){
  if(current.conversationId!==input.expectedConversationId||current.lastMessageId!==input.expectedLastMessageId)throw new AssistantError('conversation_changed','Read the recipient’s latest conversation before preparing this text.',409);
  return current;
 }
-export async function executeSms(p:Principal,raw:unknown){
+export async function executeSms(p:Principal,raw:unknown,outreach?:{outreachId:string;outreachReview:string;beforeDelivery:()=>Promise<void>}){
  const input=assistantSmsSchema.parse(raw);let reservedConversationId:string|undefined;
  const guard=async(db:Reader,beforeDelivery=false)=>{
   const current=await recipientState(db,p,input,beforeDelivery?input.requestId:undefined);
   if(current.conversationId!==(beforeDelivery?reservedConversationId:input.expectedConversationId)||current.lastMessageId!==input.expectedLastMessageId)throw new SmsInputError('The recipient or conversation changed after review. Nothing new was sent; read the latest conversation and prepare a new proposal.');
  };
  try{
-  const result=await sendSmsMessage(p.context,{numberId:input.numberId,conversationId:input.expectedConversationId??undefined,to:input.to,text:input.text,requestId:input.requestId},{
+  const result=await sendSmsMessage(p.context,{numberId:input.numberId,conversationId:input.expectedConversationId??undefined,to:input.to,text:input.text,requestId:input.requestId,outreachId:outreach?.outreachId,outreachReview:outreach?.outreachReview},{
    beforeReserve:async(db,phone)=>{if(phone!==input.to)throw new SmsInputError('The reviewed recipient changed.');await guard(db);},
    onReserved:async(db,id)=>{
     reservedConversationId=id;
@@ -49,7 +49,10 @@ export async function executeSms(p:Principal,raw:unknown){
     await db.query("UPDATE lead_intro_jobs SET status='cancelled',reason='assistant_text',lease_token=NULL,updated_at=now() WHERE workspace_id=$1 AND phone=$2 AND status IN ('queued','generating','ready')",[p.context.workspace.id,input.to]);
    },
    beforeDelivery:async()=>{
-    try{await asAssistant(p,smsSendScopes,true,()=>guard(getDatabasePool(),true));}
+    try{
+     await asAssistant(p,smsSendScopes,true,()=>guard(getDatabasePool(),true));
+     await outreach?.beforeDelivery();
+    }
     catch(error){if(error instanceof AssistantError)throw new SmsInputError(error.message);throw error;}
    },
   });

@@ -313,6 +313,49 @@ async function insertOpportunity(
   await audit(db, context, "opportunity.created", id);
   return id;
 }
+// The caller holds the sales transaction and the Outreach member lock.
+export async function linkOutreachDeal(db:PoolClient,c:DashboardContext,member:string,key:string,note:string,meeting=false) {
+  const ws=c.workspace.id;
+  const row=(await db.query("SELECT * FROM outreach_members WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[ws,member])).rows[0];
+  if(!row || (row.assigned_user_id && row.assigned_user_id!==c.user.id))
+    throw new SalesInputError("Check the assigned salesperson before linking a deal.");
+  const d=row.details;
+  const phone=[d.phone,d.ownerPhone,d.alternatePhone].find(n=>n&&!row.wrong_phones.includes(n));
+  const name=d.contactName||d.ownerName;
+  const businessName=d.businessName||name||d.websiteUrl||d.email||phone;
+  if(!businessName||!(phone||d.email||d.websiteUrl||row.business_id))throw new SalesInputError("Add a phone, email or website in Details first.");
+  const identity={businessName,phone,email:d.email||undefined,websiteUrl:d.websiteUrl||undefined,contactName:name};
+  const conflict=()=>new SalesInputError("Review the business, contact and deal owner in Sales before linking this entry.");
+  const matched=await findBusiness(db,c,identity);
+  if(matched && (row.business_id ? row.business_id!==matched.id : d.businessName && matched.name.trim().toLowerCase()!==d.businessName.trim().toLowerCase()))throw conflict();
+  const business:BusinessRow=row.business_id
+    ? (await db.query("SELECT * FROM crm_businesses WHERE workspace_id=$1 AND id=$2 AND anonymized_at IS NULL FOR UPDATE",[ws,row.business_id])).rows[0]
+    : matched??(await ensureBusiness(db,c,identity)).business;
+  if(!business || (await db.query("SELECT anonymized_at FROM crm_businesses WHERE workspace_id=$1 AND id=$2 FOR UPDATE",[ws,business.id])).rows[0]?.anonymized_at)throw conflict();
+  const contactId=row.contact_id||await ensureContact(db,c,business,identity);
+  const contact=(await db.query("SELECT business_id,name,email FROM contacts WHERE workspace_id=$1 AND id=$2 FOR SHARE",[ws,contactId])).rows[0];
+  if(!contact||contact.business_id!==business.id||
+    (d.email && contact.email && d.email.toLowerCase()!==contact.email.toLowerCase())||
+    (!row.contact_id && name && contact.name && contact.name!=="Business contact" && name.toLowerCase()!==contact.name.toLowerCase()))throw conflict();
+  const matches=(await db.query(`SELECT * FROM crm_opportunities WHERE workspace_id=$1 AND business_id=$2
+    AND stage NOT IN ('won','lost','archived') AND ($3::uuid IS NULL OR id=$3) FOR UPDATE`,[ws,business.id,row.opportunity_id])).rows;
+  const found=matches[0];
+  if(matches.length>1 || (row.opportunity_id && !found) || (found?.owner_user_id && found.owner_user_id!==c.user.id)
+    || (found?.primary_contact_id && found.primary_contact_id!==contactId))throw conflict();
+  const stage=meeting?"discovery":"interested";
+  const id=found?.id??await insertOpportunity(db,c,business,contactId,{
+    title:("Discovery · "+businessName).slice(0,200),ownerUserId:c.user.id,source:"Outreach",stage
+  });
+  if(found)await db.query(`UPDATE crm_opportunities SET owner_user_id=$3,primary_contact_id=$4,
+    stage=CASE WHEN stage IN ('prospect','contacted','interested') THEN $5 ELSE stage END,updated_at=now()
+    WHERE workspace_id=$1 AND id=$2`,[ws,id,c.user.id,contactId,stage]);
+  await db.query("UPDATE outreach_members SET opportunity_id=$3 WHERE workspace_id=$1 AND id=$2",[ws,member,id]);
+  await addActivity(db,c,await opportunity(db,c,id),{kind:"outcome",source:"system",
+    body:[meeting?"Outreach appointment booked":"Client interested",note].filter(Boolean).join("\n"),externalKey:"outreach:"+member+":"+key});
+  await audit(db,c,"outreach.deal_linked",id,"sales_opportunity",{member});
+  return id as string;
+}
+
 export async function createOpportunity(
   context: DashboardContext,
   input: unknown,

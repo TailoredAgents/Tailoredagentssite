@@ -11,17 +11,19 @@ export type WrapUp = { callId?: string; answeredBy?: string; internal?: boolean;
 export function Booking({
   entry,
   wrap,
+  previous,
   onClose,
   onBooked,
 }: {
   entry: Entry;
   wrap?: WrapUp;
+  previous?:NonNullable<Workspace["report"]>["appointment"];
   onClose: () => void;
   onBooked: () => void;
 }) {
   const d = entry.details;
-  const [kind, setKind] = useState("visit"),
-    [profile, setProfile] = useState("austin"),
+  const [kind, setKind] = useState(previous?.location==="By phone"?"call":"visit"),
+    [profile, setProfile] = useState(previous?.profile==="austin"?"austin":"jeffrey"),
     [day, setDay] = useState("");
   const [slots, setSlots] = useState<PublicSlot[]>([]),
     [slot, setSlot] = useState(""),
@@ -40,7 +42,7 @@ export function Booking({
       .then((items) => {
         if (current) {
           setSlots(items);
-          setSlot(items[0]?.id || "");
+
         }
       })
       .catch(() => {
@@ -55,7 +57,7 @@ export function Booking({
   }, [profile, day, reload]);
   return (
     <section className="out-follow">
-      <h3>{isPartnerOutcome(wrap?.outcome)?"Book referral meeting":"Book appointment"}</h3>
+      <h3>{previous?"Reschedule appointment":isPartnerOutcome(wrap?.outcome)?"Book referral meeting":"Book appointment"}</h3>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -70,6 +72,10 @@ export function Booking({
               profile,
               slot,
               member: entry.id,
+              revision: entry.revision,
+              startsAt:slots.find(s=>s.id===slot)?.startsAt,
+              endsAt:slots.find(s=>s.id===slot)?.endsAt,
+              previous:previous?{id:previous.id,version:previous.version}:undefined,
               request: request.current,
               wrap,
             });
@@ -85,7 +91,7 @@ export function Booking({
         }}
       >
         <fieldset disabled={busy} className="out-fields">
-          {!wrap&&<label className="out-test"><input type="checkbox" name="partnerMeeting"
+          {!wrap&&!previous&&<label className="out-test"><input type="checkbox" name="partnerMeeting"
             defaultChecked={entry.outcome==="Partner interested"||entry.outcome==="Partner next step agreed"}/>Referral partner meeting</label>}
           <label>
             Salesperson
@@ -108,7 +114,7 @@ export function Booking({
           <label>
             Available time (Eastern)
             <select required disabled={loading || !slots.length} value={slot} onChange={(e) => setSlot(e.target.value)}>
-              {!slots.length && <option value="">{loading ? "Loading times…" : "No openings"}</option>}
+              <option value="">{loading ? "Loading times…" : slots.length?"Choose the agreed time":"No openings"}</option>
               {slots.map((s) => (
                 <option key={s.id} value={s.id}>
                   {formatEasternTime(s.startsAt)} ·{" "}
@@ -119,7 +125,7 @@ export function Booking({
           </label>
           <label>
             Meeting contact
-            <input name="person" maxLength={300} defaultValue={d.ownerName || d.contactName} />
+            <input name="person" maxLength={300} defaultValue={previous?.contact||d.ownerName || d.contactName} />
           </label>
           <label>
             Contact phone
@@ -128,23 +134,25 @@ export function Booking({
               type="tel"
               maxLength={50}
               required={kind === "call"}
-              defaultValue={[wrap?.phone, d.ownerPhone, d.phone, d.alternatePhone].find(
+              defaultValue={[wrap?.phone, previous?.phone??undefined, d.ownerPhone, d.phone, d.alternatePhone].find(
                 (n) => n && !entry.wrong.includes(n),
               )}
             />
           </label>
           <label hidden={kind !== "visit"}>
             Meeting address
-            <input name="address" required={kind === "visit"} maxLength={200} defaultValue={d.address} />
+            <input name="address" required={kind === "visit"} maxLength={200} defaultValue={previous?.location && previous.location!=="By phone"?previous.location:d.address} />
           </label>
           <label>
             Handoff note
-            <textarea name="note" maxLength={2000} placeholder="What should the salesperson know before the meeting?" />
+            <textarea name="note" defaultValue={previous?.note||""} maxLength={2000} placeholder="What should the salesperson know before the meeting?" />
           </label>
         </fieldset>
+        {!loading&&!slots.length&&profile==="austin"&&<p>Austin has no verified openings. Try Jeffrey or another date.</p>}
+        <p className="out-hint">Confirm the agreed time. {previous?"The original stays booked until the move succeeds.":""} Send a confirmation separately from Text or Email.</p>
         <div className="out-actions">
           <button className="out-primary" disabled={busy || loading || !slot}>
-            {wrap ? "Book & next" : "Confirm appointment"}
+            {previous?"Confirm new time":wrap ? "Book & next" : "Confirm appointment"}
           </button>
           <button type="button" disabled={busy || loading} onClick={() => setReload((n) => n + 1)}>
             Refresh times

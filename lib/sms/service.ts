@@ -1,3 +1,4 @@
+import {currentOutreachDraft} from "../outreach/check-draft";
 import "server-only";
 import {draftRevisionMatches} from '@/lib/conversations/draft-revision';
 import { enqueueIncomingSmsAlert } from "./alerts";
@@ -504,6 +505,7 @@ export async function sendSmsMessage(
           numberId: number.id,
           to: phone,
           text: input.text,
+          ...(input.outreachReview?{outreach:input.outreachId,version:input.outreachReview}:{}),
           actor: context.user.id,
         }),
       )
@@ -525,8 +527,10 @@ export async function sendSmsMessage(
         );
       return { created: false, intent: existing };
     }
+    if(input.outreachReview && (!input.outreachId || !await currentOutreachDraft(db,context.workspace.id,input.outreachId,context.user.id,input.outreachReview,phone)))
+      throw new SmsInputError("This follow-up changed. Refresh Outreach and review the current recipient and appointment.");
     if (input.outreachId && !(await db.query(`SELECT 1 FROM outreach_members WHERE id=$1 AND workspace_id=$2
-      AND $3 IN (details->>'phone',details->>'alternatePhone',details->>'ownerPhone') AND NOT ($3=ANY(wrong_phones)) FOR SHARE`,
+      AND outcome IS DISTINCT FROM 'Do not contact' AND $3 IN (details->>'phone',details->>'alternatePhone',details->>'ownerPhone') AND NOT ($3=ANY(wrong_phones)) FOR SHARE`,
       [input.outreachId,context.workspace.id,phone])).rowCount) throw new SmsInputError("Choose a current outreach number.");
     // Internal worker hooks are not parsed from form input. Keep the normal
     // grant, quota, suppression, durable intent and callback pipeline intact.
