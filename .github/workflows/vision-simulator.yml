@@ -44,3 +44,29 @@ jobs:
           if [[ -d "$result" ]]; then
             xcrun xcresulttool get test-results summary --path "$result"
           fi
+      - name: Export only the two fictional workspace previews
+        if: always()
+        run: |
+          result=apps/ios/build/SimulatorTests.xcresult
+          if [[ -d "$result" ]]; then
+            xcrun xcresulttool export attachments --path "$result" --output-path "$RUNNER_TEMP/attachments"
+            python3 - <<'PY'
+          import json, os, pathlib, shutil
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "attachments"
+          for test in json.loads((root / "manifest.json").read_text()):
+              if "testNativeWorkspaceLaunch" not in test.get("testIdentifier", ""):
+                  continue
+              for item in test["attachments"]:
+                  for name in ("Native Home", "Native Vision"):
+                      if item.get("suggestedHumanReadableName", "").replace("_", " ").startswith(name):
+                          shutil.copyfile(root / item["exportedFileName"], f"apps/ios/build/{name}.png")
+          PY
+          fi
+      - name: Keep fictional UI previews for layout review
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Native-previews
+          path: apps/ios/build/Native*.png
+          if-no-files-found: ignore
+          retention-days: 1

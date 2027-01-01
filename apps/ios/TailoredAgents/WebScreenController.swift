@@ -4,6 +4,7 @@ import WebKit
 final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let appTab: AppTab
     var showNative: (() -> Void)?
+    var switchPage: ((AppTab) -> Void)?
     var openTab: ((AppTab, URLRequest) -> Void)?
     private(set) var webView: WKWebView!
     private var observations: [NSKeyValueObservation] = []
@@ -62,7 +63,9 @@ final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDel
         ])
         configureErrorPanel()
         backButton.accessibilityLabel = "Back"
-        navigationItem.leftBarButtonItem = backButton
+        let exit = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: self, action: #selector(closePage))
+        exit.accessibilityLabel = "Close full view"
+        navigationItem.leftBarButtonItems = [exit, backButton]
         var menuActions: [UIMenuElement] = [
             UIAction(title: "Reload", image: UIImage(systemName: "arrow.clockwise")) { [weak self] _ in self?.requestReload() },
             UIAction(title: "Open in Safari", image: UIImage(systemName: "safari")) { [weak self] _ in
@@ -70,10 +73,11 @@ final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDel
                 self.openExternal(self.webView.url ?? self.appTab.homeURL)
             }
         ]
+        let other: AppTab = appTab == .dashboard ? .mail : .dashboard
+        menuActions.append(UIAction(title: "Open " + other.title, image: UIImage(systemName: other.symbol)) { [weak self] _ in
+            self?.switchPage?(other)
+        })
         if appTab == .dashboard {
-            menuActions.append(UIAction(title: "Native workspace", image: UIImage(systemName: "iphone")) { [weak self] _ in
-                self?.showNative?()
-            })
             menuActions.append(UIAction(title: "Open Vision", image: UIImage(systemName: "bubble.left.and.bubble.right")) { [weak self] _ in
                 self?.open(URLRequest(url: AppTab.dashboard.homeURL))
             })
@@ -159,6 +163,7 @@ final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDel
         errorPanel.isHidden = true
     }
 
+    @objc private func closePage() { showNative?() }
     @objc private func goBack() { webView.goBack() }
     @objc private func hideKeyboard() { view.endEditing(true) }
     @objc private func reloadPage() {

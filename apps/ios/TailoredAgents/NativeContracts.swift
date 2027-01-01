@@ -6,7 +6,7 @@ enum Desk: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .home: "house"
-        case .inbox: "tray"
+        case .inbox: "envelope"
         case .vision: "diamond.circle"
         case .sales: "chart.xyaxis.line"
         case .more: "ellipsis"

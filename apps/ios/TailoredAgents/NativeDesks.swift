@@ -53,8 +53,13 @@ struct InboxPage: View {
                     }.frame(minHeight: 44)
                 }
             }.id(refresh)
-            Button("Open Mail") { session.close(AppTab.mail.homeURL) }.frame(minHeight: 44)
             Jump(title: "All conversations and drafts", path: "/dashboard/inbox")
+        }.toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { session.showMail() } label: {
+                    Label("Mail", systemImage: "envelope").labelStyle(.titleAndIcon)
+                }.accessibilityIdentifier("inbox-mail")
+            }
         }.searchable(text: $search, prompt: "Search conversations")
             .onChange(of: search) { _, _ in page = 1 }
             .onChange(of: filter) { _, _ in page = 1 }
@@ -205,7 +210,7 @@ struct DirectoryPage: View {
                     }.frame(minHeight: 44)
                     if lockError { Text("Device authentication was not completed.") }
                 }
-                if !session.preview {
+                Group {
                     Button("Sign out of Vision", role: .destructive) { confirmSignOut = true }
                         .disabled(signingOut).frame(minHeight: 44)
                         .confirmationDialog("End this dashboard session? Mail stays signed in separately.", isPresented: $confirmSignOut, titleVisibility: .visible) {
@@ -221,7 +226,7 @@ struct DirectoryPage: View {
                     if signOutIssue { Text("Sign-out unconfirmed. Check your dashboard account.").foregroundStyle(Ink.amber) }
                 }
                 Jump(title: "Dashboard account", path: "/dashboard")
-                Button("Return to companion") { session.close(nil) }.frame(minHeight: 44)
+                Button("Open full Vision") { session.close(nil) }.frame(minHeight: 44)
             }
         }.searchable(text: $search, prompt: "Find a workspace")
     }

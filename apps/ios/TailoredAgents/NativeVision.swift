@@ -7,7 +7,7 @@ struct VisionPage: View {
     var body: some View {
         DeskPage(title: "Vision") {
             VStack(spacing: 8) {
-                Image(systemName: "diamond.circle").font(.largeTitle).foregroundStyle(Ink.teal)
+                Text("V").font(.system(size: 29, weight: .bold, design: .rounded)).foregroundStyle(Ink.teal)
                     .frame(width: 68, height: 68).background(Ink.teal.opacity(0.10), in: Circle())
                     .overlay(Circle().stroke(Ink.teal)).accessibilityHidden(true)
                 Text("How can I help?").font(.title2.bold())

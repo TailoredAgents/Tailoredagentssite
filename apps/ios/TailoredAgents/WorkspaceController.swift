@@ -1,56 +1,114 @@
 import SwiftUI
 
-final class WorkspaceController: UITabBarController {
-    private var screens: [AppTab: WebScreenController] = [:]
-    private var native: NativeSession?
+// The native workspace lives for the scene's lifetime. Web routes cover it
+// temporarily, so closing Mail never reconstructs the native navigation stacks.
+final class WorkspaceController: UIViewController {
+    private let session = NativeSession()
+    private lazy var host = UIHostingController(rootView: NativeWorkspace(session: session))
+    private var pages: [AppTab: UINavigationController] = [:]
+    private var visible: AppTab?
+    private var signingIn = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        PushCoordinator.shared.openDashboard = { [weak self] url in
-            if let native = self?.native { native.close(url) }
-            else { self?.open(.dashboard, request: URLRequest(url: url)) }
-        }
-        viewControllers = AppTab.allCases.map { tab in
-            let screen = WebScreenController(tab: tab)
-            screen.showNative = { [weak self] in self?.showWorkspace() }
-            screen.openTab = { [weak self] tab, request in self?.open(tab, request: request) }
-            screens[tab] = screen
-            let navigation = UINavigationController(rootViewController: screen)
-            navigation.tabBarItem = UITabBarItem(title: tab.title, image: UIImage(systemName: tab.symbol), tag: tab.rawValue)
-            return navigation
-        }
-    }
-
-    private func showWorkspace() {
-        guard native == nil else { return }
-        let session = NativeSession()
-        let host = UIHostingController(rootView: NativeWorkspace(session: session))
-        host.modalPresentationStyle = .fullScreen
-        session.close = { [weak self, weak session] url in
-            guard let self, self.native === session else { return }
-            self.native = nil
-            self.dismiss(animated: true) {
-                guard let url, let tab = AppPolicy.tab(for: url) else { return }
+        session.locked = UserDefaults.standard.bool(forKey: "workspaceLock")
+        session.close = { [weak self] url in
+            guard let self else { return }
+            if let url {
+                guard let tab = AppPolicy.tab(for: url) else { return }
                 self.open(tab, request: URLRequest(url: url))
+            } else {
+                self.signingIn = self.session.person == nil
+                self.open(.dashboard)
             }
         }
-        native = session
-        present(host, animated: true)
+        session.showMail = { [weak self] in self?.open(.mail) }
+        session.needsSignIn = { [weak self] in
+            guard let self, !self.signingIn else { return }
+            self.signingIn = true
+            self.open(.dashboard)
+        }
+        session.identityChanged = { [weak self] in
+            guard let self else { return }
+            self.hidePage()
+            self.pages.removeAll()
+            self.signingIn = false
+        }
+        session.authenticated = { [weak self] in
+            guard let self, self.signingIn else { return }
+            self.signingIn = false
+            self.hidePage()
+            self.pages[.dashboard] = nil
+        }
+        PushCoordinator.shared.openDashboard = { [weak self] url in
+            guard AppPolicy.tab(for: url) == .dashboard else { return }
+            self?.open(.dashboard, request: URLRequest(url: url))
+        }
+        embed(host)
+    }
+
+    private func embed(_ child: UIViewController) {
+        addChild(child)
+        child.view.frame = view.bounds
+        child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(child.view)
+        child.didMove(toParent: self)
+    }
+
+    private func hidePage() {
+        guard let visible, let page = pages[visible] else { return }
+        page.view.endEditing(true)
+        page.willMove(toParent: nil)
+        page.view.removeFromSuperview()
+        page.removeFromParent()
+        self.visible = nil
+        host.view.accessibilityElementsHidden = false
+        host.view.isHidden = false
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+    }
+
+    private func open(_ tab: AppTab, request: URLRequest? = nil) {
+        if pages[tab] == nil {
+            let screen = WebScreenController(tab: tab)
+            screen.showNative = { [weak self] in
+                guard let self else { return }
+                if self.signingIn && tab == .mail {
+                    self.open(.dashboard)
+                    return
+                }
+                self.signingIn = false
+                self.hidePage()
+                if self.session.person != nil { Task { await self.session.activate() } }
+            }
+            screen.switchPage = { [weak self] other in self?.open(other) }
+            screen.openTab = { [weak self] other, request in self?.open(other, request: request) }
+            pages[tab] = UINavigationController(rootViewController: screen)
+        }
+        guard let page = pages[tab], let screen = page.viewControllers.first as? WebScreenController else { return }
+        if let request { screen.open(request) }
+        guard visible != tab else { return }
+        hidePage()
+        view.endEditing(true)
+        visible = tab
+        host.view.isHidden = true
+        host.view.accessibilityElementsHidden = true
+        embed(page)
+        page.view.isHidden = session.locked
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
     func suspendWorkspace() {
-        native?.locked = true
+        session.locked = true
+        if let visible { pages[visible]?.view.isHidden = true }
     }
 
     func resumeWorkspace() {
-        guard let session = native, session.locked else { return }
-        session.locked = false
+        guard session.locked else { return }
         session.checking = true
-        Task { await session.activate() }
-    }
-
-    private func open(_ tab: AppTab, request: URLRequest) {
-        selectedIndex = tab.rawValue
-        screens[tab]?.open(request)
+        session.locked = false
+        Task {
+            await session.activate()
+            if !session.locked, let visible { pages[visible]?.view.isHidden = false }
+        }
     }
 }

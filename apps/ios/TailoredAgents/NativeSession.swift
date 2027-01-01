@@ -1,7 +1,6 @@
 import SwiftUI
 import WebKit
 import Security
-import LocalAuthentication
 
 enum DeskError: LocalizedError {
     case signedOut, denied, unavailable, locked, incompatible, uncertain
@@ -66,6 +65,11 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     @Published var checking = true
     @Published var epoch = UUID()
     var close: (URL?) -> Void = { _ in }
+    var showMail: () -> Void = {}
+    var needsSignIn: () -> Void = {}
+    var authenticated: () -> Void = {}
+    var identityChanged: () -> Void = {}
+    private var checkAgain = false
     private let cookies = WKWebsiteDataStore.default().httpCookieStore
     private let transport: URLSession
     private var validating = false
@@ -98,12 +102,17 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
 
     func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
         Task {
-            guard let credential, await current() != credential, self.credential == credential else { return }
-            invalidate()
+            let previous = credential
+            let latest = await current()
+            guard !locked, previous == credential, latest != previous else { return }
+            if previous != nil { invalidate() }
+            if latest != nil { await activate() }
+            else { needsSignIn() }
         }
     }
 
     func invalidate() {
+        let hadIdentity = person != nil
         epoch = UUID()
         person = nil
         credential = nil
@@ -111,17 +120,27 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         checking = false
         error = DeskError.signedOut.localizedDescription
         if !mock { try? Vault.save("session", nil) }
+        if hadIdentity { identityChanged() }
     }
 
     func activate() async {
-        guard !validating, !locked else { return }
+        guard !locked else { return }
+        guard !validating else { checkAgain = true; return }
         validating = true
         let ticket = epoch
-        defer { validating = false; checking = false }
+        defer {
+            validating = false
+            if checkAgain {
+                checkAgain = false
+                Task { await activate() }
+            } else { checking = false }
+        }
         do {
             if !mock {
-                guard let token = await current(), ticket == epoch else { throw DeskError.signedOut }
-                if let credential, credential != token { invalidate(); return }
+                let token = await current()
+                guard ticket == epoch, !locked else { return }
+                guard let token else { throw DeskError.signedOut }
+                if let credential, credential != token { invalidate(); checkAgain = true; return }
                 try Vault.save("session", token)
                 credential = token
             }
@@ -139,28 +158,32 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
                 profile = Employee(id: identity.user.id, name: identity.user.name,
                                    role: state.viewer ? "viewer" : "employee", workspace: "legacy", finance: false)
             }
-            guard ticket == epoch else { return }
+            guard ticket == epoch, !locked else { return }
             if let old = person, old.id != profile.id || old.workspace != profile.workspace ||
-                old.role != profile.role || old.finance != profile.finance { epoch = UUID(); tab = .home }
+                old.role != profile.role || old.finance != profile.finance {
+                epoch = UUID()
+                tab = .home
+                identityChanged()
+            }
             error = nil
             person = profile
+            authenticated()
         } catch {
-            guard ticket == epoch else { return }
+            guard ticket == epoch, !locked else { return }
             invalidate()
             self.error = error.localizedDescription
-        }
-    }
-
-    func unlock() async {
-        let context = LAContext()
-        if (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
-            localizedReason: "Open Tailored Agents")) == true {
-            locked = false
-            await activate()
+            if case DeskError.signedOut = error { needsSignIn() }
         }
     }
 
     func signOut() async throws {
+        #if DEBUG
+        if mock {
+            invalidate()
+            needsSignIn()
+            return
+        }
+        #endif
         guard !mock, let credential else { throw DeskError.signedOut }
         _ = try await request("/api/auth/sign-out", body: Data("{}".utf8))
         let all: [HTTPCookie] = await withCheckedContinuation { continuation in
@@ -171,7 +194,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         await cookies.deleteCookie(cookie)
         invalidate()
         PushCoordinator.shared.dashboardSignedOut()
-        close(AppTab.dashboard.homeURL)
+        needsSignIn()
     }
 
     func open(_ path: String) {
@@ -214,12 +237,16 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         }
         guard let (data, response) = try? await transport.data(for: req),
               let http = response as? HTTPURLResponse, http.url == url else { throw DeskError.unavailable }
-        guard await current() == token, ticket == epoch, !locked else {
-            if credential == self.credential { invalidate() }
+        guard !locked else { throw DeskError.locked }
+        guard await current() == token, ticket == epoch else {
+            if ticket == epoch && credential == self.credential { invalidate() }
             throw DeskError.signedOut
         }
         switch http.statusCode {
-        case 401: invalidate(); throw DeskError.signedOut
+        case 401:
+            invalidate()
+            needsSignIn()
+            throw DeskError.signedOut
         case 403: throw DeskError.denied
         case 404: throw DeskError.incompatible
         case 200..<300:

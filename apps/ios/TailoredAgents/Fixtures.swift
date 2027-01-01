@@ -9,7 +9,9 @@ enum Fixtures {
         case "/api/mobile/v1":
             switch q.first(where: { $0.name == "view" })?.value {
             case "profile":
-                json = #"{"id":"fictional","name":"Morgan Example","role":"member","workspace":"demo","finance":false}"#
+                json = ProcessInfo.processInfo.arguments.contains("-fictional-owner")
+                    ? #"{"id":"owner","name":"Taylor Owner","role":"owner","workspace":"demo","finance":true}"#
+                    : #"{"id":"fictional","name":"Morgan Example","role":"member","workspace":"demo","finance":false}"#
             case "inbox":
                 let row = #"{"id":"demo","title":"Northline Advisory","status":"needs_reply","preview":"Can we meet?","lastActivityAt":"2027-01-01","unread":true,"channels":["email"]}"#
                 json = #"{"items":[\#(row)],"selected":\#(row),"timeline":[{"id":"message","channel":"email","text":"Thursday works for me.","createdAt":"2027-01-01","attachments":0}],"unavailable":[],"total":1,"pages":1}"#

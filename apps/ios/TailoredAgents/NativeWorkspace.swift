@@ -99,15 +99,10 @@ struct NativeWorkspace: View {
     @ObservedObject var session: NativeSession
     @AppStorage("nativePalette") var palette = "Charcoal"
     @State private var visited: Set<Desk> = [.home]
-    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         VStack(spacing: 0) {
-            if session.locked {
-                Spacer()
-                Button("Unlock workspace") { Task { await session.unlock() } }.buttonStyle(.borderedProminent)
-                Spacer()
-            } else if session.person != nil && !session.checking {
+            if session.person != nil {
                 ZStack {
                     ForEach(Desk.allCases) { desk in
                         if visited.contains(desk) || session.tab == desk {
@@ -127,49 +122,77 @@ struct NativeWorkspace: View {
                     }
                 }.id(session.epoch)
                 .onChange(of: session.tab) { _, tab in visited.insert(tab) }
-                HStack(alignment: .bottom, spacing: 0) {
-                    ForEach(Desk.allCases) { desk in
-                        let center = desk == .vision
-                        let active = session.tab == desk
-                        Button {
-                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-                            session.tab = desk
-                        } label: {
-                            VStack(spacing: 4) {
-                                if center {
-                                    Image(systemName: desk.icon).font(.title)
-                                        .frame(width: 52, height: 52)
-                                        .background(Ink.card, in: Circle())
-                                        .overlay(Circle().stroke(Ink.teal, lineWidth: active ? 3 : 1))
-                                        .shadow(color: Ink.teal.opacity(0.28), radius: 9)
-                                } else { Image(systemName: desk.icon).font(.title3).frame(height: 30) }
-                                if !size.isAccessibilitySize {
-                                    Text(desk.rawValue).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                                }
-                            }.frame(maxWidth: .infinity, minHeight: 50, alignment: .bottom)
-                                .contentShape(Rectangle())
-                        }.foregroundStyle(center ? Ink.teal : active ? Ink.blue : Color.secondary)
-                            .accessibilityLabel(desk.rawValue).accessibilityIdentifier("desk-" + desk.rawValue)
-                            .accessibilityAddTraits(active ? .isSelected : [])
-                    }
-                }.padding(.horizontal, 6).padding(.bottom, 4).padding(.top, -14)
-                    .background(Ink.card)
+                WorkspaceDock(session: session)
             } else {
                 Spacer()
                 Image(systemName: "lock.shield").font(.largeTitle).foregroundStyle(Ink.teal)
                 Text("Tailored Agents").font(.title.bold()).padding()
-                if session.checking { ProgressView("Checking your session") }
-                else {
+                if !session.checking {
                     Text(session.error ?? "Sign in to continue.").multilineTextAlignment(.center).padding()
                     Button("Check again") { Task { await session.activate() } }.frame(minHeight: 44)
-                    Button("Return to companion") { session.close(nil) }.frame(minHeight: 44)
+                    Button("Open Vision sign-in") { session.close(nil) }.frame(minHeight: 44)
+                    Button("Open Mail") { session.showMail() }.frame(minHeight: 44)
                 }
                 Spacer()
             }
-        }.frame(maxWidth: .infinity).background(Ink.canvas)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Ink.canvas)
+            .disabled(session.locked || session.checking)
+            .accessibilityHidden(session.locked || session.checking)
+            .overlay {
+                if session.locked || session.checking {
+                    ZStack {
+                        Ink.canvas.ignoresSafeArea()
+                        ProgressView("Checking your session")
+                    }
+                }
+            }
             .environmentObject(session).tint(Ink.blue)
             .preferredColorScheme(palette == "System" ? nil : palette == "Charcoal" ? .dark : .light)
+            .onChange(of: session.epoch) { _, _ in visited = [.home] }
             .task { await session.activate() }
+    }
+}
+
+private struct WorkspaceDock: View {
+    @ObservedObject var session: NativeSession
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            ForEach(Desk.allCases) { desk in
+                let center = desk == .vision
+                let active = session.tab == desk
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    session.tab = desk
+                } label: {
+                    VStack(spacing: 4) {
+                        if center {
+                            Text("V").font(.system(size: 22, weight: .bold, design: .rounded))
+                                .foregroundStyle(active ? Ink.canvas : Ink.teal)
+                                .frame(width: 54, height: 54)
+                                .background(active ? Ink.teal : Ink.pair(0x1b414b, 0xdaf5f2), in: Circle())
+                                .overlay(Circle().stroke(Ink.teal, lineWidth: 1.2))
+                                .shadow(color: Ink.teal.opacity(active ? 0.26 : 0.10), radius: 8)
+                        } else {
+                            Image(systemName: desk.icon).font(.system(size: 21, weight: active ? .semibold : .regular))
+                                .symbolVariant(active ? .fill : .none).frame(height: 30)
+                        }
+                        if !size.isAccessibilitySize {
+                            Text(center ? "Vision" : desk.rawValue).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                        }
+                    }.frame(maxWidth: .infinity, minHeight: 50, alignment: .bottom)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .foregroundStyle(center ? Ink.teal : active ? Ink.blue : Ink.pair(0xa5b6cb, 0x465971))
+                    .accessibilityLabel(desk.rawValue).accessibilityIdentifier("desk-" + desk.rawValue)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }.padding(.horizontal, 6).padding(.bottom, 5)
+            .background {
+                Ink.card.overlay(alignment: .top) { Divider() }
+                    .padding(.top, 13).ignoresSafeArea(edges: .bottom)
+            }
     }
 }
 
@@ -192,17 +215,14 @@ struct TodayPage: View {
                 WorkSection(reviewsOnly: true).id("reviews-" + refresh.uuidString)
                 if !user.viewer { Jump(title: "Quick capture", path: "/dashboard/capture", icon: "plus.circle") }
             }
-        }.toolbar {
+        }.navigationBarTitleDisplayMode(.inline)
+        .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack {
                     Image("vision").resizable().frame(width: 26, height: 26)
                         .clipShape(RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
                     Text("Tailored Agents").font(.subheadline.bold()).lineLimit(1)
                 }
-            }
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Companion", systemImage: "chevron.backward") { session.close(nil) }
-                    .accessibilityIdentifier("close-workspace")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Refresh", systemImage: "arrow.clockwise") { refresh = UUID() }
@@ -236,11 +256,7 @@ struct DayCards: View {
                 Button("Open Vision") { session.tab = .vision }.frame(minHeight: 44)
             }
         }.panel(Ink.pair(0x162a39, 0xe0f5f4))
-            .overlay(alignment: .topTrailing) {
-                Circle().stroke(Ink.teal.opacity(0.08), lineWidth: 22)
-                    .frame(width: 138, height: 138).offset(x: 36, y: -42)
-                    .allowsHitTesting(false).accessibilityHidden(true)
-            }.clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Ink.teal.opacity(0.38)))
         if user.role == "owner" || user.role == "admin" {
             Jump(title: "Team priorities", path: "/dashboard?scope=team", icon: "person.2")
         }

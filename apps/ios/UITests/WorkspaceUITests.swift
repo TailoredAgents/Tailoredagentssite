@@ -2,68 +2,56 @@ import XCTest
 
 final class WorkspaceUITests: XCTestCase {
     @MainActor
-    func testLiveSignInScreensAndTabState() throws {
+    func testSignedOutVisionAndIndependentMail() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
-        let mailTab = app.tabBars.buttons["Mail"]
-        let dashboardTab = app.tabBars.buttons["Vision"]
-        XCTAssertTrue(mailTab.waitForExistence(timeout: 15))
-        XCTAssertTrue(dashboardTab.exists)
-
-        XCTAssertTrue(dashboardTab.isSelected)
-        XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.tabBars.buttons["Mail"].exists)
         XCTAssertTrue(app.webViews.textFields.firstMatch.waitForExistence(timeout: 45))
-        mailTab.tap()
+        let menu = app.navigationBars.buttons["Page options"]
+        menu.tap()
+        app.buttons["Open Mail"].tap()
+        XCTAssertTrue(app.navigationBars["Mail"].waitForExistence(timeout: 10))
         let email = app.webViews.textFields.firstMatch
-        XCTAssertTrue(email.waitForExistence(timeout: 45), "Mail sign-in should load from the existing deployment")
-        saveScreenshot("Mail sign-in", app: app)
+        XCTAssertTrue(email.waitForExistence(timeout: 45))
         email.tap()
         email.typeText("mobile-check@example.invalid")
-        // iOS covers the native tab bar while typing; Done must make it reachable.
-        let hideKeyboard = app.navigationBars.buttons["Hide keyboard"]
-        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
-        hideKeyboard.tap()
-        dashboardTab.tap()
-        let dashboardEmail = app.webViews.textFields.firstMatch
-        XCTAssertTrue(dashboardEmail.waitForExistence(timeout: 45), "Dashboard sign-in should load from Render")
+        let hide = app.navigationBars.buttons["Hide keyboard"]
+        XCTAssertTrue(hide.waitForExistence(timeout: 5))
+        hide.tap()
+        let close = app.navigationBars.buttons["Close full view"]
+        close.tap()
         XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 10))
-        saveScreenshot("Dashboard sign-in", app: app)
-
-        app.navigationBars.buttons["Page options"].tap()
-        XCTAssertTrue(app.buttons["Open Vision"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Dashboard home"].exists)
-        app.buttons["Open Vision"].tap()
-        mailTab.tap()
-        XCTAssertTrue(app.navigationBars["Mail"].exists)
-        XCTAssertEqual(app.webViews.textFields.firstMatch.value as? String, "mobile-check@example.invalid",
-                       "Switching tabs should preserve in-progress form input")
-        app.navigationBars.buttons["Page options"].tap()
-        XCTAssertTrue(app.buttons["Reload"].waitForExistence(timeout: 5))
+        menu.tap()
+        app.buttons["Open Mail"].tap()
+        XCTAssertTrue(app.navigationBars["Mail"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.webViews.textFields.firstMatch.value as? String, "mobile-check@example.invalid")
+        menu.tap()
+        XCTAssertTrue(app.buttons["Reload"].exists)
         XCTAssertTrue(app.buttons["Open in Safari"].exists)
     }
 
     @MainActor
-    func testNativeWorkspaceFromCompanion() throws {
+    func testNativeWorkspaceLaunch() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-fictional-workspace"]
         app.launch()
-        let menu = app.navigationBars.buttons["Page options"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 15))
-        menu.tap()
-        let native = app.buttons["Native workspace"]
-        XCTAssertTrue(native.waitForExistence(timeout: 5))
-        native.tap()
         func control(_ id: String) -> XCUIElement {
             let target = app.descendants(matching: .any).matching(identifier: id).firstMatch
             XCTAssertTrue(target.waitForExistence(timeout: 20), "Missing " + id + " in " + app.debugDescription)
             return target
         }
-        let home = control("desk-Home")
+        checkDock(app)
+        XCTAssertFalse(app.tabBars.buttons["Mail"].exists)
         XCTAssertTrue(app.buttons["Open briefing"].waitForExistence(timeout: 5))
         saveScreenshot("Native Home", app: app)
         control("desk-Inbox").tap()
+        control("inbox-mail").tap()
+        XCTAssertTrue(app.navigationBars["Mail"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons["Close full view"].tap()
+        XCTAssertTrue(control("desk-Inbox").isSelected)
         let company = control("conversation-demo")
         XCTAssertTrue(company.waitForExistence(timeout: 5))
         company.tap()
@@ -71,6 +59,7 @@ final class WorkspaceUITests: XCTestCase {
         control("desk-VISION").tap()
         let chat = control("thread-00000000-0000-4000-8000-000000000001")
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
+        saveScreenshot("Native Vision", app: app)
         chat.tap()
         XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 5))
         control("desk-Sales").tap()
@@ -80,9 +69,57 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["module-finance"].exists)
         control("desk-Inbox").tap()
         XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 5))
-        home.tap()
-        control("close-workspace").tap()
-        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 10))
+        control("desk-Home").tap()
+        XCTAssertTrue(app.buttons["Open briefing"].exists)
+    }
+
+    @MainActor
+    func testOwnerExitAndMemberRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace", "-fictional-owner"]
+        app.launch()
+        let more = app.buttons["desk-More"]
+        XCTAssertTrue(more.waitForExistence(timeout: 12))
+        more.tap()
+        let signOut = app.buttons["Sign out of Vision"]
+        for _ in 0..<5 {
+            if signOut.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(app.descendants(matching: .any)["module-finance"].exists)
+        signOut.tap()
+        app.buttons["Sign out"].tap()
+        XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["desk-More"].exists)
+        app.terminate()
+        app.launchArguments = ["-fictional-workspace", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+        app.launch()
+        checkDock(app)
+        more.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["module-calendar"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["module-finance"].exists)
+    }
+
+    @MainActor
+    private func checkDock(_ app: XCUIApplication) {
+        let names = ["Home", "Inbox", "VISION", "Sales", "More"]
+        let buttons = names.map { app.buttons["desk-" + $0] }
+        XCTAssertTrue(buttons[0].waitForExistence(timeout: 15))
+        var edge: CGFloat = 0
+        for (index, button) in buttons.enumerated() {
+            XCTAssertEqual(button.label, names[index])
+            XCTAssertTrue(button.isHittable)
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.minX, edge - 1)
+            edge = button.frame.maxX
+        }
+        XCTAssertEqual(buttons[2].frame.midX, app.frame.midX, accuracy: 3)
+        XCTAssertLessThan(buttons[2].frame.minY, buttons[1].frame.minY)
     }
 
     @MainActor
