@@ -8,7 +8,7 @@ export function openingIncident(){
 }
 
 const timeout='(Request timeout (45000 ms) exceeded. (TimeoutException(Some(45000))))';
-const first='[GROUP_FEED] Group page request failed '+timeout+'; retrying';
+const first='[GROUP_FEED] Group page request failed '+timeout+'; retrying ';
 const named='[GROUP_FEED] Group page retry also failed '+timeout+' for ';
 const retry='[GROUP_FEED] Initial fetch failed '+timeout+'; retrying, attempt 2/5';
 
@@ -21,11 +21,11 @@ export function resolvedOpening(log:string, rows:WindowReceipt[]) {
       || filteredWindow(log,r).kind!=='unproven'))return false;
   const lines=log.trim().split(/\r?\n/);
   const events=lines.map(l=>l.replace(/^\S+\s+/,''));
-  const i=events.indexOf(first);
+  const i=events.findIndex(e=>e.startsWith(first));
   if(i<0 || !events[i+1]?.startsWith(named) || events[i+2]!==retry)return false;
   const url=events[i+1].slice(named.length);
   const other=rows.find(r=>r.url!==url)?.url;
-  if(!other || !rows.some(r=>r.url===url))return false;
+  if(!other || events[i]!==first+url || !rows.some(r=>r.url===url))return false;
   const trace=(address:string,attempt:number)=>[
     '[GROUP_FEED] Group page loaded (attempt '+attempt+'/5)',
     '[GROUP_FEED] Read the group page for '+address+'.',

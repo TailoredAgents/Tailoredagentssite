@@ -1883,7 +1883,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        return [base[0],feed('Opening '+group),feed('Opening '+secondUrl),
          feed('Group page loaded (attempt 1/5)'),feed('Read the group page for '+group+'.'),
          ...pages('12345'),base[1],
-         feed('Group page request failed '+cause+'; retrying'),
+         feed('Group page request failed '+cause+'; retrying '+secondUrl),
          feed('Group page retry also failed '+cause+' for '+secondUrl),
          feed('Initial fetch failed '+cause+'; retrying, attempt 2/5'),
          feed('Group page loaded (attempt 2/5)'),feed('Read the group page for '+secondUrl+'.'),
@@ -1904,7 +1904,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        expect(fixture.start).toHaveBeenCalledTimes(1);
        expect(fixture.qualify).not.toHaveBeenCalled();
      });
-     it.each(['verified','revoked','changed','unsettled','login','budget','missing','wrong run','old','expiry','race'])
+     it.each(['verified','named correction','revoked','changed','unsettled','login','budget','missing','wrong run','old','expiry','race'])
      ('prior initial timeouts · %s',async mode=>{
        await grantPair();
        const log=openingLog();
@@ -1914,6 +1914,10 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        const ref={start:new Date(Date.now()-60000),end:new Date(Date.now()+60000),
          hash:createHash('sha256').update(mode==='wrong run'?'run10002':'run10001').digest('hex')};
        vi.spyOn(opening,'openingIncident').mockReturnValue(ref);
+       if(mode==='named correction')await db.query('INSERT INTO audit_logs '+
+         '(id,workspace_id,action,target_type,target_id,metadata) VALUES($1,$2,$3,$4,$5,$6)',
+         [randomUUID(),ws,'intelligence.opening_review','intelligence_run',prior.coverage_hold,
+           {previous:'unproven',decision:'retain_hold'}]);
        if(mode==='old')ref.end=new Date(Date.now()-5*3600000);
        if(mode==='revoked')await db.query('UPDATE intelligence_sources SET enabled=false WHERE id=$1',[src.id]);
        if(mode==='changed')await db.query('UPDATE intelligence_sources SET url=$1 WHERE id=$2',[group.replace('12345','56789'),src.id]);
@@ -1928,12 +1932,14 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        const reads=receiptLog.mock.calls.length;
        await runIntelligenceWorker();
        expect(receiptLog.mock.calls).toHaveLength(reads);
-       const ok=mode==='verified'||mode==='budget';
+       const ok=mode==='verified'||mode==='budget'||mode==='named correction';
        expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:ok?2:0});
        expect(await state()).toMatchObject({checkpoint_at:prior.checkpoint_at,coverage_hold:prior.coverage_hold});
        const changes=await db.query("SELECT metadata FROM audit_logs WHERE action='intelligence.opening_review'");
        if(ok){
-         expect(changes.rows).toEqual([{metadata:expect.objectContaining({previous:'unproven',decision:'filtered'})}]);
+         if(mode==='named correction')expect(changes.rows).toContainEqual({metadata:{previous:'unproven',decision:'retain_hold'}});
+         expect(changes.rows.filter(r=>r.metadata.proof==='two_named_timeouts')).toEqual([
+           {metadata:expect.objectContaining({previous:'unproven',decision:'filtered'})}]);
          expect((await db.query("SELECT * FROM intelligence_run_sources WHERE coverage='empty' AND empty_step=1 AND recovery_after>now()")).rowCount).toBe(2);
          expect(receiptLog.mock.calls.every(([id])=>id==='run10001')).toBe(true);
        }else expect((await db.query("SELECT * FROM intelligence_run_sources WHERE recovery_after IS NOT NULL")).rowCount).toBe(0);
@@ -1953,6 +1959,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        expect(opening.resolvedOpening(log,pair)).toBeTruthy();
        for(const bad of [
          log.replace('cursor: null','cursor: fictional'),
+         log.replace('retrying '+secondUrl,'retrying'),log.replace('retrying '+secondUrl,'retrying '+group),
          log.replace('fictional2','fictional1'),log.replace('Page parsed into','Unknown'),
          log.replace('fetched 15 post','fetched 14 post'),
          log.replace('Read the group page for '+secondUrl,'Read the group page for '+group),

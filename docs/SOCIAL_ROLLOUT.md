@@ -2,6 +2,8 @@
 
 ## Resolved opening timeout
 
+The 9:45 PM review kept both groups held. The provider named the destination in both timeout messages. The corrected check requires both addresses to match the later successful read and records a separate decision with that proof method. Retain the first decision. A mismatch stays held without another automatic review.
+
 During the existing holiday window, two already authorized numeric groups can retain a future check after an initial page timeout only when the first group finished, the provider names the second URL and successfully opens that same URL on attempt two, and both feeds start at the first page. Require five distinct page requests, five parsed pages, 15 older posts and the one-hour stop marker for each source. Require the complete, settled zero-row receipt, independently matching samples and no known missing post. A conflicting identity, missing page, access warning or unresolved error keeps the hold.
 
 The ordinary worker may apply the same test once to the inspected 7:31 PM Eastern December 31 receipt for Zoho CRM Tips & Tricks and Commercial restaurant Hood Cleaning. Under the existing four-hour deadline it checks both current grants and both latest holds again after reading the log. Record the previous finding and outcome in the audit log. Only a later clean check can establish new coverage. Keep the original gap, checkpoint, budget reservations, source permissions and prior spend. Do not replay missed posts or manually repeat any check.

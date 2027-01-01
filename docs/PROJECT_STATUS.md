@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Named timeout evidence** — The first [opening review](SOCIAL_ROLLOUT.md#resolved-opening-timeout) left both groups held. The corrected rule requires both timeout URLs to match the successful read and preserves the initial decision.
+
 **December 31, 2026 · Resolved opening timeout** — [Two-source empty receipts](SOCIAL_ROLLOUT.md#resolved-opening-timeout) can retain a slower holiday check when the same run proves a successful initial page retry and both complete older-only samples. Access warnings remain out of rotation. The trailing-page comparison stopped on its first access warning.
 
 **December 31, 2026 · Trailing pages** — A [bounded comparison](SOCIAL_ROLLOUT.md#trailing-pages) uses up to three ordinary solo checks. Provider spend and elapsed time are measured separately from new timely discussions. No additional checks, source approvals or capacity changes.

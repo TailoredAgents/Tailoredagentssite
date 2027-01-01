@@ -94,7 +94,8 @@ export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'
      AND g.approved_until>greatest(now(),g.next_due_at,r.created_at+interval '180 minutes')
      AND r.created_at>=$1 AND r.created_at<$2 AND encode(sha256(convert_to(r.provider_id,'UTF8')),'hex')=$3
      AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE a.workspace_id=g.workspace_id
-       AND a.action='intelligence.opening_review' AND a.target_id=r.id::text)`
+       AND a.action='intelligence.opening_review' AND a.target_id=r.id::text
+       AND (a.metadata ? 'proof' OR a.metadata->>'decision' IS DISTINCT FROM 'retain_hold'))`
      :renewal||timing?'':'AND x.empty_review IS NULL'} AND x.recovery_after IS NULL
    AND (x.recovery_of IS NULL OR prev.empty_step IS NOT NULL)`;
 };
@@ -194,7 +195,7 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
     if(prior || resolved){
       await insertAuditLog(db,{workspaceId:first.workspace_id,action:'intelligence.opening_review',
         targetType:'intelligence_run',targetId:first.id,metadata:{sources:rows.map(r=>r.source_id),build:first.build,
-          previous:prior?'unproven':null,coverage:'empty',decision:resolved?'filtered':'retain_hold'}});
+          proof:'two_named_timeouts',previous:prior?'unproven':null,coverage:'empty',decision:resolved?'filtered':'retain_hold'}});
       if(!resolved)return;
     }
     let matched=true;
