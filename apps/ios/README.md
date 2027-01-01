@@ -1,12 +1,14 @@
 # Tailored Agents for iPhone
 
+**January 1, 2027** — Open **Vision → Page options → Native workspace** in a rebuilt companion. The [native feature matrix and progress log](NATIVE.md) covers access, endpoint dependencies, recovery and remaining acceptance. Existing installations are unchanged. Vision and Mail retain their original tabs and separate sessions.
+
 Version 1.1 opens Vision first. The Vision tab shares its existing WebKit dashboard session, reviews, records and chat history with the TA web service. Mail keeps its separate tab and sign-in. It has no separate backend, database, embedded credentials, analytics SDK, or paid dependencies. The iOS app requires iOS 17 or later and an internet connection.
 
 Each tab retains its own web view when switching. Both use WebKit's persistent website data store. Sign in separately to Mail and Vision with the existing account credentials. Session expiration, password resets, and authorization remain controlled by the servers. Browser sessions in Safari are separate from the app's sessions.
 
 ## Build and install
 
-[Vision iPhone](../../.github/workflows/vision-iphone.yml) checks changes on main in a hosted Mac environment. It compiles the navigation policies, builds an unsigned package and keeps the IPA artifact for one day. [Simulator acceptance](../../.github/workflows/vision-simulator.yml) runs separately on a hosted ARM Mac for iPhone source changes or manual dispatch. It uses only the public sign-in screens. The artifact contains no account or profile. For a fresh package run the same workflow manually on main.
+[Vision iPhone](../../.github/workflows/vision-iphone.yml) checks changes on main in a hosted Mac environment. It compiles the navigation policies, builds an unsigned package and keeps the IPA artifact for one day. [Simulator acceptance](../../.github/workflows/vision-simulator.yml) runs separately on a hosted ARM Mac for iPhone source changes or manual dispatch. It exercises the public sign-in screens and an isolated fictional native workspace. The artifact contains no account or profile. For a fresh package run the same workflow manually on main.
 
 Install full Xcode and complete its first-launch setup. The scripts default to `/Applications/Xcode.app/Contents/Developer`; override `DEVELOPER_DIR` for another installation. They do not change the Mac's global command-line-tools selection. No third-party Swift packages or project generators are required.
 
@@ -39,7 +41,7 @@ Open `TailoredAgents.xcodeproj` for normal Xcode development. Its checked-in pro
 - Existing web file inputs provide Photos/Files uploads. Camera and microphone usage descriptions cover taking a photo or recording a video when explicitly chosen from the attachment picker.
 - Google Search Console account linking is completed in Safari, then Dashboard can be reloaded in the app. This avoids attempting Google's sign-in inside an embedded browser and keeps the OAuth cookies together.
 - The app switcher obscures the workspace when the app becomes inactive. TLS verification and server-side access controls retain their platform defaults.
-- Assistant native push is optional and disabled in the default free-account build; activation steps are below. Background mailbox fetching, offline mail, Face ID app locking, and a unified single sign-in remain outside this app’s scope.
+- Assistant native push is optional and disabled in the default free-account build; activation steps are below. The native More tab offers a device-owner lock with Face ID or passcode. Background mailbox fetching, offline mail and a unified single sign-in remain outside the current release.
 
 Website changes appear through the existing deployments. Native changes require rebuilding and reinstalling the IPA. Pushing this repository does not deploy the Cloudflare mail service or install the iOS app.
 
@@ -69,9 +71,9 @@ Remaining physical-device checks: reopening signed-in tabs; composing mail; savi
 
 ## Optional assistant push (not activated)
 
-The owner currently has a free Apple account. Keep the normal Sideloadly build and employee SMS alerts. [Apple Developer Program membership](https://developer.apple.com/programs/whats-included/) and push-capable provisioning are activation dependencies; no enrollment or purchase has been performed.
+The owner reports an existing Apple developer account and live app. Verify the actual team, listing, bundle identifier, distribution method and signing privileges before signing. Keep the unsigned companion workflow and existing employee SMS options in place. [Apple Developer Program membership](https://developer.apple.com/programs/whats-included/) and push-capable provisioning are activation dependencies; no enrollment or purchase has been performed.
 
-After enrollment, enable Push Notifications for App ID `com.tailoredagents.workspace` on the same Apple team. Create an APNs token-signing key with access to that topic, and store its `.p8` contents, team ID and key ID only in the website’s secret environment (`ASSISTANT_APNS_PRIVATE_KEY`, `ASSISTANT_APNS_TEAM_ID`, `ASSISTANT_APNS_KEY_ID`). Use the correct `ASSISTANT_APNS_ENVIRONMENT=development|production`; set `ASSISTANT_PUSH_ENABLED=true` only for the matching signed build. Never put the signing key in Swift, JavaScript, source control or logs.
+Only after team verification and approval, enable Push Notifications for App ID `com.tailoredagents.workspace` on the same Apple team. Create an APNs token-signing key with access to that topic, and store its `.p8` contents, team ID and key ID only in the website’s secret environment (`ASSISTANT_APNS_PRIVATE_KEY`, `ASSISTANT_APNS_TEAM_ID`, `ASSISTANT_APNS_KEY_ID`). Use the correct `ASSISTANT_APNS_ENVIRONMENT=development|production`; set `ASSISTANT_PUSH_ENABLED=true` only for the matching signed build. Never put the signing key in Swift, JavaScript, source control or logs.
 
 On macOS, run the policy tests and unsigned simulator/device build first. A paid-team development build can then be created with:
 
@@ -81,7 +83,7 @@ APPLE_TEAM_ID=YOURTEAMID TA_APNS_ENVIRONMENT=development bash apps/ios/scripts/b
 
 The script creates a signed development `.app`, does not publish or upload it, and checks its signed entitlement. Install using Xcode Devices and Simulators. Distribution/TestFlight needs an appropriate distribution profile/export and `production` environment; the script deliberately does not purchase, publish or guess distribution credentials. Default Debug/Release builds retain `TA_APNS_ENVIRONMENT=disabled` and no push entitlement, preserving free-account installation.
 
-In the app’s Dashboard tab, tap **… → Assistant notifications → Enable on this iPhone**. Allow iOS permission, then open the verification notification. Server-side verification is required before push takes priority over opted-in SMS. Tokens and a random per-installation revocation secret remain native; credentials never cross the JavaScript bridge. The server chooses the employee from the Dashboard session. Notification payloads contain generic text and opaque IDs; opening resolves the destination only for the signed-in owner. Profile changes and explicit sign-out revoke the old binding; an offline revocation retries on reconnect. Device removal is also available under Dashboard → Assistant → Notification settings.
+In the app’s Vision tab, tap **… → Assistant notifications → Enable on this iPhone**. Allow iOS permission, then open the verification notification. Server-side verification is required before push takes priority over opted-in SMS. Tokens and a random per-installation revocation secret remain native; credentials never cross the JavaScript bridge. The server chooses the employee from the Dashboard session. Notification payloads contain generic text and opaque IDs; opening resolves the destination only for the signed-in owner. Profile changes and explicit sign-out revoke the old binding; an offline revocation retries on reconnect. Device removal is also available under Dashboard → Assistant → Notification settings.
 
 Provider acceptance is not delivery/read confirmation. No duplicate SMS is sent merely because a push is unread or uncertain; a definite rejection or unavailable verified device can use the employee’s existing SMS opt-in. Quiet hours, coalescing and per-employee/company limits apply. Tokens that Apple reports invalid are disabled.
 
