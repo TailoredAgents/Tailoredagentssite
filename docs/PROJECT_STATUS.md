@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Resolved opening timeout** — [Two-source empty receipts](SOCIAL_ROLLOUT.md#resolved-opening-timeout) can retain a slower holiday check when the same run proves a successful initial page retry and both complete older-only samples. Access warnings remain out of rotation. The trailing-page comparison stopped on its first access warning.
+
 **December 31, 2026 · Trailing pages** — A [bounded comparison](SOCIAL_ROLLOUT.md#trailing-pages) uses up to three ordinary solo checks. Provider spend and elapsed time are measured separately from new timely discussions. No additional checks, source approvals or capacity changes.
 
 **December 31, 2026 · Owner-approved fresh windows** — [Existing watches](SOCIAL_ROLLOUT.md#one-additional-window) can receive a single prospective check after an older-only first recovery, subject to fresh owner approval and independently matched evidence. No groups are enabled by the release.

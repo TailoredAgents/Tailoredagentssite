@@ -7,10 +7,11 @@ import {filteredWindow} from './filtered-window';
 import {inspectAccessLog} from './access-log';
 import {holidayActive,holidayDelay,holidayPeriod} from './holiday';
 import {timingIncident,verifiedTiming} from './timing-incident';
+import {openingIncident,resolvedOpening} from './resolved-opening';
 
 // Inspect only the latest held receipt within this ongoing authorization.
 // No speculative replay of failed, partial, observation or old pilot work.
-export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'='automatic') => {
+export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'opening'='automatic') => {
   const renewal=mode==='renewal',timing=mode==='timing';
   return `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
@@ -86,7 +87,15 @@ export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'='
      AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE a.workspace_id=g.workspace_id
        AND a.action='intelligence.timing_review' AND a.target_id=r.id::text)` : 'NOT x.access_issue'}
    AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL AND x.since_at IS NOT NULL
-   ${renewal||timing?'':'AND x.empty_review IS NULL'} AND x.recovery_after IS NULL
+   ${mode==='opening' ? `AND x.empty_review='unproven' AND x.empty_step IS NULL AND x.filtered_latest IS NULL
+     AND ${holidayActive('r')} AND r.dataset_total=0 AND r.lookback_hours=1
+     AND jsonb_array_length(r.source_snapshot)=2 AND r.error_code='collection_coverage_uncertain'
+     AND sp.actual_micros=8000 AND r.build_ref IS NOT NULL
+     AND g.approved_until>greatest(now(),g.next_due_at,r.created_at+interval '180 minutes')
+     AND r.created_at>=$1 AND r.created_at<$2 AND encode(sha256(convert_to(r.provider_id,'UTF8')),'hex')=$3
+     AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE a.workspace_id=g.workspace_id
+       AND a.action='intelligence.opening_review' AND a.target_id=r.id::text)`
+     :renewal||timing?'':'AND x.empty_review IS NULL'} AND x.recovery_after IS NULL
    AND (x.recovery_of IS NULL OR prev.empty_step IS NOT NULL)`;
 };
 
@@ -94,6 +103,7 @@ export async function reviewEmptyReceipt(completedRun?:string) {
   const candidates=filteredCandidates();
   if (!process.env.APIFY_API_TOKEN?.trim()) return;
   if (!completedRun && await reviewTimingIncident()) return;
+  if (!completedRun && await reviewOpeningIncident()) return;
   // Receipt continuations may only read the run they just closed. The
   // regular worker can still reconcile one older pending receipt per pass.
   const run=(await getDatabasePool().query(candidates+
@@ -145,13 +155,48 @@ async function reviewTimingIncident() {
   return true;
 }
 
+async function reviewOpeningIncident(){
+  const {start,end,hash}=openingIncident();
+  if(Date.now()<+start || Date.now()>=+end+4*3600000)return false;
+  const sql=filteredCandidates('opening')+' ORDER BY g.id';
+  const args=[start,end,hash];
+  const before=(await getDatabasePool().query(sql,args)).rows;
+  if(before.length!==2 || before[0].id!==before[1].id)return false;
+  const log=await readRunLog(before[0].provider_id).catch(()=>null);
+  await transaction(async db=>{
+    await lockSettings(db,before[0].workspace_id);
+    const rows=(await db.query(sql+' FOR UPDATE OF g,x',args)).rows;
+    if(rows.length!==2 || rows.some((r,i)=>r.id!==before[i].id || r.source_id!==before[i].source_id ||
+      r.build!==before[i].build || r.url!==before[i].url))return;
+    await recordEvidence(db,rows,log??'',true);
+  });
+  return true;
+}
+
 export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_id:string;workspace_id:string},log:string) {
     const rows=(await db.query(filteredCandidates()+`
       AND r.id=$1 AND r.provider_id=$2 AND r.workspace_id=$3 ORDER BY g.id FOR UPDATE OF g,x`,
       [run.id,run.provider_id,run.workspace_id])).rows;
+    await recordEvidence(db,rows,log,false);
+}
+
+type Candidate=import('./filtered-window').WindowReceipt & {
+  id:string;workspace_id:string;source_id:string;warned:string[];holiday:boolean;missing:boolean;
+  source_snapshot:Parameters<typeof inspectAccessLog>[1]['source_snapshot'];
+  tier:string;cadence_minutes:number;step:number;
+};
+async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:boolean) {
     // Require the complete log to independently match every recorded warning
     // before allowing a different source's age-filtered sample to qualify.
     const first=rows[0];
+    if(!first)return;
+    const resolved=first.holiday && !rows.some(r=>r.missing || r.warned.length) && resolvedOpening(log,rows);
+    if(prior || resolved){
+      await insertAuditLog(db,{workspaceId:first.workspace_id,action:'intelligence.opening_review',
+        targetType:'intelligence_run',targetId:first.id,metadata:{sources:rows.map(r=>r.source_id),build:first.build,
+          previous:prior?'unproven':null,coverage:'empty',decision:resolved?'filtered':'retain_hold'}});
+      if(!resolved)return;
+    }
     let matched=true;
     if(first?.warned.length && first.total>0){
       const check=inspectAccessLog(log,{created_at:first.start,build_ref:first.build,
@@ -160,7 +205,7 @@ export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_i
         first.warned.every((id:string)=>check.blocked.has(id));
     }
     for(const row of rows) {
-      const evidence=filteredWindow(log??'',row);
+      const evidence=filteredWindow(resolved||log,row);
       const delay=row.holiday ? holidayDelay(row.tier,row.cadence_minutes,row.step,row.start)
         : Math.max(row.cadence_minutes,row.step===1?60:180);
       const extra=row.holiday && +row.start+delay*60000 < Date.parse(holidayPeriod().review);
@@ -174,7 +219,7 @@ export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_i
         recovery_after=CASE WHEN $3='filtered' THEN r.created_at+
           $6::integer*interval '1 minute' END
         FROM intelligence_runs r WHERE r.id=x.run_id AND x.run_id=$1 AND x.source_id=$2
-          AND x.empty_review IS NULL RETURNING x.recovery_after`,
+          AND ${prior?"x.empty_review='unproven'":"x.empty_review IS NULL"} RETURNING x.recovery_after`,
         [row.id,row.source_id,reason,evidence.kind==='filtered'?evidence.latest:null,Math.min(2,row.step),delay]);
       if (result.rows[0]?.recovery_after) await db.query(`UPDATE intelligence_sources
         SET next_due_at=greatest(next_due_at,$3::timestamptz)

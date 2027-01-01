@@ -4,6 +4,7 @@ import {observationPlan} from './observation-plan';
 import * as cadence from './adaptive';
 import * as holiday from './holiday';
 import * as incident from './timing-incident';
+import * as opening from './resolved-opening';
 import * as trailing from './trailing-pages';
 import {reconcileUndercharge} from './price-adjustment';
 const paid=(amount:number)=>({usageTotalUsd:amount,chargedEventCounts:{start:1},eventUsage:{start:{eventTotalUsd:amount}}});
@@ -1869,6 +1870,99 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        }
        expect(fixture.start).toHaveBeenCalledTimes(1);
        expect(fixture.qualify).not.toHaveBeenCalled();
+     });
+     const secondUrl=group.replace('12345','789123');
+     const openingLog=()=>{
+       const base=filteredLog().split('\n'),time=base[0].split(' ')[0];
+       const feed=(line:string)=>time+' [GROUP_FEED] '+line;
+       const cause='(Request timeout (45000 ms) exceeded. (TimeoutException(Some(45000))))';
+       const pages=(id:string)=>[...Array.from({length:5},(_,n)=>[
+         feed('fetching page for '+id+' with cursor: '+(n?'fictional'+n:'null')),
+         feed('Page parsed into 4 lines'),...Array(3).fill(feed('Skipping post older than 1 hour')),
+       ]).flat(),feed('Hit 5 consecutive pages outside the requested window (newer than 1 hour). Stopping pagination.')];
+       return [base[0],feed('Opening '+group),feed('Opening '+secondUrl),
+         feed('Group page loaded (attempt 1/5)'),feed('Read the group page for '+group+'.'),
+         ...pages('12345'),base[1],
+         feed('Group page request failed '+cause+'; retrying'),
+         feed('Group page retry also failed '+cause+' for '+secondUrl),
+         feed('Initial fetch failed '+cause+'; retrying, attempt 2/5'),
+         feed('Group page loaded (attempt 2/5)'),feed('Read the group page for '+secondUrl+'.'),
+         ...pages('789123'),base[1].replace('12345:', '789123:'),
+         ...base.slice(2)].join('\n').replace('1/1','2/2');
+     };
+     const grantPair=async()=>db.query(`INSERT INTO intelligence_sources
+       (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+       VALUES($1,$2,$3,'Second',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
+       [randomUUID(),ws,secondUrl]);
+     it('resolved initial timeouts keep both gaps and allow only a later normal check',async()=>{
+       await grantPair();
+       const before=await state();
+       await emptyScan(1,openingLog(),[],true);
+       expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:2});
+       expect((await state()).checkpoint_at).toEqual(before.checkpoint_at);
+       expect((await state()).coverage_hold).toBeTruthy();
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     });
+     it.each(['verified','revoked','changed','unsettled','login','budget','missing','wrong run','old','expiry','race'])
+     ('prior initial timeouts · %s',async mode=>{
+       await grantPair();
+       const log=openingLog();
+       await emptyScan(1,log.replace('attempt 2/5','unknown'),[],true);
+       const prior=await state();
+       expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:0});
+       const ref={start:new Date(Date.now()-60000),end:new Date(Date.now()+60000),
+         hash:createHash('sha256').update(mode==='wrong run'?'run10002':'run10001').digest('hex')};
+       vi.spyOn(opening,'openingIncident').mockReturnValue(ref);
+       if(mode==='old')ref.end=new Date(Date.now()-5*3600000);
+       if(mode==='revoked')await db.query('UPDATE intelligence_sources SET enabled=false WHERE id=$1',[src.id]);
+       if(mode==='changed')await db.query('UPDATE intelligence_sources SET url=$1 WHERE id=$2',[group.replace('12345','56789'),src.id]);
+       if(mode==='unsettled')await db.query('UPDATE intelligence_spend SET actual_micros=NULL');
+       if(mode==='expiry')await db.query("UPDATE intelligence_sources SET approved_until=now()+interval '1 minute'");
+       receiptLog.mockClear().mockImplementation(async()=>{
+         if(mode==='race')await db.query('UPDATE intelligence_sources SET approved_until=now() WHERE id=$1',[src.id]);
+         if(mode==='missing')return null;
+         return mode==='login'?log+'\n'+new Date().toISOString()+' login wall for '+secondUrl:log;
+       });
+       await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);
+       const reads=receiptLog.mock.calls.length;
+       await runIntelligenceWorker();
+       expect(receiptLog.mock.calls).toHaveLength(reads);
+       const ok=mode==='verified'||mode==='budget';
+       expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:ok?2:0});
+       expect(await state()).toMatchObject({checkpoint_at:prior.checkpoint_at,coverage_hold:prior.coverage_hold});
+       const changes=await db.query("SELECT metadata FROM audit_logs WHERE action='intelligence.opening_review'");
+       if(ok){
+         expect(changes.rows).toEqual([{metadata:expect.objectContaining({previous:'unproven',decision:'filtered'})}]);
+         expect((await db.query("SELECT * FROM intelligence_run_sources WHERE coverage='empty' AND empty_step=1 AND recovery_after>now()")).rowCount).toBe(2);
+         expect(receiptLog.mock.calls.every(([id])=>id==='run10001')).toBe(true);
+       }else expect((await db.query("SELECT * FROM intelligence_run_sources WHERE recovery_after IS NOT NULL")).rowCount).toBe(0);
+       if(mode==='budget'){
+         await db.query("UPDATE intelligence_settings SET monthly_limit_micros=8000");
+         await recoverDue();
+         await runIntelligenceWorker();
+       }
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+       receiptLog.mockReset();
+     });
+     it('initial timeouts never excuse partial pagination, a different identity or an access warning',()=>{
+       const log=openingLog();
+       const start=new Date();
+       const pair=[group,secondUrl].map(url=>({url,start,since:new Date(+start-3600000),groups:2,hours:1,total:0,build:'build1234'}));
+       expect(opening.resolvedOpening(log,pair)).toBeTruthy();
+       for(const bad of [
+         log.replace('cursor: null','cursor: fictional'),
+         log.replace('fictional2','fictional1'),log.replace('Page parsed into','Unknown'),
+         log.replace('fetched 15 post','fetched 14 post'),
+         log.replace('Read the group page for '+secondUrl,'Read the group page for '+group),
+         log.replace('for '+secondUrl+'\n','for '+group+'\n'),log.replace('2/2','1/2'),
+         log.replace('Hit 5','Hit 4'),log.replace('attempt 2/5','attempt 3/5'),
+         log.replace('Stopping pagination.', 'Stopping pagination. login wall'),
+         log.replace('Crawl finished.', 'Crawl finished. timeout'),
+         ...['warning','API decoding error','rate limit','HTTP 429','login wall for '+secondUrl,
+           'unresolved timeout','group access denied','truncated'].map(x=>log+'\n'+start.toISOString()+' '+x),
+       ])expect(opening.resolvedOpening(bad,pair)).toBe(false);
      });
      it('isolates a login wall in a settled zero-row continuation even when both feeds returned older samples',async()=>{
        const blocked=group.replace('12345','789123');

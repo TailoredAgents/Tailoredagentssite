@@ -1,6 +1,16 @@
 # Social Opportunities pilot preparation
 
+## Resolved opening timeout
+
+During the existing holiday window, two already authorized numeric groups can retain a future check after an initial page timeout only when the first group finished, the provider names the second URL and successfully opens that same URL on attempt two, and both feeds start at the first page. Require five distinct page requests, five parsed pages, 15 older posts and the one-hour stop marker for each source. Require the complete, settled zero-row receipt, independently matching samples and no known missing post. A conflicting identity, missing page, access warning or unresolved error keeps the hold.
+
+The ordinary worker may apply the same test once to the inspected 7:31 PM Eastern December 31 receipt for Zoho CRM Tips & Tricks and Commercial restaurant Hood Cleaning. Under the existing four-hour deadline it checks both current grants and both latest holds again after reading the log. Record the previous finding and outcome in the audit log. Only a later clean check can establish new coverage. Keep the original gap, checkpoint, budget reservations, source permissions and prior spend. Do not replay missed posts or manually repeat any check.
+
+Retire confirmed login or access denials from rotation and replacement consideration. Preserve records, grant history and original holds. Use an independently eligible, specifically authorized replacement. Never switch providers or identities to get around an access denial.
+
 ## Trailing pages
+
+Observed December 31 at 9:20 PM Eastern. RV Parks showed a login screen on the first ten-page sample. The comparison stopped. The next Pressure/Soft Wash input used five pages. This comparison yielded no evidence about relative recall.
 
 From December 31, 2026 at 9:15 PM until January 1, 2027 at 8:55 AM Eastern, up to one already due solo scan per group can use ten consecutive older pages instead of the five-page default. The three candidates are RV Parks & Campground Owners, Pressure/Soft Wash Business Owners and Landscaping/Hardscaping Company Owners. Keep normal batching, timing, lookback, row limits, reservations and inlined comments. A mixed batch, recovery or missing clean control keeps the default. A failed or uncertain sample, warning or different price stops the comparison. Ordinary safety checks remain in force.
 
