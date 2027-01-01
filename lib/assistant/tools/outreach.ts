@@ -53,13 +53,13 @@ async function resolve(p:Principal,v:z.infer<typeof lookup>){
   const c=p.context,db=getDatabasePool();
   const rows=(await db.query(`SELECT m.id,m.list_id,m.xmin::text revision,m.details,m.wrong_phones,m.outcome,
       (SELECT id FROM crm_opportunities WHERE id=m.opportunity_id AND workspace_id=m.workspace_id AND owner_user_id=$2) opportunity_id,m.partner_prospect_id,
-      a.matches,a.call_id,a.phone,a.line_id,a.ended_at,a.wrapped,a.internal_test
+      a.matches,a.call_id,a.phone,a.line_id,a.ended_at,a.wrapped,a.linked_booking,a.internal_test
     FROM outreach_members m
     LEFT JOIN LATERAL (
-      SELECT count(*) OVER() matches,h.call_id,h.phone,v.line_id,v.ended_at,r.id IS NOT NULL wrapped,(coalesce(r.internal_test,false) OR coalesce(h.internal_test,false)) internal_test
+      SELECT count(*) OVER() matches,h.call_id,h.phone,v.line_id,v.ended_at,r.id IS NOT NULL wrapped,r.booking_id linked_booking,(coalesce(r.internal_test,false) OR coalesce(h.internal_test,false)) internal_test
       FROM outreach_attempts h JOIN voice_calls v ON v.id=h.call_id AND v.actor_user_id=h.actor_user_id
       JOIN voice_conversations t ON t.id=v.voice_conversation_id AND t.deleted_at IS NULL
-      LEFT JOIN outreach_attempts r ON r.source_call_id=v.id
+      LEFT JOIN outreach_attempts r ON r.source_call_id=v.id AND r.member_id=m.id AND r.actor_user_id=$2
       WHERE h.member_id=m.id AND h.actor_user_id=$2 AND v.workspace_id=$1 AND v.direction='outbound'
       AND v.to_phone=h.phone AND h.tracking_started AND v.ended_at BETWEEN now()-interval '24 hours' AND now()
       AND ($4::uuid IS NULL OR v.id=$4)
@@ -81,7 +81,7 @@ async function resolve(p:Principal,v:z.infer<typeof lookup>){
   if(r.internal_test)throw unavailable();
   const phones=[...new Set<string>([d.phone,d.ownerPhone,d.alternatePhone].filter(Boolean))].filter(n=>!r.wrong_phones.includes(n));
   if(r.call_id&&!phones.includes(r.phone))throw unavailable();
-  const slots=(await db.query(`SELECT s.id,s.xmin::text version,s.profile_slug profile,p.display_name person,s.starts_at::text starts,
+  const slots=(await db.query(`SELECT s.id,s.xmin::text version,s.profile_slug profile,p.display_name person,s.starts_at::text starts,s.ends_at::text ends,
       s.event_location location,s.outreach_phone phone,s.event_title LIKE 'Referral partner · %' partner,true upcoming
     FROM booking_slots s JOIN smart_card_profiles p ON p.workspace_id=s.workspace_id AND p.slug=s.profile_slug
     WHERE s.workspace_id=$1 AND s.outreach_member_id=$2 AND s.ends_at>now() AND s.status='booked' LIMIT 2`,[c.workspace.id,r.id])).rows;
@@ -92,7 +92,7 @@ async function resolve(p:Principal,v:z.infer<typeof lookup>){
     WHERE workspace_id=$1 AND recruiter_id=$2 AND id=$3`,[c.workspace.id,c.user.id,r.partner_prospect_id])).rows[0]:null;
   return {status:"matched" as const,member:r.id,revision:r.revision,contact:d.contactName||d.ownerName||"",business:d.businessName||"",
     phones,email:d.email||"",address:d.address||"",outcome:r.outcome,called:r.phone,callId:r.call_id||undefined,
-    wrapped:!!r.wrapped,appointment:slot??null,deal:r.opportunity_id,referral:referral?{...referral,url:profileLink(referral.id)}:null,
+    wrapped:!!r.wrapped,linkedBooking:r.linked_booking,appointment:slot??null,deal:r.opportunity_id,referral:referral?{...referral,url:profileLink(referral.id)}:null,
     draft:r.outcome==="Do not contact"?null:followUpDraft(r.revision,slot),
     url:"/dashboard/outreach?list="+r.list_id+"&member="+r.id};
 }
@@ -120,11 +120,19 @@ export async function outreachReview(p:Principal,name:string,input:unknown){
   const review={contact:r.contact,business:r.business,outreach:r.url,called:r.called??null,previous:r.appointment,notice:"No external message or signature. Review delivery separately in Outreach or Partners."};
   if(name==="book_outreach_meeting"){
     const v=appointment.parse(input),old=r.appointment;
+    if(old?.id===v.slot){
+      if(!r.draft||!r.phones.includes(v.phone)||v.previous||!r.callId||r.linkedBooking!==old.id||
+          old.profile!==v.profile||old.phone!==v.phone||old.partner!==(v.purpose==="partner")||
+          old.location!==(v.kind==="call"?"By phone":r.address)||Date.parse(old.starts)!==Date.parse(v.startsAt)||
+          Date.parse(old.ends)!==Date.parse(v.endsAt))throw unavailable();
+      return {...review,existingBooking:v.slot,notice:"Already booked on this call. Keep the existing notes and time. No new booking or notification."};
+    }
     if((old?.id!==v.previous?.id)||(old?.version!==v.previous?.version)||!r.phones.includes(v.phone)||
        (old&&old.partner!==(v.purpose==="partner"))||(v.kind==="visit"&&!r.address))throw unavailable();
     if(!r.draft)throw unavailable();
     const times=await outreachTimes(p.context,v.profile,businessDateKey(new Date(v.startsAt)));
-    if(!times.some(s=>s.id===v.slot&&s.startsAt===v.startsAt&&s.endsAt===v.endsAt))throw unavailable();
+    if(!times.some(s=>s.id===v.slot&&s.startsAt===v.startsAt&&s.endsAt===v.endsAt))
+      throw new AssistantError("outreach_slot_unavailable","That time is no longer available. No booking was made. Keep your note and choose another opening.",409);
     return {...review,host:v.profile,startsAt:v.startsAt,endsAt:v.endsAt,address:v.kind==="visit"?r.address:"By phone",recipient:v.phone};
   }
   if(name==="submit_outreach_partner"){
@@ -135,11 +143,23 @@ export async function outreachReview(p:Principal,name:string,input:unknown){
   const v=log.parse(input);
   if(!r.draft&&v.outcome!=="Do not contact")throw unavailable();
   if((v.phone&&!r.phones.includes(v.phone))||(r.called&&v.phone!==r.called)||(!r.called&&r.phones.length&&!v.phone))throw unavailable();
+  if(r.wrapped&&["Client interested","Partner interested","Partner next step agreed"].includes(v.outcome)){
+    const id=v.outcome==="Client interested"?r.deal:r.referral?.id;
+    if(!id||v.callback||r.outcome!==v.outcome)throw unavailable();
+    const saved=await getDatabasePool().query(`SELECT 1 FROM outreach_attempts WHERE member_id=$1
+      AND actor_user_id=$2 AND source_call_id=$3 AND outcome=$4 AND coalesce(note,'')=$5 AND callback_due IS NULL`,
+      [v.member,p.context.user.id,v.callId,v.outcome,v.note]);
+    if(!saved.rowCount)throw unavailable();
+    return {...review,existingRecord:v.outcome==="Client interested"?"/dashboard/sales/"+id:profileLink(id),
+      notice:"This call already has that result. Open the existing record without adding another entry."};
+  }
   return review;
 }
 async function perform(p:Principal,name:string,input:unknown){
   try{
-    await outreachReview(p,name,input);
+    const checked=await outreachReview(p,name,input);
+    if("existingBooking" in checked)return {booking:checked.existingBooking,review:checked.outreach,reused:true,sent:false};
+    if("existingRecord" in checked)return {saved:true,review:checked.existingRecord,reused:true,sent:false};
     const r=await current(p,target.strip().parse(input));
     if(name==="send_outreach_text"){
       const v=textMessage.parse(input);
@@ -152,7 +172,8 @@ async function perform(p:Principal,name:string,input:unknown){
     if(name==="book_outreach_meeting"){
       const v=appointment.parse(input);
       const id=await bookOutreach(p.context,{...v,request:randomUUID(),person:r.contact,address:v.kind==="visit"?r.address:"",
-        wrap:{callId,revision:v.revision,outcome:v.purpose==="partner"?"Partner next step agreed":"Client interested",phone:r.called||v.phone,note:v.note}});
+        partnerMeeting:r.wrapped&&v.purpose==="partner"?"on":undefined,
+        wrap:r.wrapped?undefined:{callId,revision:v.revision,outcome:v.purpose==="partner"?"Partner next step agreed":"Client interested",phone:r.called||v.phone,note:v.note}});
       return {booking:id,review:r.url,confirmation:followUpDraft(r.revision,{id,version:"",person:v.profile==="austin"?"Austin":"Jeffrey",starts:v.startsAt,location:v.kind==="call"?"By phone":r.address,upcoming:true}).text,sent:false};
     }
     if(name==="submit_outreach_partner"){
@@ -175,6 +196,6 @@ function change(name:string,title:string,description:string,schema:z.ZodObject):
 export const outreachChanges:ChangeTool[]=[
   {...change("send_outreach_text","Send reviewed Outreach text","Only on explicit request. After a successful booking or follow-up, read find_outreach_contact again. Use its exact draft.text and draft.version as draftVersion. Check get_sms_recipient for the approved number, recipient, conversation and last message. Preserve requestId. Requires separate employee review before sending. Never claim acceptance is delivery.",textMessage),external:true,scopes:[...write,"conversations:send"]},
   change("save_outreach_result","Log Outreach next step","After find_outreach_contact, record exact outcome with confirmed note and chosen phone. Client interested links a Sales deal. Callback requested needs YYYY-MM-DDTHH:mm Eastern callback. Partner interested prefills Partners. Do not contact blocks calls and texts. Never infer consent.",log),
-  change("book_outreach_meeting","Review Outreach appointment","Book or reschedule the agreed exact outreach_openings slot. Include previous id and version for moves. Client meetings link Sales. Review confirmation in Outreach after success. No sending.",appointment),
+  change("book_outreach_meeting","Review Outreach appointment","Book or reschedule the agreed exact outreach_openings slot. Include previous id and version for moves. Client meetings link Sales. A reused booking keeps the existing note and needs no duplicate confirmation. No sending.",appointment),
   change("submit_outreach_partner","Submit partner details for Finance","Request revenue-share agreement preparation using the exact prefilled recruiter prospect and confirmed signer email after review. Finance supplies the approved program and terms, signs and releases. Never sends or signs.",submit)
 ];

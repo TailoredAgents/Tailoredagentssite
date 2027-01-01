@@ -23,6 +23,7 @@ For an explicitly requested confirmation text, first approve the booking, then h
 
 ### Release checks
 
+- The scripted **Vision Outreach reconciles manual wrap-ups** case in `lib/assistant/chat.integration.test.ts` exercises a selected call while its transcript is pending and a second call has the same number. Repeating a saved deal, referral or exact booking returns the existing record. Repeating the same versioned confirmation from the same employee, line and recipient returns the original SMS receipt unless the send was rejected. A lost slot leaves the note in the reviewed proposal for a new time. This is synthetic coverage only. Alex's own walkthrough is pending.
 - Run the guarded Sales, Vision chat, voice, SMS and Inbox integration suites on disposable databases. Use the pinned OpenClaw worker with scripted model replies. Test revision changes, cross-user denials, retries, line revocation and the exact text proposal.
 - Run `playwright.outreach.config.ts` on the seeded reporting preview. Also run the next-step test with `OUTREACH_TEST_VISION=true` for local Next dev navigation to Vision. The production Assistant requires HTTPS.
 - Coordinate cutover around active calls and check for pre-scope Social Opportunities imports before the next shared release. Verify migration receipt, web health and authorized dashboard access. Use fictional fixtures in isolation for writes. Live provider and customer acceptance remain unverified.

@@ -1,3 +1,7 @@
+import {bookOutreach,outreachTimes} from "@/lib/outreach/bookings";
+import {recordOutcome} from "@/lib/outreach/handoff";
+import {sendSmsMessage} from "@/lib/sms/service";
+import {getSmsRecipient} from "./sms";
 import {importOutreachRows} from "@/lib/outreach/import";
 import {editStyle,replyStyle,styleMethod} from './reply-style';
 import {styleIntent,defaults} from './style-contract';
@@ -79,6 +83,94 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   vi.stubEnv('ASSISTANT_BACKGROUND_ENABLED','false');
  });
  afterAll(async()=>{await pool?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ it("Vision Outreach reconciles manual wrap-ups, a taken slot and a confirmation across both surfaces",async()=>{
+  const number="+12125550170",account="AC"+"8".repeat(32),line=randomUUID(),sender=randomUUID();
+  for(const [key,value] of Object.entries({TWILIO_ACCOUNT_SID:account,TWILIO_AUTH_TOKEN:"synthetic-token-".repeat(3),TWILIO_API_KEY_SID:"SK"+"8".repeat(32),TWILIO_API_KEY_SECRET:"synthetic-key-".repeat(3),TWILIO_PHONE_NUMBER:number,TWILIO_VOICE_ENABLED:"true",TWILIO_VOICE_APP_SID:"AP"+"8".repeat(32),TWILIO_SMS_ENABLED:"true"}))vi.stubEnv(key,value);
+  await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id=$1",[other.user.id]);
+  const rep={...other,role:"member" as const};
+  await pool.query("INSERT INTO voice_lines(id,workspace_id,account_sid,phone,provider_sid) VALUES($1,$2,$3,$4,$5)",[line,ws,account,number,"PN"+"8".repeat(32)]);
+  await pool.query("INSERT INTO voice_line_grants(workspace_id,line_id,user_id,can_read) VALUES($1,$2,$3,true)",[ws,line,rep.user.id]);
+  await pool.query("INSERT INTO sms_numbers(id,workspace_id,account_sid,phone,provider_sid,status) VALUES($1,$2,$3,$4,$5,'active')",[sender,ws,account,number,"PN"+"8".repeat(32)]);
+  await pool.query("INSERT INTO sms_number_grants(workspace_id,number_id,user_id,can_send) VALUES($1,$2,$3,true)",[ws,sender,rep.user.id]);
+  await connectNative(rep,"other-session","direct",true,{sms:true});
+  const p=await nativePrincipal(rep,"other-session"),id=randomUUID();
+  await beginChatTurn(p,randomUUID(),id,"Check the results of my calls.");
+  const run=(tool:string,input:unknown)=>invokeNativeTool(p,id,tool,JSON.stringify(input));
+  const review=async(tool:string,input:unknown)=>{
+    const r=await run(tool,input);
+    if(!("id" in r)||r.status!=="awaiting_approval")throw Error("Missing proposal");
+    return r.id;
+  };
+  const find=async(input:unknown)=>{
+    const r=await run("find_outreach_contact",input);
+    if(!("data" in r))throw Error("Missing lookup");
+    return r.data as {status:string;revision:string;deal:string;referral:{id:string};draft:{text:string;version:string}};
+  };
+  const fixture=async(n:number)=>{
+    const phone="+1212555017"+n,thread=randomUUID();
+    const list=await importOutreachRows(rep,{listName:randomUUID(),rows:[{name:"Taylor Example",business:"Example Field "+n,phone,email:"field"+n+"@example.test"}]});
+    const member=(await pool.query("SELECT id FROM outreach_members WHERE list_id=$1",[list.listId])).rows[0].id;
+    await pool.query("INSERT INTO voice_conversations(id,workspace_id,line_id,remote_phone) VALUES($1,$2,$3,$4)",[thread,ws,line,phone]);
+    async function call(){
+      const key=randomUUID();
+      await pool.query("INSERT INTO voice_calls(id,workspace_id,line_id,voice_conversation_id,direction,from_phone,to_phone,actor_user_id,status,ended_at) VALUES($1,$2,$3,$4,'outbound',$5,$6,$7,'completed',now())",[key,ws,line,thread,number,phone,rep.user.id]);
+      await pool.query("INSERT INTO outreach_attempts(member_id,actor_user_id,event_key,outcome,phone,call_id) VALUES($1,$2,$3,'Called',$4,$5)",[member,rep.user.id,"call:"+key,phone,key]);
+      return key;
+    }
+    const callId=await call();
+    const {revision}=await find({member,callId});
+    return {member,phone,callId,revision,call};
+  };
+  for(const [n,outcome] of [[1,"Client interested"],[2,"Partner interested"]] as const){
+    const {member,phone,callId,revision}=await fixture(n);
+    const note="Asked about a demo",form=new FormData();
+    for(const [k,v] of Object.entries({id:member,requestId:randomUUID(),revision,phone,callId,outcome,note}))form.set(k,v);
+    const manual=await recordOutcome(rep,form);
+    expect(manual.error).toBe("");
+    const row=await find({member,callId});
+    const again=await review("save_outreach_result",{member,callId,revision:row.revision,outcome,note,phone});
+    expect(await reviewAction(rep,again,"approve")).toMatchObject({status:"succeeded",result:{reused:true,review:manual.href,sent:false}});
+    expect((await find({member,callId})).revision).toBe(row.revision);
+    expect((await pool.query("SELECT 1 FROM outreach_attempts WHERE member_id=$1 AND event_key LIKE 'wrap:%'",[member])).rowCount).toBe(1);
+    if(n===1)expect(manual.href).toBe("/dashboard/sales/"+row.deal);
+    else expect((await pool.query("SELECT agreement_id,submitted_at FROM crm_partner_prospects WHERE id=$1",[row.referral.id])).rows).toEqual([{agreement_id:null,submitted_at:null}]);
+  }
+  const {member,callId,phone,revision,call}=await fixture(3);
+  const otherCall=await call();
+  await pool.query("INSERT INTO voice_call_recordings(id,workspace_id,call_id,status,analysis_status) VALUES($1,$2,$3,'ready','queued')",[randomUUID(),ws,callId]);
+  expect((await find({member})).status).toBe("ambiguous");
+  const [first,second]=await outreachTimes(rep,"jeffrey","");
+  const request={member,callId,revision,phone,slot:first.id,startsAt:first.startsAt,endsAt:first.endsAt,
+    profile:"jeffrey",kind:"call",purpose:"client",note:"Review my calendar",agreed:true};
+  const manual={...request,person:"Taylor Example",address:"",request:randomUUID(),wrap:{callId,revision,phone,outcome:"Client interested",note:request.note}};
+  expect(await bookOutreach(rep,manual)).toBe(first.id);
+  const booked=await find({member,callId});
+  const again=await review("book_outreach_meeting",{...request,revision:booked.revision});
+  expect(await reviewAction(rep,again,"approve")).toMatchObject({status:"succeeded",result:{booking:first.id,reused:true,sent:false}});
+  await expect(run("book_outreach_meeting",{...request,callId:otherCall,revision:booked.revision})).rejects.toThrow();
+  expect((await pool.query("SELECT booking_id,source_call_id FROM outreach_attempts WHERE member_id=$1 AND event_key LIKE 'wrap:%'",[member])).rows).toEqual([{booking_id:first.id,source_call_id:callId}]);
+  expect((await pool.query("SELECT id FROM booking_slots WHERE outreach_member_id=$1 AND status='booked'",[member])).rows).toEqual([{id:first.id}]);
+  expect(smsGateway.create).not.toHaveBeenCalled();
+  smsGateway.create.mockImplementation(async(input)=>({sid:"SM"+randomUUID().replaceAll("-",""),status:"queued",accountSid:account,from:number,to:input.to}));
+  const manualText=await sendSmsMessage(rep,{numberId:sender,to:phone,text:booked.draft.text,requestId:randomUUID(),outreachId:member,outreachReview:booked.draft.version});
+  expect(manualText.sendState).toBe("accepted");
+  const last=await getSmsRecipient(p,{numberId:sender,to:phone});
+  const text=await review("send_outreach_text",{member,callId,revision:booked.revision,to:phone,numberId:sender,requestId:randomUUID(),draftVersion:booked.draft.version,
+    requested:true,expectedLastMessageId:last.lastMessageId,expectedConversationId:last.conversationId,text:booked.draft.text});
+  expect(await reviewAction(rep,text,"approve")).toMatchObject({status:"succeeded",result:{requestId:manualText.requestId}});
+  expect(smsGateway.create).toHaveBeenCalledTimes(1);
+  const {member:waiting,callId:pending,revision:rev,phone:to}=await fixture(4);
+  const next={...request,slot:second.id,startsAt:second.startsAt,endsAt:second.endsAt,member:waiting,callId:pending,revision:rev,phone:to,note:"Keep this note for the next time"};
+  const conflict=await review("book_outreach_meeting",next);
+  const winner=await fixture(5);
+  await bookOutreach(rep,{...next,member:winner.member,phone:winner.phone,revision:winner.revision,request:randomUUID(),person:"Taylor Example",address:""});
+  expect(await reviewAction(rep,conflict,"approve")).toMatchObject({status:"failed",error:"outreach_slot_unavailable"});
+  expect((await pool.query("SELECT input->>'note' note FROM assistant_actions WHERE id=$1",[conflict])).rows[0].note).toBe(next.note);
+  expect((await pool.query("SELECT 1 FROM outreach_attempts WHERE source_call_id=$1",[pending])).rowCount).toBe(0);
+  expect((await find({member:waiting,callId:pending})).revision).toBe(rev);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(smsGateway.create).toHaveBeenCalledTimes(1);
+ });
  it('Vision Outreach resolves one contact, rechecks a proposal and submits only a prefilled referral for Finance',async()=>{
   await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id=$1",[owner.user.id]);
   const list=await importOutreachRows(owner,{listName:randomUUID(),rows:[

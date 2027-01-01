@@ -532,6 +532,17 @@ export async function sendSmsMessage(
     if (input.outreachId && !(await db.query(`SELECT 1 FROM outreach_members WHERE id=$1 AND workspace_id=$2
       AND outcome IS DISTINCT FROM 'Do not contact' AND $3 IN (details->>'phone',details->>'alternatePhone',details->>'ownerPhone') AND NOT ($3=ANY(wrong_phones)) FOR SHARE`,
       [input.outreachId,context.workspace.id,phone])).rowCount) throw new SmsInputError("Choose a current outreach number.");
+    // The composer and Vision can generate different request IDs for the
+    // same reviewed confirmation. Reconcile the original intent, even if
+    // delivery is still unknown. A changed time has a different version.
+    if(input.outreachReview?.includes(":")){
+      // tx already serializes reservations under the workspace SMS lock.
+      const prior=(await db.query<Intent>(
+        `${intentSql} WHERE i.workspace_id=$1 AND i.number_id=$2 AND i.actor_user_id=$3
+          AND i.request_hash=$4 AND i.state<>'rejected' ORDER BY i.created_at DESC LIMIT 1`,
+        [context.workspace.id,number.id,context.user.id,hash])).rows[0];
+      if(prior)return {created:false,intent:prior};
+    }
     // Internal worker hooks are not parsed from form input. Keep the normal
     // grant, quota, suppression, durable intent and callback pipeline intact.
     if (automation) await automation.beforeReserve(db, phone);
