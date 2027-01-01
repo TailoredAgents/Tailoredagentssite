@@ -1,5 +1,6 @@
 import { recoverable } from './recovery';
-import { watchScope } from './contract';
+import { doorScope } from './contract';
+import { doorHold, grantCondition, selectedScope, type Target } from './thedoor';
 import { confirmedBurst } from './promote';
 import { twoSlots } from './serial-slots';
 import { requesterDeclined } from './refusal';
@@ -11,7 +12,7 @@ import { adaptiveDecision, regularWatch, slotBatch, collectionHold, coveredPace,
 import { budgetWorkspace } from './allowance';
 import { comparisonWindow,matchingControl } from './trailing-pages';
 
-export type Source = { id: string; url: string; scope:typeof watchScope; trailingPages?:10; controlRun?:string };
+export type Source = Target & { id: string; trailingPages?:10; controlRun?:string };
 export type Job = {
   id: string;
   workspace_id: string;
@@ -103,12 +104,13 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   }
   // A continuation must never initiate a second paid POST.
   if (resume || !process.env.APIFY_API_TOKEN?.trim()) return;
-  if (!after && twoSlots(budgetWorkspace)) await alignPriority(db);
+  const scope=selectedScope(),door=scope===doorScope;
+  if (!door && !after && twoSlots(budgetWorkspace)) await alignPriority(db);
   const s = (
     await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active'
  WHERE s.enabled AND s.provider_block IS NULL AND (s.adaptive OR s.next_run_at<=now())
  AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM intelligence_runs prev WHERE prev.workspace_id=s.workspace_id AND prev.id=$1))
- AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND g.archived_at IS NULL AND (g.coverage_hold IS NULL OR (s.adaptive AND s.pilot_reviewed_at IS NOT NULL AND ${recoverable('g')}))
+ AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND g.archived_at IS NULL AND ${grantCondition('g')} AND (g.coverage_hold IS NULL OR (s.adaptive AND s.pilot_reviewed_at IS NOT NULL AND ${recoverable('g')}))
    AND g.approval_ref IS NOT NULL AND g.approved_until>now() AND (NOT s.adaptive OR g.next_due_at<=now()))
  AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown'))
  ORDER BY s.collection_checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[after ?? null])
@@ -121,6 +123,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   const paired = twoSlots(ws) && s.adaptive && s.pilot_reviewed_at && !s.alerts_enabled &&
     !(await db.query('SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL',[ws])).rowCount;
   if (after && !paired) return;
+  if(door&&(!paired||!s.expanded_budget))return;
   if (paired) {
     // A normal tick may finish the preceding tick's accepted run. Count that
     // exact completion as the first slot only for a signed follow-up. A new
@@ -213,7 +216,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   }
   // The ongoing TA watch uses one policy. Pilots and observations retain
   // their approved plans. Only a clipped last read needs a deeper batch.
-  const regular = paired && s.expanded_budget && !comparisonWindow(now);
+  const regular = paired && s.expanded_budget && (door||!comparisonWindow(now));
   const due = (
     await db.query(
       `WITH due AS MATERIALIZED (
@@ -222,7 +225,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
    EXISTS (SELECT 1 FROM intelligence_run_sources x WHERE x.run_id=g.coverage_hold
      AND x.source_id=g.id AND x.empty_review='filtered') AS filtered_recovery
    FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND archived_at IS NULL AND approval_ref IS NOT NULL AND approved_until>now()
-   AND (coverage_hold IS NULL OR ($4 AND ${recoverable('g')}))
+   AND ${grantCondition('g')} AND (coverage_hold IS NULL OR ($4 AND ${recoverable('g')}))
    AND ($5::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM intelligence_run_sources prior WHERE prior.run_id=$5 AND prior.source_id=g.id))
    AND (NOT $2 OR next_due_at<=now()) ORDER BY CASE WHEN $2 THEN next_due_at END,last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,id
    LIMIT ${regular ? '$3::integer' : '100'} FOR UPDATE
@@ -254,7 +257,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
      AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request') AS qualified) signal
    WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND greatest(o.created_at,o.event_at)>=now()-interval '7 days'
  ) q ON true`} ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
-      [ws, s.adaptive, regular ? 100 : s.minimum_score, !!s.adaptive && !pilot, after ?? null, !!paired && !regular],
+      [ws, s.adaptive, regular ? 100 : s.minimum_score, !door && !!s.adaptive && !pilot, after ?? null, !!paired && !regular],
     )
   ).rows;
   const boundary=new Date(now.getTime()-30*60000);
@@ -344,11 +347,12 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
       );
 
   const depth = s.adaptive ? selected[0].depth : 20;
-  let hold = s.adaptive ? collectionHold(selected.length, depth) : 500000;
+  const ceiling=door?doorHold:collectionHold;
+  let hold = s.adaptive ? ceiling(selected.length, depth) : 500000;
   let spend = await reserve(db, ws, 'collection', hold);
   while (!spend && !pair && s.adaptive && selected.length > 1) {
     selected.pop();
-    hold = collectionHold(selected.length, depth);
+    hold = ceiling(selected.length, depth);
     spend = await reserve(db, ws, 'collection', hold);
   }
   if (!spend) {
@@ -358,8 +362,8 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   const since = s.adaptive ? new Date(Math.min(...selected.map((g) => g.since.getTime()))) : null;
   const id = randomUUID(),
     // Record the requested data contract, not an assertion of third-party rights.
-    sources = selected.map(({ id, url, reason }) => ({ id, url, scope:watchScope, ...(s.adaptive?{reason}:{}) }));
-  if(paired&&!pilot&&s.expanded_budget&&comparisonWindow(now)&&selected.length===1&&!selected[0].gap&&
+    sources = selected.map(({ id, url, reason }) => ({ id, url, scope, ...(s.adaptive?{reason}:{}) }));
+  if(!door&&paired&&!pilot&&s.expanded_budget&&comparisonWindow(now)&&selected.length===1&&!selected[0].gap&&
      !selected[0].recoveryOf&&due.some(g=>g.id===selected[0].id&&g.clean_watch)){
     const controlRun=await matchingControl(db,ws,selected[0]);
     if(controlRun)Object.assign(sources[0],{trailingPages:10,controlRun});

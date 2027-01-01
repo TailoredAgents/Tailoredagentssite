@@ -1,0 +1,80 @@
+import {it,expect,vi,afterEach} from 'vitest';
+vi.mock('server-only',()=>({}));
+import {doorScope,watchScope} from './contract';
+import {doorBuild,doorHold,doorId,doorReceipt,doorRequest} from './thedoor';
+import {inspectUnknownStart} from './collection-recovery';
+import {startCollection} from './provider';
+
+const since='2027-01-01T15:00:00.000Z',startedAt='2027-01-01T15:30:00.000Z';
+const url='https://www.facebook.com/groups/12345/',other='https://www.facebook.com/groups/67890/';
+const targets=[{url,scope:doorScope},{url:other,scope:doorScope}];
+const sources=[{id:'primary',url},{id:'second',url:other}];
+const window={since,hours:1,depth:16,holdMicros:doorHold(2,16)};
+const row={group_url:url,post_url:url+'permalink/555/',post_id:'555',text:'How can we automate quotes?',
+  creation_timestamp:1798818127000,creation_time:'Fri, 01 Jan 2027 15:42:07 GMT',user_name:'Test',user_url:'profile',
+  topComment:null,media:[{uri:'secret'}]};
+function trace(extra='',ending=true){
+  return ['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+    '[Group 1/2] Fictional (12345) fetched=12 in_timeframe=1 out_timeframe=11',
+    '[Group 2/2] Other (67890) fetched=6 in_timeframe=0/16 out_timeframe=5',
+    '[Group 2/2] Other (67890) fetched=12 in_timeframe=0 out_timeframe=12',
+    extra,...ending?['INFO [Status message]: Done: 1 post from 1 of 2 links.']:[]].filter(Boolean)
+    .map(msg=>startedAt+' '+msg).join('\n');
+}
+afterEach(()=>{vi.unstubAllGlobals();vi.unstubAllEnvs()});
+it('issues just one bounded original-post request and refuses a mixed or legacy fallback',async()=>{
+  vi.stubEnv('APIFY_API_TOKEN','synthetic-token');
+  vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','thedoor');
+  const send=vi.fn().mockResolvedValue(new Response(JSON.stringify({data:{id:'fictional'}})));
+  vi.stubGlobal('fetch',send);
+  await expect(startCollection([...targets,{url,scope:watchScope}],window)).rejects.toThrow();
+  await expect(startCollection(targets,{...window,holdMicros:1})).rejects.toThrow();
+  await expect(startCollection(targets,{...window,trailingPages:10})).rejects.toThrow();
+  expect(send).not.toHaveBeenCalled();
+  await startCollection(targets,window);
+  expect(send).toHaveBeenCalledTimes(1);
+  const [path,options]=send.mock.calls[0];
+  expect(path).toContain('actors/thedoor~facebook-group-post-scraper/runs?build=1.8.56&memory=1024&maxTotalChargeUsd=0.0545');
+  expect(path).toContain('restartOnError=false');
+  expect(JSON.parse(options.body)).toEqual({url:[url,other],maxPosts:16,maxPostsPerRun:32,sortingOrder:'newest_posts',
+    postsNewerThanHours:1,onlyNewPosts:false,includeTopComment:false,fetchAllComments:false,
+    fetchCommentReplies:false,skipNoTextPosts:false,skipSpamPosts:false,filterAgain:false});
+});
+it('uses numeric terminal receipts regardless of input order and strips provider-only fields',()=>{
+  const result=doorReceipt(trace(),[...sources].reverse(),[row],16);
+  expect(result.complete).toBe(true);
+  expect([...result.quiet]).toEqual(['second']);
+  expect([...result.invalid]).toEqual([]);
+  expect(result.rows).toEqual([{url:url+'posts/555/',inputUrl:url,facebookId:'12345',legacyId:'555',time:'2027-01-01T15:42:07.000Z',timeSource:'story',text:row.text,topComments:[]}]);
+});
+it('isolates explicit access warnings and refuses ambiguous warnings or incomplete receipt evidence',()=>{
+  const result=doorReceipt(trace('[Group 2/2] Other (67890) login required'),sources,[row],16);
+  expect(result.complete).toBe(true);
+  expect([...result.blocked]).toEqual(['second']);
+  expect(result.quiet.size).toBe(0);
+  expect(doorReceipt(trace('ERROR: access denied'),sources,[row],16).complete).toBe(false);
+  expect(doorReceipt(trace('',false),sources,[row],16).complete).toBe(false);
+  expect(doorReceipt(trace().replace(doorBuild,'unknown'),sources,[row],16).complete).toBe(false);
+  expect(doorReceipt(trace(),sources,[{...row,group_url:other+'bad'}],16).complete).toBe(false);
+});
+it.each([{post_url:other+'posts/555/'},{post_id:'444'},{creation_timestamp:1798818127},{comments:[{text:'test'}]},
+  {topComment:{text:'test'}},{group_privacy:'private'}])('rejects conflicting, private and excess input %j',bad=>{
+  const result=doorReceipt(trace(),sources,[{...row,...bad}],16);
+  expect(result.invalid.has('primary')||result.blocked.has('primary')).toBe(true);
+  expect(result.quiet.has('second')).toBe(true);
+});
+it('matches an uncertain start only on exact actor, input, build, budget and receipt, without repeat POST',async()=>{
+  const run={actId:doorId,startedAt,id:'paid123',defaultDatasetId:'data123',defaultKeyValueStoreId:'store123',
+    buildId:doorBuild,options:{maxTotalChargeUsd:.0545,memoryMbytes:1024,restartOnError:false}};
+  const {input}=doorRequest(targets,window);
+  const match=(args:unknown,items=[run])=>inspectUnknownStart(startedAt,[url,other],async path=>{
+    if(path.startsWith('actors/thedoor~'))return {data:{total:items.length,items}};
+    if(path==='actor-runs/'+run.id)return {data:run};
+    if(path==='key-value-stores/store123/records/INPUT')return args;
+    throw Error('unexpected request');
+  },new Date('2027-01-01T17:00Z'),window,true);
+  expect(await match(input)).toEqual({kind:'found',providerId:run.id,datasetId:'data123'});
+  expect(await match({...input,fetchAllComments:true})).toBeNull();
+  expect(await match(input,[])).toBeNull();
+  expect(await match(input,[{...run,actId:'k2EGGSGLdqsrWoS6q'}])).toBeNull();
+});

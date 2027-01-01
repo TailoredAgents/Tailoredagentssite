@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · TheDoor replacement** — [Switching providers](SOCIAL_ROLLOUT.md#switching-providers) covers the staged original-post adapter and migration 0129. Deployment, provider selection, applicable source approvals and actual coverage are separate. Historical approvals never transfer automatically. The target is 50–70 reliable public groups within the existing shared limits.
+
 **January 1, 2027 · Social Opportunities data scope** — [Collection permissions](SOCIAL_ROLLOUT.md#collection-permissions) require explicit permission for the existing posts and permitted comments workflow. Posts-only requests must be rejected before collection. This source change supplies no new authorization or acquisition route. Check the deployed revision before relying on the guard.
 
 **January 1, 2027 · Social Opportunities reliability** — [Regular checks](SOCIAL_ROLLOUT.md#regular-group-checks) distinguish appointments before approval expires, verified reads, and gaps. The new mixed-batch checks run only on original settlement. The 60-group exercise uses fictional sources. No expansion rights, budget changes or live receipt confirmations follow from it.

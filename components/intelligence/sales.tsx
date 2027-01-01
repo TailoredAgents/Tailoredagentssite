@@ -6,7 +6,7 @@ import {useState} from 'react';
 import Link from 'next/link';
 import {ArrowUpRight} from 'lucide-react';
 import type {GroupSource, Opportunity, Workspace} from '@/lib/intelligence/service';
-import {watchScope} from '@/lib/intelligence/contract';
+import {watchScope,doorScope,doorConsent} from '@/lib/intelligence/contract';
 import {linkedInUrl,milestoneLabel,type Milestone} from '@/lib/intelligence/sales';
 import styles from './sales.module.css';
 
@@ -220,9 +220,9 @@ export function ProviderRecovery({block,busy,action}:Controls & {block:string}) 
   </section>;
 }
 
-function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:boolean}) {
+function GroupPermissions({s,admin,busy,action,door}:Controls & {door:boolean;s:GroupSource;admin:boolean}) {
   return <div className={styles.group}>
-    <div><strong>{s.research_rank?'#'+s.research_rank+' · ':''}{s.name}</strong>{s.research_rank&&<small>{s.research_key} · Core pass {s.research_pass} · {s.research_cases} sampled cases across {s.research_weeks} weeks</small>}<span className={styles.status}>{s.enabled&&s.authorized?'Authorized · '+s.tier:s.approved_until&&!s.authorized?'Approval expired':'No active approval'}</span></div>
+    <div><strong>{s.research_rank?'#'+s.research_rank+' · ':''}{s.name}</strong>{s.research_rank&&<small>{s.research_key} · Core pass {s.research_pass} · {s.research_cases} sampled cases across {s.research_weeks} weeks</small>}<span className={styles.status}>{s.otherProvider?'Other provider · approval needed':s.enabled&&s.authorized?'Authorized · '+s.tier:s.approved_until&&!s.authorized?'Approval expired':'No active approval'}</span></div>
     <div><a href={s.url} target="_blank" rel="noopener noreferrer">Open group <ArrowUpRight size={14}/></a>
       {s.approved_until&&<small>Expiry {date(s.approved_until)}</small>}
       {admin&&s.enabled&&s.authorized&&<button type="button" disabled={busy} onClick={()=>action({operation:'source',id:s.id,name:s.name,url:s.url,enabled:false})}>Pause and revoke</button>}
@@ -242,7 +242,7 @@ function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:
         </select></label>
         <label>Approval reference (no credentials)<input name="reference" minLength={3} maxLength={240} defaultValue={s.approval_ref||''} required/></label>
         <label>Permission expires (your local time)<input type="datetime-local" name="until" required/></label>
-        <label className={styles.assertion}><input name="publicAndAuthorized" type="checkbox" value={watchScope} required/>I verified this group is public and permission covers Memo23 collecting public posts and permitted comments, AI review and private summaries for Alex. Posts-only approval is insufficient.</label>
+        <label className={styles.assertion}><input name="publicAndAuthorized" type="checkbox" value={door?doorScope:watchScope} required/>{door?doorConsent:'I verified this group is public and permission covers Memo23 collecting public posts and permitted comments, AI review and private summaries for Alex. Posts-only approval is insufficient.'}</label>
         <label className={styles.assertion}><input name="approvePaidCollection" type="checkbox" required/>I authorize paid collection for this group within the current limits. Scans may begin on the next worker pass if enabled.</label>
         <button disabled={busy}>Approve and include group</button>
       </form>
@@ -250,14 +250,14 @@ function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:
   </div>;
 }
 
-export function GroupDirectory({sources,admin,busy,action}:Controls & {sources:GroupSource[];admin:boolean}) {
+export function GroupDirectory({sources,admin,busy,action,door=false}:Controls & {door?:boolean;sources:GroupSource[];admin:boolean}) {
   const [query,setQuery]=useState('');
   const [show,setShow]=useState(25);
   const visible=sources.filter(s=>(s.name+' '+s.url+' '+(s.research_key??'')).toLowerCase().includes(query.trim().toLowerCase()));
   return <div className={styles.sourceList}>
     <label>Find a saved group<input type="search" value={query} onChange={e=>{setQuery(e.target.value);setShow(25)}}/></label>
     <p>{Math.min(show,visible.length)} of {visible.length} matching groups shown. {sources.length} of 1,000 saved.</p>
-    {visible.slice(0,show).map(s=><GroupPermissions key={s.id+':'+s.approved_until} s={s} admin={admin} busy={busy} action={action}/>)}
+    {visible.slice(0,show).map(s=><GroupPermissions door={door} key={String(door)+':'+s.id+':'+s.approved_until} s={s} admin={admin} busy={busy} action={action}/>)}
     {show<visible.length&&<button onClick={()=>setShow(n=>n+25)}>Show more groups</button>}
   </div>;
 }

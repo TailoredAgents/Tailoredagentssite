@@ -11,7 +11,8 @@ import {phoneSchema} from '@/lib/sms/validation';
 import {getTwilioConfiguration} from '@/lib/twilio/config';
 import {allowanceDecision,budgetWorkspace,expandedLimits,readAllowance} from './allowance';
 import {readHealth,explainAlert} from './health';
-import {facebookUrl,statuses,watchScope,type Post,type Qualification} from './contract';
+import {grantCondition,numericGroup,selectedScope} from './thedoor';
+import {facebookUrl,statuses,doorScope,watchScope,type Post,type Qualification} from './contract';
 import type {Receipt} from './sales';
 import {salesReceipt,saveSalesEvent} from './sales-actions';
 import {connectionStatus,reviewPreviews,type reviewPacket} from './grok-handoff';
@@ -34,7 +35,7 @@ export type GroupSource={
  research_key?:string|null;research_pass?:number|null;research_rank?:number|null;
  research_cases?:number|null;research_weeks?:number|null;research_rules?:string|null;
  id:string;url:string;name:string;enabled:boolean;tier:'fast'|'standard'|'slow';coverageHeld?:boolean;
- approval_ref:string|null;approved_until:string|null;authorized:boolean;next_due_at:string|null;
+ otherProvider?:boolean;approval_ref:string|null;approved_until:string|null;authorized:boolean;next_due_at:string|null;
 };
 export async function transaction<T>(fn:(db:PoolClient)=>Promise<T>){const db=await getDatabasePool().connect();try{await db.query('BEGIN');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}}
 export async function access(db:PoolClient,c:DashboardContext,level:'read'|'write'|'admin'='read'){
@@ -100,10 +101,11 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
  const items=(await db.query(`${select} WHERE o.workspace_id=$1 AND ${where} ORDER BY ${order} LIMIT 30 OFFSET $${args.length+1}`,[...args,(page-1)*30])).rows;
  const detail=selected?(await db.query(`${select} WHERE o.workspace_id=$1 AND o.id=$2`,[ws,selected])).rows[0]??null:null;
  const count=Number((await db.query(`SELECT count(*) n FROM intelligence_opportunities o WHERE o.workspace_id=$1 AND ${where}`,args)).rows[0].n);
- const sources=(await db.query(`SELECT id,url,name,enabled,tier,coverage_hold IS NOT NULL AS "coverageHeld",CASE WHEN $2 THEN approval_ref END approval_ref,
-     COALESCE(approved_until>now() AND approval_ref IS NOT NULL,false) authorized,
+ const sources=(await db.query(`SELECT id,url,name,enabled,tier,coverage_hold IS NOT NULL AS "coverageHeld",CASE WHEN $2 AND ${grantCondition('g')} THEN approval_ref END approval_ref,
+     NOT (${grantCondition('g')}) AND approval_ref IS NOT NULL AS "otherProvider",
+     COALESCE(approved_until>now() AND approval_ref IS NOT NULL AND ${grantCondition('g')},false) authorized,
      research_key,research_pass,research_rank,research_cases,research_weeks,research_rules,
-     approved_until,next_due_at FROM intelligence_sources WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY research_rank NULLS LAST,created_at,id`,[ws,admin]))
+     approved_until,next_due_at FROM intelligence_sources g WHERE workspace_id=$1 AND archived_at IS NULL ORDER BY research_rank NULLS LAST,created_at,id`,[ws,admin]))
    .rows.map((s):GroupSource=>({...s,approved_until:s.approved_until?.toISOString()??null,next_due_at:s.next_due_at?.toISOString()??null}));
  const runs=(await db.query('SELECT id,status,imported,new_posts,duplicate_posts,lookback_hours,error_code,created_at,provider_id FROM intelligence_runs WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 8',[ws])).rows;
  const allowance=await readAllowance(db,ws,settings),dailyUsed=allowance.daily/1e6;
@@ -123,7 +125,7 @@ export async function workspace(c:DashboardContext,page=1,filter='active',select
    }else item.alert_reason=explainAlert(item,health.alertGate,settings);
  }
 
- return {observation:admin?await observation(db,ws):null,grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,canManageBudget:ws===budgetWorkspace&&role==='owner',monthlyLimit:allowance.monthlyLimit/1e6,dailyLimit:allowance.dailyLimit/1e6,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
+ return {collectionScope:selectedScope(),observation:admin?await observation(db,ws):null,grokAdmin:admin?connection:null,grokConnected:!!connection?.revision,grokLive:!!connection?.activeSince,grokAccepted:connection?.accepted??0,health:health.public,canManageBudget:ws===budgetWorkspace&&role==='owner',monthlyLimit:allowance.monthlyLimit/1e6,dailyLimit:allowance.dailyLimit/1e6,dailyUsed,settings,items:JSON.parse(JSON.stringify(items)) as Opportunity[],detail:detail?JSON.parse(JSON.stringify(detail)) as Opportunity:null,count,sources,runs:JSON.parse(JSON.stringify(runs)) as {id:string;status:string;imported:number;new_posts:number|null;duplicate_posts:number|null;lookback_hours:number;error_code:string|null;created_at:string;provider_id:string|null}[],used,confirmed,pending,members,admin,canEdit:role!=='viewer',configured:{worker:process.env.LEAD_INTELLIGENCE_ENABLED==='true',apify:!!process.env.APIFY_API_TOKEN?.trim(),ai:!!process.env.OPENAI_API_KEY?.trim(),sms:getTwilioConfiguration().enabled}};
 });}
 export type Workspace=Awaited<ReturnType<typeof workspace>>;
 const budgetSchema=z.object({
@@ -229,29 +231,36 @@ export async function confirmQuiet(c:DashboardContext,input:unknown) {
 }
 
 const permissionSchema=z.strictObject({
- operation:z.literal('authorizeSource'),scope:z.literal(watchScope),
+ operation:z.literal('authorizeSource'),scope:z.enum([watchScope,doorScope]),
  id:z.uuid(),url:z.string().max(300),tier:z.enum(['fast','standard','slow']),
  reference:z.string().trim().min(3).max(240),until:z.iso.datetime({offset:true}),
  publicAndAuthorized:z.literal(true),approvePaidCollection:z.literal(true),
 });
 export async function authorizeSource(c:DashboardContext,input:unknown) {
  const v=permissionSchema.parse(input);
+ const door=v.scope===doorScope;
+ if(v.scope!==selectedScope()||(door&&!numericGroup(v.url)))throw new AssistantError('invalid_approval','Check the current provider and exact numeric group URL.',400);
  return transaction(async db=>{
-   await access(db,c,'admin');
+   const role=await access(db,c,'admin');
+   if(door&&role!=='owner')throw new AssistantError('access_denied','Only the owner can approve this provider.',403);
    const ws=c.workspace.id;
    const settings=await lockSettings(db,ws);
    await requireNoObservation(db,ws);
    if(boundedPair(settings))throw new AssistantError('pilot_limits','The reviewed pair cannot be changed or renewed.',409);
+   if(door&&(!settings.adaptive||!settings.pilot_reviewed_at||settings.alerts_enabled||
+     (await db.query("SELECT 1 FROM intelligence_runs WHERE workspace_id=$1 AND status IN ('starting','running','importing','unknown')",[ws])).rowCount))
+     throw new AssistantError('pending','Wait for existing runs to settle and check the regular schedule.',409);
    // Permission cannot establish coverage. Keep the receipt for quiet verification
    // and open a bounded watch only when resuming an unheld, inactive source.
    const result=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$4,approval_ref=$5,
-     watch_opened_at=CASE WHEN enabled AND approved_until>now() THEN watch_opened_at ELSE clock_timestamp() END,
+     thedoor_approved_at=CASE WHEN $7 THEN CASE WHEN enabled AND approved_until>now() THEN coalesce(thedoor_approved_at,now()) ELSE now() END END,
+     watch_opened_at=CASE WHEN enabled AND approved_until>now() AND (thedoor_approved_at IS NOT NULL)=$7 THEN watch_opened_at ELSE now() END,
      approved_until=$6,next_due_at=CASE WHEN enabled AND approved_until>now() THEN next_due_at ELSE now() END,
      restart_since=CASE WHEN coverage_hold IS NOT NULL OR (approved_until>now() AND enabled) THEN restart_since
        ELSE greatest(restart_since,now()-interval '30 minutes') END,
      last_dispatch_at=CASE WHEN coverage_hold IS NOT NULL OR (approved_until>now() AND enabled) THEN last_dispatch_at END
-     WHERE workspace_id=$1 AND id=$2 AND url=$3 AND archived_at IS NULL AND $6::timestamptz > now() RETURNING id`,
-     [ws,v.id,v.url,v.tier,v.reference,v.until]);
+     WHERE workspace_id=$1 AND id=$2 AND url=$3 AND archived_at IS NULL AND $6::timestamptz > now() AND (NOT $7 OR coverage_hold IS NULL) RETURNING id`,
+     [ws,v.id,v.url,v.tier,v.reference,v.until,door]);
    if(!result.rowCount)throw new AssistantError('invalid_approval','Check the group URL and choose a future permission expiry.',409);
    await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.source_authorized',targetType:'intelligence_source',
      targetId:v.id,metadata:{url:v.url,reference:v.reference,until:v.until,tier:v.tier,scope:v.scope,publicAndAuthorized:true,approvePaidCollection:true}});

@@ -1,6 +1,6 @@
 'use client';
 import {approvedAddress,verifiedName} from '@/lib/intelligence/source-alias';
-import {watchScope} from '@/lib/intelligence/contract';
+import {watchScope,doorScope,doorConsent} from '@/lib/intelligence/contract';
 import {useState} from 'react';
 import type {Workspace} from '@/lib/intelligence/service';
 
@@ -28,6 +28,8 @@ export function GroupApproval({data,busy,action}:Props){
     if(text.trim())rows=preview(text,data.sources);
     if(rows.length>20)error='Review up to 20 groups at a time.';
   }catch(e){error=(e as Error).message;}
+  const door=data.collectionScope===doorScope;
+  if(door&&rows.some(g=>g.previous))error='Use the individual provider approval for a saved group. Existing holds remain in place.';
   const active=rows.map(g=>data.sources.find(s=>s.id===g.previous?.id&&s.authorized&&s.enabled&&!verifiedName(s.url)));
   const freshUntil=active.find(s=>s)?.approved_until;
   if(freshUntil&&active.some(s=>s?.approved_until!==freshUntil))
@@ -38,7 +40,7 @@ export function GroupApproval({data,busy,action}:Props){
     <label>Groups for review<textarea rows={4} value={text} disabled={busy} onChange={e=>{setText(e.target.value);setNotice('');}}/></label>
     {error&&<p role="alert">{error}</p>}
     {notice&&<p role="status">{notice}</p>}
-    {!error&&rows.length>0&&<form key={text} onSubmit={async e=>{
+    {!error&&rows.length>0&&<form key={data.collectionScope+':'+text} onSubmit={async e=>{
       e.preventDefault();
       if(busy)return;
       const fields=new FormData(e.currentTarget);
@@ -54,7 +56,7 @@ export function GroupApproval({data,busy,action}:Props){
       {freshUntil?<p><label><input type="checkbox" name="fresh" required/> Schedule one new window only after verifying the latest settled result sampled older posts. Keep existing permissions through {new Date(freshUntil).toLocaleString()}, speeds and earlier gaps. Another empty result stays held.</label></p>:
         <label>Permission expires (your local time)<input name="until" type="datetime-local" required/></label>}
       <p><label><input type="checkbox" required name="distinct"/> I verified each exact group, normal public access, relevance and rules. None duplicate another group or bypass a restriction.</label></p>
-      <p><label><input type="checkbox" required name="rights" value={watchScope}/> Permission covers Memo23 collection of public posts and permitted comments, AI review and private Alex summaries for every group through this date. Leave posts-only groups out.</label></p>
+      <p><label><input type="checkbox" required name="rights" value={door?doorScope:watchScope}/> {door?doorConsent+' This applies to each listed group.':'Permission covers Memo23 collection of public posts and permitted comments, AI review and private Alex summaries for every group through this date. Leave posts-only groups out.'}</label></p>
       <p><label><input type="checkbox" required name="paid"/> I approve paid checks for this list under the shared $12 Eastern daily and $250 monthly limits. Checks may start on the next scheduled pass.</label></p>
       <button className="primary" disabled={busy}>{freshUntil?'Schedule one fresh check for':'Approve'} {rows.length} {rows.length===1?'group':'groups'}{freshUntil?'':' and schedule checks'}</button>
     </form>}

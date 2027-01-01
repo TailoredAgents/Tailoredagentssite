@@ -31,7 +31,8 @@ export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'
  JOIN intelligence_run_sources x ON x.run_id=r.id AND x.source_id=g.id
  JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
  LEFT JOIN intelligence_run_sources prev ON prev.run_id=x.recovery_of AND prev.source_id=x.source_id
- WHERE s.enabled AND s.adaptive AND s.pilot_reviewed_at<=r.created_at AND s.provider_block IS NULL
+ WHERE (r.source_snapshot->0->>'scope') IS DISTINCT FROM 'thedoor_public_posts_with_metadata'
+   AND s.enabled AND s.adaptive AND s.pilot_reviewed_at<=r.created_at AND s.provider_block IS NULL
    AND g.archived_at IS NULL AND g.last_dispatch_at=r.created_at
    AND ${mode==='fresh' ? `g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now()
      AND prev.recovery_after=g.watch_opened_at AND g.watch_opened_at<=r.created_at

@@ -2,6 +2,8 @@ import 'server-only';
 import { getDatabasePool } from '@/lib/dashboard/db';
 import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
+import {doorBuild,doorId,doorReceipt} from './thedoor';
+import {doorScope} from './contract';
 import { collectionPrice } from './collection-price';
 import { withinObservation } from './observation';
 import {inspectAccessLog} from './access-log';
@@ -16,6 +18,9 @@ import {promoteNextSlot} from './promote';
 
 const providerId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9]{5,40}$/.test(v);
 
+
+const isDoor=(job:Job)=>job.source_snapshot[0]?.scope===doorScope;
+const actorFor=(job:Job)=>isDoor(job)?doorId:MEMO_ACTOR_ID;
 
 async function reconcile() {
   const pool = getDatabasePool();
@@ -34,7 +39,7 @@ async function reconcile() {
     held.source_snapshot.map(g=>g.url),
     (path) => apify(path),
     new Date(),
-    windowFor(held),
+    windowFor(held),isDoor(held),
   ).catch(() => null);
   if (!result) return;
   await transaction(async (db) => {
@@ -124,7 +129,7 @@ async function failure(job: Job, error: unknown) {
 
 async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (id:string)=>void): Promise<boolean> {
   const r = (await apify('actor-runs/' + job.provider_id)).data;
-  if (r?.actId !== MEMO_ACTOR_ID || r.id !== job.provider_id || r?.defaultDatasetId !== job.dataset_id)
+  if (r?.actId !== actorFor(job) || r.id !== job.provider_id || r?.defaultDatasetId !== job.dataset_id)
     throw Error('invalid_provider_identity');
   const active = ['READY', 'RUNNING', 'ABORTING', 'TIMING-OUT'].includes(r.status);
   if (!active && !['SUCCEEDED', 'FAILED', 'TIMED-OUT', 'ABORTED'].includes(r.status))
@@ -156,6 +161,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
     if(job.requested_since && (r.status==='RUNNING'||r.status==='READY'||(!active&&recent&&Number.isFinite(finished)))) pending?.(job.id);
     return false;
   }
+  const door=isDoor(job);
   const price = collectionPrice(r, job.price_probe);
   const { cost, events } = price;
   const ok = r.status === 'SUCCEEDED';
@@ -164,12 +170,13 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
   let datasetItems: number | null = null;
   let waiting: string | null = null;
   if (ok && cost !== null && cost <= job.hold_micros &&
-      (Object.hasOwn(events, 'apify-actor-start') || Object.hasOwn(events, 'apify-default-dataset-item'))) {
+      (door || Object.hasOwn(events, 'apify-actor-start') || Object.hasOwn(events, 'apify-default-dataset-item'))) {
     const meta = (await apify('datasets/' + job.dataset_id)).data;
     if (meta?.id === job.dataset_id && meta.actRunId === job.provider_id &&
         Number.isSafeInteger(meta.itemCount) && meta.itemCount >= 0) datasetItems = meta.itemCount;
     if (datasetItems === null || events['apify-actor-start'] !== 1 ||
-        (events['apify-default-dataset-item'] ?? 0) !== datasetItems) {
+        (events[door?'result':'apify-default-dataset-item'] ?? 0) !== datasetItems ||
+        (door && Object.keys(events).some(k=>!['apify-actor-start','result'].includes(k)&&events[k]>0))) {
       waiting = 'unconfirmed_dataset_count';
     } else if (receiptAge < 30000 &&
         (job.price_probe?.signature !== price.signature || job.price_probe?.datasetItems !== datasetItems)) {
@@ -199,6 +206,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
     job.requested_since &&
     (!Number.isFinite(started) || started - job.lookback_hours * 3600000 > job.requested_since.getTime());
   const partial =
+    (door && (r.buildId!==doorBuild || !Number.isFinite(started) || started>finished)) ||
     typeof r.statusMessage === 'string' &&
     /partial|truncat|timed? out|time limit|charge limit|budget (?:reached|exceeded)|stopped early/i.test(
       r.statusMessage,
@@ -254,7 +262,9 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
 async function page(job: Job) {
   // A page can contain data from every group. Keep the settled charge, but
   // stop before the dataset GET if even one request scope is unsupported.
-  if(!job.source_snapshot.length || job.source_snapshot.some(s=>s.scope!==watchScope)){
+  const door=isDoor(job);
+  if(!job.source_snapshot.length || job.source_snapshot.some(s=>s.scope!==(door?doorScope:watchScope)) ||
+     (door && (job.build_ref!==doorBuild || !job.requested_since || job.error_code==='collection_coverage_uncertain'))){
     return transaction(async db=>{
       await lockSettings(db,job.workspace_id);
       const held=await db.query(`UPDATE intelligence_runs SET status='completed',error_code='unsupported_collection_scope',
@@ -269,13 +279,15 @@ async function page(job: Job) {
     });
   }
   const offset = Number(job.item_offset),
-    limit = Math.min(100, 500 - offset);
+    limit = Math.min(door?320:100, 500 - offset);
   const result = await apify(
     `datasets/${job.dataset_id}/items?format=json&clean=false&offset=${offset}&limit=${limit}`,
     undefined,
     true,
   );
-  const { rows, total } = result;
+  const { total } = result;
+  let rows=result.rows;
+  if(door&&(offset!==0||total>320))throw Error('invalid_dataset');
   // Unfiltered rows and the provider pagination receipt must agree across
   // every page. A short, repeated or changing page cannot close a window.
   if (
@@ -292,10 +304,22 @@ async function page(job: Job) {
   // Source access flags commit with the offset and persist across page leases.
   let log:string|undefined;
   const blocked=new Set<string>();
-  let verified=offset>0 || total===0;
+  const invalid=new Set<string>(),quiet=new Set<string>();
+  let verified=!door&&(offset>0 || total===0);
   for(let read=0;!verified && read<2;read++) {
     if(read) await new Promise(resolve=>setTimeout(resolve,500));
     log=await readRunLog(job.provider_id).catch(()=>undefined);
+    if(door){
+      const check=doorReceipt(log??'',job.source_snapshot,rows,job.depth);
+      for(const id of check.blocked)blocked.add(id);
+      if(check.complete){
+        verified=true;
+        rows=check.rows;
+        for(const id of check.invalid)invalid.add(id);
+        for(const id of check.quiet)quiet.add(id);
+      }
+      continue;
+    }
     const check=inspectAccessLog(log??'',job,total);
     for(const id of check.blocked) blocked.add(id);
     verified=check.complete;
@@ -330,8 +354,8 @@ async function page(job: Job) {
       (
         await db.query(
           `SELECT id,url FROM intelligence_sources WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL
-    AND approved_until>now() AND last_dispatch_at=(SELECT created_at FROM intelligence_runs WHERE id=$2) FOR SHARE`,
-          [job.workspace_id, job.id],
+    AND (thedoor_approved_at IS NOT NULL)=$3 AND approved_until>now() AND last_dispatch_at=(SELECT created_at FROM intelligence_runs WHERE id=$2) FOR SHARE`,
+          [job.workspace_id, job.id,door],
         )
       ).rows
         .filter((g) => job.source_snapshot.some((s) => s.id === g.id && s.url === g.url))
@@ -357,7 +381,7 @@ async function page(job: Job) {
       control: settings.previous_pair && !settings.pilot_reviewed_at ? settings.cohort_controls?.[source.id] : null,
       matched: false,
       skipped: 0,
-      uncertain: false,
+      uncertain: invalid.has(source.id),
     }));
     let imported = 0,
       newPosts = 0,
@@ -381,7 +405,7 @@ async function page(job: Job) {
         continue;
       }
       if (
-        c.access || raw.groupPrivacy !== 'Public group' ||
+        c.access || invalid.has(source.id) || (!door && raw.groupPrivacy !== 'Public group') ||
         raw.error ||
         raw.errorMessage ||
         raw.ok === false ||
@@ -519,7 +543,7 @@ async function page(job: Job) {
       // Grant one deferred fresh watch after a narrowly identified photo gap.
       // Missing text, access errors, lost pages or an old known thread alone
       // cannot qualify. Do not carry this right into observations or pilots.
-      if (settings.pilot_reviewed_at && settings.adaptive && job.requested_since && !partial) {
+      if (!door && settings.pilot_reviewed_at && settings.adaptive && job.requested_since && !partial) {
         await db.query(`UPDATE intelligence_run_sources x SET recovery_after=
           now()+greatest(35,x.cadence_minutes)*interval '1 minute'
           FROM intelligence_sources g,intelligence_spend sp
@@ -534,6 +558,19 @@ async function page(job: Job) {
               SELECT 1 FROM intelligence_opportunities o WHERE o.workspace_id=$3 AND o.canonical_post_id=ANY(x.photo_ids)
             )`,[job.id,job.spend_id,job.workspace_id,job.depth]);
       }
+      // Only an attributed, completed older sample keeps its regular next
+      // slot. Never close the empty window or issue a legacy recovery token.
+      const continuing:string[]=[];
+      if(door && !partial && !job.error_code && quiet.size){
+        const ok=await db.query(`SELECT x.source_id FROM intelligence_run_sources x
+          JOIN intelligence_sources g ON g.id=x.source_id
+          WHERE x.run_id=$1 AND x.source_id=ANY($2::uuid[]) AND x.coverage='empty'
+          AND x.cadence_minutes=25 AND g.coverage_hold IS NULL AND x.recovery_of IS NULL
+          AND NOT EXISTS(SELECT 1 FROM intelligence_opportunities o WHERE o.source_id=g.id
+            AND o.workspace_id=g.workspace_id AND o.time_verified AND o.posted_at BETWEEN x.since_at AND $3)`,
+            [job.id,[...quiet],job.created_at]);
+        continuing.push(...ok.rows.map(r=>r.source_id));
+      }
       // Isolate bad receipts without changing grants or erasing prior watermarks.
       // Unknown attribution or batch truncation affects every member.
       if (independent) {
@@ -543,8 +580,8 @@ async function page(job: Job) {
           FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
           WHERE x.run_id=$1 AND g.workspace_id=r.workspace_id AND g.id=x.source_id
             AND g.last_dispatch_at=r.created_at
-            AND (x.recovery_of IS NOT NULL OR $2 OR x.coverage NOT IN ('covered','limited') OR (x.coverage='limited' AND r.depth>=100))`,
-          [job.id,partial]);
+            AND NOT (g.id=ANY($3::uuid[])) AND (x.recovery_of IS NOT NULL OR $2 OR x.coverage NOT IN ('covered','limited') OR (x.coverage='limited' AND r.depth>=100))`,
+          [job.id,partial,continuing]);
       }
       // A successful but clipped result calls for one deeper window soon.
       // Never accelerate a provider failure, charge warning or max-depth run.
@@ -581,12 +618,12 @@ async function page(job: Job) {
         total,
       ],
     );
-    if (done && log && warning && independent) await applyEmptyEvidence(db,job,log,settled);
+    if (!door && done && log && warning && independent) await applyEmptyEvidence(db,job,log,settled);
     return !done;
   });
   // Zero-row runs have no import log. Close billing first, then check
   // just this settled run even on the receipt and second-batch paths.
-  if (!more && total===0 && job.requested_since)
+  if (!door && !more && total===0 && job.requested_since)
     await reviewEmptyReceipt(job.id).catch(()=>console.warn('Empty receipt review unavailable. Source hold preserved.'));
   const sample=job.source_snapshot[0];
   if(!more&&sample?.trailingPages===10&&sample.controlRun){
@@ -633,7 +670,7 @@ export async function collect(resume?:string,pending?:(id:string)=>void,dispatch
         dispatch?.started(job);
         const targets=job.source_snapshot.map(({url,scope})=>({url,scope}));
         const r = await startCollection(targets, windowFor(job) ?? job.lookback_hours);
-        if ((r?.actId && r.actId !== MEMO_ACTOR_ID) || !providerId(r?.id) || !providerId(r?.defaultDatasetId))
+        if (((isDoor(job)||r?.actId) && r.actId !== actorFor(job)) || !providerId(r?.id) || !providerId(r?.defaultDatasetId))
           throw Error('invalid_provider_identity');
         await getDatabasePool().query(
           `UPDATE intelligence_runs SET provider_id=$2,dataset_id=$3,status='running',

@@ -3,7 +3,8 @@ import {getOptionalDashboardContext} from '@/lib/dashboard/data';
 import {AssistantError,json} from '@/lib/assistant/config';
 import {body,checkOrigin,endpoint,limitRequest} from '@/lib/assistant/http';
 import {workspace,changeBudget,saveSettings,source,updateOpportunity,prospect,searchProspects,salesEvent,authorizeSource,resumeProvider,confirmQuiet} from '@/lib/intelligence/service';
-import {statuses} from '@/lib/intelligence/contract';
+import {statuses,doorScope} from '@/lib/intelligence/contract';
+import {selectedScope} from '@/lib/intelligence/thedoor';
 import {manageGrok} from '@/lib/intelligence/grok-delivery';
 import {replaceCore} from '@/lib/intelligence/core-import';
 import {authorizeGroups} from '@/lib/intelligence/group-approval';
@@ -16,6 +17,8 @@ export async function GET(request:Request){return endpoint(async()=>{const c=awa
  if(p.has('search'))return json({prospects:await searchProspects(c,(p.get('search')||'').slice(0,120))});
  const page=z.coerce.number().int().min(1).max(10000).parse(p.get('page')||1),filter=z.enum(['active','all','irrelevant','failed',...statuses]).parse(p.get('filter')||'active'),id=p.get('opportunity');return json(await workspace(c,page,filter,id?z.uuid().parse(id):undefined));});}
 export async function POST(request:Request){return endpoint(async()=>{checkOrigin(request,true);const c=await context();await limitRequest(request,'intelligence-write',30);const v=await body(request,request.headers.get('x-core-list')==='1'?1500000:20000);
+ if(selectedScope()===doorScope&&['startBatchPilot','startCohort','startObservation','confirmQuiet'].includes(String(v.operation)))
+   throw new AssistantError('invalid_approval','Legacy approvals and quiet confirmations are unavailable for TheDoor.',409);
  if(v.operation==='grok')return json(await manageGrok(c,v.connection));
  if(v.operation==='replaceCore')await replaceCore(c,v);
  else if(v.operation==='budget')await changeBudget(c,v);

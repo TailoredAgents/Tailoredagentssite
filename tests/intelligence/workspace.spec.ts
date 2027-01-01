@@ -35,9 +35,10 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await page.getByText('Replace watchlist from core research',{exact:true}).click();
  await page.getByText('Review permission and scheduling',{exact:true}).click();
  await expect(page.getByLabel(/I authorize paid collection/)).not.toBeChecked();
- const scope=page.getByLabel(/I verified this group is public.*Posts-only approval is insufficient/);
+ const door=process.env.LEAD_INTELLIGENCE_PROVIDER==='thedoor';
+ const scope=page.getByLabel(door?/I verified current public access.*TheDoor commercially/:/I verified this group is public.*Posts-only approval is insufficient/);
  await expect(scope).not.toBeChecked();
- await expect(scope).toHaveAttribute('value','posts_and_permitted_comments');
+ await expect(scope).toHaveAttribute('value',door?'thedoor_public_posts_with_metadata':'posts_and_permitted_comments');
  await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect and qualify posts automatically')).not.toBeChecked();await expect(page.getByLabel('Monthly allowance ($)')).toHaveValue('50');await expect(page.getByLabel(/Use adaptive scheduling/)).toBeChecked();await page.getByLabel(/Use adaptive scheduling/).uncheck();await page.getByLabel('Collect every').selectOption('30');await page.getByRole('button',{name:'Save settings',exact:true}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
  await page.reload();await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect every')).toHaveValue('30');
  const bot=page.getByRole('region',{name:'Grok Bot connection'});
@@ -66,7 +67,7 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await expect(page.getByText('Server worker switch is off',{exact:true}).first()).toBeVisible();
  await expect(page.getByRole('heading',{name:'Adaptive collection capacity'})).toBeVisible();
  await expect(page.getByText('No approved groups to model',{exact:true})).toBeVisible();
- await expect(page.getByText('1 batch · $0.083 in maximum holds',{exact:true})).toBeVisible();
+ await expect(page.getByText(door?'1 batch · $0.0545 in maximum holds':'1 batch · $0.083 in maximum holds',{exact:true})).toBeVisible();
  await expect(page.getByText(/54 starts/)).toBeVisible();
  await expect(page.getByText(/Grok is disconnected.*No messages are sent to Grok/)).toBeVisible();
  await expect(page.getByText(/provider may omit replies or skip older posts/i)).toBeVisible();
@@ -170,6 +171,15 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
    SELECT id,$2,now() FROM scans`,[ws,src]);
  await page.reload();
  await page.getByRole('button',{name:'Settings & activity',exact:true}).click();
+ if(door){
+   // The legacy pilot and observation controls are specific to Memo23.
+   await expect(page.getByRole('button',{name:'Start the paid two-group test'})).toHaveCount(0);
+   await page.getByRole('button',{name:'Public groups',exact:true}).click();
+   await expect(page.getByText('Other provider · approval needed',{exact:true})).toHaveCount(2);
+   await expect(page.getByText(/TheDoor · Public posts only/)).toBeVisible();
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+   return;
+ }
  const pair=page.getByRole('heading',{name:'Test two groups together'}).locator('..');
  await expect(pair.getByRole('listitem')).toHaveCount(2);
  await expect(pair.getByRole('button',{name:'Start the paid two-group test'})).toBeEnabled();

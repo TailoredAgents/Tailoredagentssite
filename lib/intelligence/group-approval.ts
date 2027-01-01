@@ -13,12 +13,13 @@ import {inspectAccessLog} from './access-log';
 import {readRunLog} from './provider';
 import {approvedAddress,receiptUrl,reservedAddresses,verifiedName} from './source-alias';
 import {numericAlias} from './research-pool';
-import {watchScope} from './contract';
+import {watchScope,doorScope} from './contract';
+import {numericGroup,selectedScope} from './thedoor';
 
 const schema=z.strictObject({
   operation:z.literal('authorizeGroups'),revision:z.uuid(),until:z.iso.datetime({offset:true}),
   reference:z.string().trim().min(5).max(240),publicAndAuthorized:z.literal(true),
-  scope:z.literal(watchScope),approvePaidCollection:z.literal(true),verifiedDistinct:z.literal(true),
+  scope:z.enum([watchScope,doorScope]),approvePaidCollection:z.literal(true),verifiedDistinct:z.literal(true),
   freshOnly:z.literal(true).optional(),
   groups:z.array(z.strictObject({
     name:z.string().trim().min(1).max(100),tier:z.enum(['fast','standard','slow']),
@@ -35,6 +36,9 @@ const excluded=new Set([numericAlias,...reservedAddresses]);
 
 export async function authorizeGroups(c:DashboardContext,input:unknown){
   const v=schema.parse(input),ws=c.workspace.id;
+  const door=v.scope===doorScope;
+  if(v.scope!==selectedScope()||(door&&(v.freshOnly||v.groups.some(g=>g.previous||!numericGroup(g.url)))))
+    throw new AssistantError('invalid_approval','Use new numeric groups only for this provider. Review existing approvals individually.',400);
   const names=new Set(v.groups.map(g=>key(g.name))),urls=new Set(v.groups.map(g=>g.url));
   if(names.size!==v.groups.length || urls.size!==v.groups.length || v.groups.some(g=>excluded.has(g.url)||(!g.previous&&verifiedName(g.url))))throw conflict();
   const renewals=v.groups.flatMap(g=>g.previous?[g.previous]:[]);
@@ -94,9 +98,9 @@ export async function authorizeGroups(c:DashboardContext,input:unknown){
       const saved=v.freshOnly?await db.query(`UPDATE intelligence_sources SET watch_opened_at=now(),next_due_at=now()
         WHERE id=$1 AND workspace_id=$2 AND enabled AND tier=$3 AND approved_until>clock_timestamp()
         AND date_trunc('milliseconds',approved_until)=$4::timestamptz AND archived_at IS NULL`,[id,ws,g.tier,v.until]):
-        await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$3,approval_ref=$4,approved_until=$5,
+        await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$3,approval_ref=$4,approved_until=$5,thedoor_approved_at=CASE WHEN $7 THEN now() END,
         watch_opened_at=now(),next_due_at=now() WHERE id=$1 AND workspace_id=$2 AND (NOT enabled OR ($6 AND tier=$3 AND date_trunc('milliseconds',approved_until)=$5::timestamptz))
-        AND archived_at IS NULL AND $5::timestamptz>clock_timestamp()`,[id,ws,g.tier,v.reference,v.until,!!g.previous&&verifiedName(g.url)]);
+        AND archived_at IS NULL AND $5::timestamptz>clock_timestamp()`,[id,ws,g.tier,v.reference,v.until,!!g.previous&&verifiedName(g.url),door]);
       if(saved.rowCount!==1)throw conflict();
       await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:v.freshOnly?'intelligence.fresh_window':'intelligence.source_authorized',
         targetType:'intelligence_source',targetId:id,metadata:{...g,batch,scope:v.scope,until:v.until,reference:v.reference,

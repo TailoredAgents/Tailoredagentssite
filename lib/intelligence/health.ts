@@ -1,3 +1,4 @@
+import {grantCondition} from './thedoor';
 import type { PoolClient } from 'pg';
 import { recoverable } from './recovery';
 import { holidayActive, holidayPeriod } from './holiday';
@@ -106,7 +107,7 @@ export async function readHealth(
   ).rows[0];
   const enabledSources = (
     await db.query(
-      'SELECT id FROM intelligence_sources WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()',
+      `SELECT id FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now() AND ${grantCondition('g')}`,
       [ws],
     )
   ).rows.map((r) => r.id as string);
@@ -159,7 +160,7 @@ export async function readHealth(
  (SELECT CASE WHEN e.access_issue THEN 'access' WHEN r.error_code='provider_log_unverified' THEN 'unverified' END
     FROM intelligence_run_sources e JOIN intelligence_runs r ON r.id=e.run_id
     WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) log_hold,
- CASE WHEN g.enabled AND g.approved_until>now() AND g.coverage_hold IS NOT NULL AND ${recoverable('g',true)}
+ CASE WHEN g.thedoor_approved_at IS NULL AND g.enabled AND g.approved_until>now() AND g.coverage_hold IS NOT NULL AND ${recoverable('g',true)}
    THEN (SELECT x.recovery_after FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
          WHERE x.source_id=g.id AND x.run_id=g.coverage_hold AND r.created_at=g.last_dispatch_at
            AND x.recovery_after<g.approved_until) END recovery_at,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,
@@ -174,7 +175,9 @@ export async function readHealth(
  count(x.gap_from) gaps,max(r.created_at) FILTER(WHERE x.gap_from IS NOT NULL) last_gap_at,
  (array_agg(x.gap_from ORDER BY r.created_at DESC) FILTER(WHERE x.gap_from IS NOT NULL))[1] gap_from,
  (array_agg(x.since_at ORDER BY r.created_at DESC) FILTER(WHERE x.gap_from IS NOT NULL))[1] gap_to,
- max(x.covered_at) covered_at,(array_agg(coalesce(x.coverage,r.error_code,r.status) ORDER BY r.created_at DESC))[1] coverage
+ max(x.covered_at) FILTER(WHERE g.thedoor_approved_at IS NULL OR r.created_at>=g.thedoor_approved_at) covered_at,
+ (array_agg(coalesce(x.coverage,r.error_code,r.status) ORDER BY r.created_at DESC)
+    FILTER(WHERE g.thedoor_approved_at IS NULL OR r.created_at>=g.thedoor_approved_at))[1] coverage
  FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id AND r.workspace_id=g.workspace_id WHERE x.source_id=g.id) latest ON true
  LEFT JOIN LATERAL(SELECT count(*) FILTER(WHERE x.coverage='covered') covered,count(*) scans,sum(x.returned) returned,sum(x.new_posts) new_posts,sum(x.duplicate_posts) duplicates,sum(x.rejected) rejected_rows,sum(x.skipped) skipped
  FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id AND r.workspace_id=g.workspace_id WHERE x.source_id=g.id AND r.created_at>=now()-interval '7 days') sc ON true
