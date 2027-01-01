@@ -1582,6 +1582,47 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          expect(fixture.start).toHaveBeenCalledTimes(1);
        } finally {vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
      });
+     it.each(['closed','clean','login','overlap','wrong id','wrong link','missing page','private','extra error','different reload','prior','unknown status'])('isolates a closed sample from a quarantined sibling (%s)',async mode=>{
+       vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+       try {
+         await db.query("UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1",[randomUUID()]);
+         const old=await state(),bad=group.replace('12345','789123'),later=group.replace('12345','654321');
+         for(const [url,name] of [[bad,'Rejected'],[later,'Interleaved']])
+           await db.query("INSERT INTO intelligence_sources (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at,checkpoint_at) VALUES($1,$2,$3,$4,true,'standard','synthetic',now()+interval '4 hours',now(),now(),now()-interval '8 hours')",[randomUUID(),ws,url,name]);
+         const stop='Hit 5 consecutive pages outside the requested window (newer than 1 hour). Stopping pagination.';
+         const page=(id:string,n:number)=>['fetching page for '+id+' with cursor: '+(n?'cursor000'+n:'null'),'Page payload length: 587655 (Processing: 1) fetched in 500 ms','Page parsed into 4 lines'];
+         const pages=(id:string,n:number)=>Array.from({length:n},(_,i)=>page(id,i)).flat();
+         const sample=(id:string)=>filteredLog(id).split('\n')[1].split(' [GROUP_FEED] ')[1];
+         const pair=['Feed page request failed: The internal HTTP library has thrown an error:; retrying','Feed page retry failed: fallback returned an HTML error page instead of the feed'];
+         const tail=['Request failed: Both connections failed (last: fallback returned an HTML error page instead of the feed)','Retrying...','Reloading the group page on the new connection...','Read the group page for '+(mode==='different reload'?otherGroup:bad)+'.','Group page reloaded; retrying from the same position.'];
+         const lines=[...pages('123456',6),stop,'Waiting for final 1 items to push for group 123456...',
+           ...pages('12345',mode==='missing page'?4:5),...(mode==='overlap'?pair:[]),stop,sample('12345'),
+           page('789123',0)[0],...pages('654321',5),...(mode==='clean'||mode==='overlap'?[]:pair),stop,sample('654321'),
+           ...(mode==='clean'?[]:[...pair,...pair,...tail]),...page('789123',0).slice(1).map(l=>mode==='clean'?l:l.replace('Processing: 1','Processing: 2')),
+           ...pages('789123',6).slice(3),stop,'Waiting for final 1 items to push for group 789123...',
+           ...(mode==='login'?['login wall']:mode==='extra error'?['unknown error']:[])];
+         const log=filteredLog().replace(/^\S+/,new Date(Date.now()-2000).toISOString()).replace(/^.*fetched 15 .*$/m,lines.map((l,i)=>new Date(Date.now()-1000+i).toISOString()+' [GROUP_FEED] '+l).join('\n'))
+           .replace('1/1','4/4').replace('count: 0','count: 2').replace('[MAIN] zeroReason=filtered_out','✓ 2 row(s) delivered.');
+         await emptyScan(1,log,[returned()[1],{...story(),inputUrl:bad,facebookUrl:bad,facebookId:mode==='wrong id'?'12345':'789123',
+           legacyId:'888',url:(mode==='wrong link'?group:bad)+'posts/888/',groupPrivacy:mode==='private'?'Private group':null,
+           statusMessage:mode==='unknown status'?'unresolved':undefined}]);
+         if(mode==='prior'){
+           await db.query("UPDATE intelligence_run_sources SET recovery_after=NULL,empty_review=NULL,filtered_latest=NULL,empty_step=NULL WHERE coverage='empty'");
+           receiptLog.mockResolvedValueOnce(log);
+           await runIntelligenceWorker();
+         }
+         const h=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+         const resumes=mode==='closed'||mode==='clean';
+         expect(h.groups.find((g:{id:string})=>g.id===src.id)?.recoveryAt).toEqual(resumes?expect.any(String):null);
+         expect(h.groups.find((g:{name:string})=>g.name==='Interleaved')?.recoveryAt).toEqual(mode==='clean'?expect.any(String):null);
+         expect(h.groups.find((g:{name:string})=>g.name==='Rejected')?.recoveryAt).toBeNull();
+         expect(h.latestCovered).toBe(mode==='login'?0:1);
+         expect(h.schedulableGroups).toBe(h.latestCovered+(resumes?1:0)+(mode==='clean'?1:0));
+         expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+         expect(fixture.start).toHaveBeenCalledTimes(1);
+         expect(fixture.qualify).toHaveBeenCalledTimes(mode==='login'?0:1);
+       } finally {vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
+     });
      it.each(['clean','pending','changed','unknown rejection','no target'])('regular watch isolates mixed batch evidence (%s)',async mode=>{
        vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
        try {

@@ -332,6 +332,7 @@ async function page(job: Job) {
       added: 0,
       duplicates: 0,
       invalid: 0,
+      missingPrivacy: 0,
       missingText: 0,
       access: blocked.has(source.id) || !!boundaries.get(source.id)?.access_issue,
       photos: [] as string[],
@@ -371,6 +372,16 @@ async function page(job: Job) {
         raw._sample === true ||
         raw._uncharged === true
       ) {
+        // Missing visibility always quarantines this item. Only a fully
+        // matched numeric identity can isolate it from an older-only peer.
+        if (!c.access && raw.groupPrivacy===null && !raw.error && !raw.errorMessage &&
+            !raw.statusMessage && raw.ok!==false && !raw._sample && !raw._uncharged &&
+            raw.inputUrl===source.url && raw.facebookUrl===source.url &&
+            raw.facebookId===source.url.split('/')[4] && typeof raw.legacyId==='string') {
+          try {
+            if(canonicalPostId(postIdentity(raw,source.url).key)===raw.legacyId)c.missingPrivacy++;
+          } catch { /* A conflicting link cannot isolate the rejection. */ }
+        }
         if (raw.groupPrivacy && raw.groupPrivacy !== 'Public group') {
           authorized.delete(source.id);
           await db.query(
@@ -461,7 +472,7 @@ async function page(job: Job) {
       job.error_code === 'collection_coverage_uncertain' ||
       job.error_code === 'unattributed_rows';
     let warning = orphan ? 'unattributed_rows' : partial ? 'collection_coverage_uncertain' : null;
-    let settled: {source_id:string;coverage:string;returned:number}[] | undefined;
+    let settled: Parameters<typeof applyEmptyEvidence>[3];
     if (done) {
       const receipts = await db.query(
         `UPDATE intelligence_run_sources SET coverage=CASE
@@ -474,6 +485,13 @@ async function page(job: Job) {
       );
       const covered = receipts.rows.filter((r) => r.coverage === 'covered').map((r) => r.source_id);
       if(independent && !partial && covered.length===sources.length-1)settled=receipts.rows;
+      if(independent && !partial && offset===0 && authorized.size===sources.length &&
+         counters.every(c=>!c.access && !c.skipped && !c.uncertain && c.returned<job.depth &&
+           c.invalid===c.missingPrivacy && !c.outside) &&
+         counters.filter(c=>c.invalid>0).length===1) {
+        const isolated=counters.find(c=>c.invalid===1);
+        if(isolated?.returned===1)settled=receipts.rows.map(r=>({...r,quarantined:r.source_id===isolated.source.id}));
+      }
       if (receipts.rows.some((r) => r.coverage === 'invalid')) warning = 'some_rows_rejected';
       else if (!warning && covered.length !== sources.length) warning = 'collection_coverage_uncertain';
       await db.query(

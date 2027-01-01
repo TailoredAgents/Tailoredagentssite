@@ -12,7 +12,7 @@ import {openingIncident,resolvedOpening,singleOpeningFrom} from './resolved-open
 
 // Inspect only the latest held receipt within this ongoing authorization.
 // No speculative replay of failed, partial, observation or old pilot work.
-export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'opening'='automatic') => {
+export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'opening'|'isolated'='automatic') => {
   const renewal=mode==='renewal',timing=mode==='timing';
   return `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
@@ -55,6 +55,11 @@ export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'
    -- Never transfer a warning between sources. In regular monitoring the
    -- complete log must also match the exact blocked set in recordEvidence.
    AND (r.error_code='collection_coverage_uncertain' OR
+     (${mode==='isolated'} AND r.error_code='some_rows_rejected' AND x.cadence_minutes=25
+       AND g.checkpoint_at IS NOT NULL AND r.dataset_total>0 AND NOT EXISTS (
+         SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND
+           (sib.access_issue OR sib.skipped<>0 OR sib.coverage IS NULL OR
+            sib.coverage NOT IN ('covered','empty','invalid')))) OR
      (NOT ${renewal} AND r.error_code='some_rows_rejected' AND r.dataset_total>0
        AND EXISTS (SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND sib.access_issue)
        AND NOT EXISTS (SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND
@@ -180,7 +185,7 @@ async function reviewOpeningIncident(){
 
 type Settlement=Parameters<typeof settledSibling>[2];
 export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_id:string;workspace_id:string},log:string,settled?:Settlement) {
-    const rows=(await db.query(filteredCandidates()+`
+    const rows=(await db.query(filteredCandidates(settled?.some(c=>c.quarantined)?'isolated':'automatic')+`
       AND r.id=$1 AND r.provider_id=$2 AND r.workspace_id=$3 ORDER BY g.id FOR UPDATE OF g,x`,
       [run.id,run.provider_id,run.workspace_id])).rows;
     await recordEvidence(db,rows,log,false,settled);
@@ -214,10 +219,11 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
     }
     for(const row of rows) {
       const original=filteredWindow(resolved||log,row);
-      const sibling=settled && rows.length===1 && row.cadence_minutes===25 && row.checkpoint_at &&
-        !row.warned.length && !row.missing && original.kind==='unproven'
+      const isolated=settled?.some(c=>c.quarantined);
+      const sibling=settled && row.cadence_minutes===25 && row.checkpoint_at &&
+        !row.warned.length && !row.missing && (isolated || (rows.length===1 && original.kind==='unproven'))
         ? settledSibling(log,row,settled) : undefined;
-      const evidence=sibling?.sample??original;
+      const evidence=sibling?.sample??(isolated && original.kind==='filtered'?{kind:'unproven' as const}:original);
       // Only a newly dispatched regular watch can issue its next appointment.
       // A recovered opening timeout gets an extra interval. Unresolved
       // failures and spent owner-authorized one-offs cannot reach this path.
@@ -240,7 +246,8 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
         [row.id,row.source_id,reason,evidence.kind==='filtered'?evidence.latest:null,Math.min(2,row.step),delay]);
       if(sibling && result.rows[0]?.recovery_after)await insertAuditLog(db,{workspaceId:row.workspace_id,
         action:'intelligence.sibling_review',targetType:'intelligence_run',targetId:row.id,
-        metadata:{source:row.source_id,build:row.build,pages:sibling.pages,coverage:'empty',decision:'next_window'}});
+        metadata:{source:row.source_id,build:row.build,pages:sibling.pages,coverage:'empty',decision:'next_window',
+          proof:isolated?'closed_before_quarantine':'resolved_decode'}});
       if (result.rows[0]?.recovery_after) await db.query(`UPDATE intelligence_sources
         SET next_due_at=greatest(next_due_at,$3::timestamptz)
         WHERE id=$1 AND coverage_hold=$2 AND approved_until>$3`,

@@ -16,6 +16,8 @@ One exception for a resolved decoding retry applies only inside the final import
 
 The audit entry `intelligence.sibling_review` records the source, run, build and page count. The original result stays empty with the same checkpoint. Only a future authorized check can establish fresh coverage. The worker cannot apply this exception when re-reading old receipts or renewing a grant.
 
+For a single rejected item with a null public status, the worker keeps that source on hold. Isolation requires its numeric group ID, both input addresses, direct post URL and post ID to agree. All group identities and page totals must reconcile in one complete, paid import. A different previously covered group with an exact five-page, 15-post older sample may retain a regular appointment. An HTTP fallback sequence qualifies only if the sample closed before the first error and the named reload of the rejected group reconciles the sole remaining page. Overlapping or unresolved failures, access warnings and conflicting identities prevent this exception. Audit proof `closed_before_quarantine` records the decision. There is no historical replay or coverage credit.
+
 ## Resolved opening timeout
 
 January 1, 2027. Pizzeria Owners of America hit two login screens. Zoho CRM Tips & Tricks timed out twice before loading, then returned five pages containing 15 older posts. Both remain held. The previous exception required two groups in one run, which excluded the single-group Zoho receipt.

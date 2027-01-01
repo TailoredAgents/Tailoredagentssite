@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Isolating a missing public status** — During [regular group checks](SOCIAL_ROLLOUT.md#regular-group-checks), a single rejected item with a missing privacy label stays quarantined. A previously covered group with an independent, completed older-only sample can keep its next appointment. The implementation preserves gaps, prior holds and alert safeguards. This is a source change. Check the live dashboard for current appointments.
+
 **January 1, 2027 · Shared group checks** — [Regular checks](SOCIAL_ROLLOUT.md#regular-group-checks) can keep one next appointment when a previously covered group returned only older posts and the single outstanding page for a different group reconciles after a decoding retry. This applies only during a new import. Historical holds and unverified intervals remain unchanged.
 
 **January 1, 2027 · Social Opportunities** — The ongoing Tailored Agents watch [targets 25 minutes day and night](SOCIAL_ROLLOUT.md#regular-group-checks). A future appointment and a verified read are separate measures. Existing permissions, unresolved holds, spending limits and private review settings remain in force. This describes the implementation. Check the live dashboard for actual timings.
