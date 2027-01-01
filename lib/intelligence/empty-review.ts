@@ -10,7 +10,9 @@ import {timingIncident,verifiedTiming} from './timing-incident';
 
 // Inspect only the latest held receipt within this ongoing authorization.
 // No speculative replay of failed, partial, observation or old pilot work.
-export const filteredCandidates = (renewal=false,timing=false) => `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
+export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'='automatic') => {
+  const renewal=mode==='renewal',timing=mode==='timing';
+  return `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
   x.since_at AS since, x.source_id, g.url, g.enabled,g.tier,x.cadence_minutes,
   r.source_snapshot, ARRAY(SELECT w.source_id FROM intelligence_run_sources w
@@ -29,7 +31,16 @@ export const filteredCandidates = (renewal=false,timing=false) => `SELECT r.id, 
  LEFT JOIN intelligence_run_sources prev ON prev.run_id=x.recovery_of AND prev.source_id=x.source_id
  WHERE s.enabled AND s.adaptive AND s.pilot_reviewed_at<=r.created_at AND s.provider_block IS NULL
    AND g.archived_at IS NULL AND g.last_dispatch_at=r.created_at
-   AND ${renewal ? `x.recovery_of IS NULL AND r.created_at<now() AND
+   AND ${mode==='fresh' ? `g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+     AND prev.recovery_after=g.watch_opened_at AND g.watch_opened_at<=r.created_at
+     AND prev.empty_review='filtered' AND prev.empty_step=1 AND prev.recovery_of IS NULL
+     AND NOT prev.access_issue AND prev.coverage='empty' AND x.empty_step IS NULL
+     AND r.created_at BETWEEN now()-interval '24 hours' AND now()-interval '3 hours'
+     AND r.build_ref IS NOT NULL AND r.dataset_total>0
+     AND NOT EXISTS (SELECT 1 FROM intelligence_run_sources part WHERE part.run_id=r.id
+       AND (part.coverage IS NULL OR part.coverage NOT IN ('covered','empty','invalid')
+         OR part.skipped<>0 OR part.rejected<>0 OR (part.coverage='invalid' AND NOT part.access_issue)))` :
+     renewal ? `x.recovery_of IS NULL AND r.created_at<now() AND
      ((NOT g.enabled AND g.approval_ref IS NULL AND g.approved_until IS NULL
        AND x.empty_review IS NULL AND r.error_code='collection_coverage_uncertain')
        OR (g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>now()
@@ -77,6 +88,7 @@ export const filteredCandidates = (renewal=false,timing=false) => `SELECT r.id, 
    AND x.control_matched IS NULL AND x.quiet_verified_at IS NULL AND x.since_at IS NOT NULL
    ${renewal||timing?'':'AND x.empty_review IS NULL'} AND x.recovery_after IS NULL
    AND (x.recovery_of IS NULL OR prev.empty_step IS NOT NULL)`;
+};
 
 export async function reviewEmptyReceipt(completedRun?:string) {
   const candidates=filteredCandidates();
@@ -102,7 +114,7 @@ export async function reviewEmptyReceipt(completedRun?:string) {
 async function reviewTimingIncident() {
   const ref=timingIncident();
   if (Date.now()<+ref.start || Date.now()>=+ref.end+4*3600000) return false;
-  const sql=filteredCandidates(false,true);
+  const sql=filteredCandidates('timing');
   const args=[ref.url,ref.start,ref.end,ref.runHash];
   const candidate=await getDatabasePool().query(sql,args);
   if(candidate.rowCount!==1)return false;

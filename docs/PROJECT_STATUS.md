@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · Owner-approved fresh windows** — [Existing watches](SOCIAL_ROLLOUT.md#one-additional-window) can receive a single prospective check after an older-only first recovery, subject to fresh owner approval and independently matched evidence. No groups are enabled by the release.
+
 **December 31, 2026 · HVAC receipt review** — The [one-run correction](SOCIAL_ROLLOUT.md#empty-results-at-settlement) can schedule a future check under existing permission after matching the original duration and older sample. Only a later clean window can establish current coverage.
 
 **December 31, 2026 · Provider timings** — [Empty results](SOCIAL_ROLLOUT.md#empty-results-at-settlement) distinguish exact page duration telemetry from access warnings. Previously recorded restrictions remain held for separate review.

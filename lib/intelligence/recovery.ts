@@ -17,8 +17,12 @@ export function recoverable(source: string, scheduled=false) {
     WHERE prior.source_id=${source}.id AND prior.run_id=${source}.coverage_hold
       AND prev.workspace_id=${source}.workspace_id AND prev.created_at=${source}.last_dispatch_at
       AND (${source}.watch_opened_at<=prev.created_at OR
-        (prior.coverage='empty' AND prior.recovery_of IS NULL AND prior.empty_review='filtered'
-          AND prior.recovery_after=${source}.watch_opened_at))
+        (prior.coverage='empty' AND prior.empty_review='filtered'
+          AND prior.recovery_after=${source}.watch_opened_at
+          AND (prior.recovery_of IS NULL OR (prior.empty_step=2 AND EXISTS (
+            SELECT 1 FROM audit_logs a WHERE a.workspace_id=prev.workspace_id
+              AND a.action='intelligence.fresh_window' AND a.target_id=prior.source_id::text
+              AND a.metadata->'previous'->>'provider'=prev.provider_id)))))
       AND prior.recovery_after<${source}.approved_until
       ${scheduled ? '' : 'AND prior.recovery_after<=now()'}
       AND prev.status='completed' AND prev.provider_status='SUCCEEDED'

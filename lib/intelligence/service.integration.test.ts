@@ -1603,6 +1603,56 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
        expect((await submit([exact],limits)).status).toBe(409);
        expect(fixture.start).toHaveBeenCalledTimes(1);
      });
+     it.each(['empty','covered','race','error','unassigned','wrong','login','unsettled','expired','not approved','different expiry','changed role'])('owner fresh window · %s',async kind=>{
+       await expired();
+       const until=new Date(Date.now()+86400000).toISOString();
+       receiptLog.mockResolvedValueOnce(filteredLog());
+       expect((await submit([prior()],{until})).status).toBe(200);
+       const sibling=group.replace('12345','345678'),blocked=group.replace('12345','555555');
+       for(const url of [sibling,blocked])await db.query(`INSERT INTO intelligence_sources
+         (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+         VALUES($1,$2,$3,$4,true,'standard','synthetic',now()+interval '10 hours',now(),now())`,
+         [randomUUID(),ws,url,url===sibling?'Active':'Blocked']);
+       const mixed=filteredLog().replace('1/1','3/3').replace('count: 0','count: 1')
+         .replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.')
+         .replace(/^(.*?\n)/,'$1'+new Date().toISOString()+' [GROUP_FEED] Group page request failed (primary login wall for '+blocked+'); retrying\n');
+       await emptyScan(2,mixed,[{...story(),inputUrl:sibling,url:sibling+'posts/992/'}]);
+       const delta="interval '4 hours'";
+       await db.query(`UPDATE intelligence_runs SET created_at=created_at-${delta}`);
+       await db.query(`UPDATE intelligence_run_sources SET recovery_after=recovery_after-${delta},since_at=since_at-${delta}`);
+       await db.query(`UPDATE intelligence_sources SET last_dispatch_at=last_dispatch_at-${delta},watch_opened_at=watch_opened_at-${delta}`);
+       await db.query(`UPDATE intelligence_settings SET pilot_reviewed_at=pilot_reviewed_at-${delta}`);
+       const old=await state(),log=mixed.replace(/^(\S+Z) /gm,(_,t)=>new Date(Date.parse(t)-4*3600000).toISOString()+' ');
+       const groupRow={...prior(),previous:{id:src.id,provider:'run10002'}};
+       if(kind==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+       if(kind==='expired')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 second' WHERE id=$1",[src.id]);
+       if(kind==='changed role')fixture.context=member;
+       const payload={freshOnly:kind!=='not approved'?true:undefined,until:kind==='different expiry'?new Date().toISOString():until};
+       receiptLog.mockReset().mockResolvedValue(kind==='login'?log.replaceAll(blocked,group):
+         kind==='wrong'?log.replace('Group 12345:','Group 88218:'):
+         kind==='unassigned'?log.replaceAll(blocked,'unknown'):
+         kind==='error'?log.replace('Crawl finished.','error decoding response body for url /api/graphql/; retrying'):log);
+       const ok=['empty','covered','race'].includes(kind);
+       const submitFresh=()=>submit([groupRow],payload);
+       const result=await Promise.all(kind==='race'?[submitFresh(),submitFresh()]:[submitFresh()]);
+       expect(result.map(r=>r.status).sort()).toEqual(kind==='race'?[200,409]:[ok?200:kind==='changed role'?403:409]);
+       fixture.context=owner;
+       expect(await state()).toEqual(old);
+       expect(fixture.start).toHaveBeenCalledTimes(2);
+       const health=async()=>(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+       expect(await health()).toMatchObject({latestCovered:1,schedulableGroups:ok?2:1});
+       expect((await db.query("SELECT id FROM audit_logs WHERE action='intelligence.fresh_window'")).rowCount).toBe(ok?1:0);
+       if(!ok)return;
+       expect((await submitFresh()).status).toBe(409);
+       receiptLog.mockReset();
+       if(kind==='covered')await emptyScan(3,filteredLog().split('\n').filter(l=>!l.includes('fetched')).join('\n')
+         .replace('count: 0','count: 1').replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.'),[story()]);
+       else await emptyScan(3);
+       await runIntelligenceWorker();
+       expect(fixture.start).toHaveBeenCalledTimes(3);
+       expect(await health()).toMatchObject({latestCovered:kind==='covered'?2:1,schedulableGroups:kind==='covered'?2:1});
+       if(kind==='empty')expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+     });
      it('preserves a gap and grants only one prospective check after a verified renewal',async()=>{
        await expired();
        const old=await state();

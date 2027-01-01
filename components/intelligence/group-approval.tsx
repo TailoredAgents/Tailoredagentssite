@@ -11,7 +11,7 @@ function preview(text:string,sources:Workspace['sources']) {
     const saved=sources.find(s=>s.url===url);
     const valid=name && name.length<=100 && approvedAddress(url) &&
       ['fast','standard','slow'].includes(tier) && !extra.length && !seen.has(url) &&
-      (saved ? saved.name===name && ((!saved.enabled && !saved.authorized)||(saved.enabled && saved.authorized && verifiedName(url) && saved.tier===tier)) && saved.coverageHeld && /^[a-zA-Z0-9]{5,40}$/.test(provider||'') : !provider && !verifiedName(url));
+      (saved ? saved.name===name && ((!saved.enabled && !saved.authorized)||(saved.enabled && saved.authorized && saved.tier===tier)) && saved.coverageHeld && /^[a-zA-Z0-9]{5,40}$/.test(provider||'') : !provider && !verifiedName(url));
     if(!valid)throw Error('Check row '+(i+1)+'. Use a new group or the exact saved name, address and last run for an empty result.');
     seen.add(url);
     return {name,url,tier,previous:saved?{id:saved.id,provider}:null};
@@ -27,6 +27,10 @@ export function GroupApproval({data,busy,action}:Props){
     if(text.trim())rows=preview(text,data.sources);
     if(rows.length>20)error='Review up to 20 groups at a time.';
   }catch(e){error=(e as Error).message;}
+  const active=rows.map(g=>data.sources.find(s=>s.id===g.previous?.id&&s.authorized&&s.enabled&&!verifiedName(s.url)));
+  const freshUntil=active.find(s=>s)?.approved_until;
+  if(freshUntil&&active.some(s=>s?.approved_until!==freshUntil))
+    error='Use a separate list for active numeric groups with the same expiry.';
   return <details className="intel-post">
     <summary>Approve a list of public groups</summary>
     <p>Paste up to 20 spreadsheet rows without a header. Use separate columns for the saved name, full numeric Facebook group URL, and tier (fast, standard or slow). For an eligible empty result, use the exact saved URL and include its last Apify run ID in a fourth column. A verified named group on hold keeps its existing tier and expiry when already authorized.</p>
@@ -38,18 +42,20 @@ export function GroupApproval({data,busy,action}:Props){
       if(busy)return;
       const fields=new FormData(e.currentTarget);
       const ok=await action({operation:'authorizeGroups',revision:data.settings.budget_revision,groups:rows,
-        reference:fields.get('reference'),until:new Date(String(fields.get('until'))).toISOString(),
+        reference:fields.get('reference'),until:freshUntil||new Date(String(fields.get('until'))).toISOString(),
+        ...(fields.has('fresh')?{freshOnly:true}:{}),
         verifiedDistinct:fields.has('distinct'),publicAndAuthorized:fields.has('rights'),approvePaidCollection:fields.has('paid')});
       if(ok){setText('');setNotice('Approved '+rows.length+' groups. Check Performance & health for actual coverage.');}
     }}>
       <ol>{rows.map(g=><li key={g.url}><strong>{g.name}</strong> · {g.tier} · {g.previous?'One fresh check after an unverified window':'New group'}<br/>{g.url}</li>)}</ol>
       <p>Existing gaps remain open. A paused group can resume regular monitoring only after a successful fresh check. Any conflict blocks the whole list.</p>
       <label>Permission reference for these groups<input name="reference" required minLength={5} maxLength={240}/></label>
-      <label>Permission expires (your local time)<input name="until" type="datetime-local" required/></label>
+      {freshUntil?<p><label><input type="checkbox" name="fresh" required/> Schedule one new window only after verifying the latest settled result sampled older posts. Keep existing permissions through {new Date(freshUntil).toLocaleString()}, speeds and earlier gaps. Another empty result stays held.</label></p>:
+        <label>Permission expires (your local time)<input name="until" type="datetime-local" required/></label>}
       <p><label><input type="checkbox" required name="distinct"/> I verified each exact group, normal public access, relevance and rules. None duplicate another group or bypass a restriction.</label></p>
       <p><label><input type="checkbox" required name="rights"/> Permission covers Memo23 collection of public posts and permitted comments, AI review and private Alex summaries for every group through this date.</label></p>
       <p><label><input type="checkbox" required name="paid"/> I approve paid checks for this list under the shared $12 Eastern daily and $250 monthly limits. Checks may start on the next scheduled pass.</label></p>
-      <button className="primary" disabled={busy}>Approve {rows.length} {rows.length===1?'group':'groups'} and schedule checks</button>
+      <button className="primary" disabled={busy}>{freshUntil?'Schedule one fresh check for':'Approve'} {rows.length} {rows.length===1?'group':'groups'}{freshUntil?'':' and schedule checks'}</button>
     </form>}
   </details>;
 }

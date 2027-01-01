@@ -1,5 +1,11 @@
 # Social Opportunities pilot preparation
 
+## One additional window
+
+In Public groups use the owner list form with the exact active numeric group name, URL, unchanged tier and latest Apify run in separate columns. Use one expiry per list. Confirm the specific one-check decision, current permissions, rules and billing. Check Performance & health for the result. Approval alone cannot establish coverage.
+
+The first owner-approved recovery must have returned only an older filtered sample for that source in a fully settled mixed batch. The owner can request a second prospective check 3–24 hours later. Review the complete log and reject unresolved errors, unknown identities and access warnings on the source. The server revalidates the last receipt under lock. This preserves the grant and checkpoint, records the decision, and opens a new window. The regular scheduler reserves spend. Duplicate submissions cannot issue a second lease. A clean result resumes ordinary monitoring. Another empty window stays held.
+
 ## Empty results at settlement
 
 The December 31 HVAC Business Owners Network receipt at 6:06 PM Eastern has a separate one-time review. Within four hours, the normal worker can match the exact run, source, settled charge, build, 429 ms duration and older filtered sample. Any conflicting warning, missing evidence or changed authority keeps the hold. The audit preserves the original decision. A match permits one future check after the original three-hour interval with normal reservations. The empty window, gap, checkpoint and spend history remain intact. Verify the next due time separately from latest coverage in Performance & health.
