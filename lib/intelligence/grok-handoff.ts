@@ -1,3 +1,4 @@
+import {grantCondition} from './thedoor';
 import { requesterDeclined } from './refusal';
 import 'server-only';
 import type { PoolClient } from 'pg';
@@ -67,14 +68,16 @@ const extendedSummary = `o.workspace_id='${grokWorkspace}' AND s.adaptive AND s.
          (length(o.author_id)>0 AND length(c->>'authorId')>0 AND c->>'authorId'<>o.author_id))
    ) END`;
 
-export const eligible = `SELECT o.workspace_id, o.id AS opportunity_id, o.evidence_version, o.event_at,
+export const eligible = () => `SELECT o.workspace_id, o.id AS opportunity_id, o.evidence_version, o.event_at,
   o.event_discovered_at AS discovered_at, o.reviewed_at,
   coalesce('comment:' || nullif(o.qualification->'assessment'->>'sourceCommentId',''),'post') AS signal_key
  FROM intelligence_opportunities o
  JOIN intelligence_settings s ON s.workspace_id=o.workspace_id AND s.enabled
  JOIN workspaces w ON w.id=o.workspace_id AND w.status='active'
  JOIN intelligence_sources g ON g.workspace_id=o.workspace_id AND g.id=o.source_id
- WHERE ($1::uuid IS NULL OR o.workspace_id=$1) AND g.enabled AND g.coverage_hold IS NULL AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+ WHERE ($1::uuid IS NULL OR o.workspace_id=$1) AND ${grantCondition('g')} AND g.enabled AND g.coverage_hold IS NULL AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+ AND (g.thedoor_approved_at IS NULL OR (o.created_at>=g.thedoor_approved_at AND o.event_at>=g.thedoor_approved_at
+   AND jsonb_array_length(o.comments)=0 AND o.qualification->'assessment'->>'sourceCommentId' IS NULL))
  AND NOT ${requesterDeclined} AND o.qualification_status='completed' AND o.status IN ('new','reviewing') AND o.canonical_post_id IS NOT NULL
  AND o.reviewed_at IS NOT NULL AND o.event_at<=now()
  AND CASE WHEN ${reviewed} THEN ${buyer}
@@ -96,7 +99,7 @@ export function reviewPacket(row:SignalRow) {
 }
 
 export async function reviewPreviews(db:Reader,ws:string,ids:string[]){
-  const rows=await db.query<SignalRow>(`WITH current_evidence AS (${eligible})
+  const rows=await db.query<SignalRow>(`WITH current_evidence AS (${eligible()})
     SELECT h.id,h.opportunity_id,h.signal_key,h.event_at,h.evidence_version,o.post_url,o.comments,o.qualification,o.score
     FROM current_evidence e JOIN intelligence_grok_handoffs h
       USING(workspace_id,opportunity_id,signal_key,evidence_version,event_at)
@@ -123,7 +126,7 @@ export async function prepareGrokHandoffs(db: Reader, receipt?: string) {
   const staged = await db.query(
     `INSERT INTO intelligence_grok_handoffs AS h
     (workspace_id,opportunity_id,evidence_version,event_at,discovered_at,reviewed_at,signal_key)
-    ${eligible}
+    ${eligible()}
     AND ($4::uuid IS NULL OR EXISTS (
       SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id
       WHERE r.id=$4 AND r.workspace_id=o.workspace_id AND x.source_id=o.source_id AND r.status='completed'
@@ -143,7 +146,7 @@ export async function prepareGrokHandoffs(db: Reader, receipt?: string) {
 // A staged count is neither a delivery nor permission to send externally.
 export async function grokStatus(db: Reader, ws: string) {
   const result = await db.query(
-    `WITH eligible AS (${eligible})
+    `WITH eligible AS (${eligible()})
     SELECT count(*) ready,
       (SELECT count(*) FROM intelligence_grok_receipts WHERE workspace_id=$1 AND delivered_at BETWEEN now()-interval '7 days' AND now()) delivered
     FROM eligible e JOIN intelligence_grok_handoffs h

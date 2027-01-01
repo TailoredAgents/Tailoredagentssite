@@ -1,4 +1,5 @@
 import 'server-only';
+import {doorRequest,selectedScope,type Target} from './thedoor';
 import {ACTOR,facebookUrl,qualification,postPurposes,watchScope,type Post} from './contract';
 import {ReviewFailure,reviewTransport} from './review-error';
 import {ApifyError} from './apify-error';
@@ -66,7 +67,7 @@ export async function apify(path:string,body?:unknown,pagination=false){
 
 export type AdaptiveCollection = {since:string;hours:number;depth:number;holdMicros:number;trailingPages?:10};
 
-type Target={url:string;scope:typeof watchScope};
+
 /** memo23 accepts integer hours. The exact checkpoint stays local for overlap detection. */
 export function memoRequest(targets:Target[], window:number|AdaptiveCollection=48){
  const adaptive=typeof window!=='number';
@@ -95,7 +96,9 @@ export function memoRequest(targets:Target[], window:number|AdaptiveCollection=4
  };
 }
 export async function startCollection(targets:Target[],window:number|AdaptiveCollection=48){
- const {path,input}=memoRequest(targets,window);
+ const scope=selectedScope();
+ if(targets.some(t=>t.scope!==scope)||scope!==watchScope&&typeof window==='number')throw Error('unsupported_collection_scope');
+ const {path,input}=scope===watchScope?memoRequest(targets,window):doorRequest(targets,window as AdaptiveCollection);
  const receipt=await apify(path,input);
  if(!receipt?.data?.id)throw new ApifyError(null);
  return receipt.data;

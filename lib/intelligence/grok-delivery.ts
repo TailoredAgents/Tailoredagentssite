@@ -129,7 +129,7 @@ export async function manageGrok(c: DashboardContext, input: unknown) {
             last.handoff_id || last.status!=='accepted') conflict('The reviewed handoff is unavailable.');
         // Serialize claims with the opportunity before rechecking outcomes and opt-outs.
         await db.query('SELECT id FROM intelligence_opportunities WHERE workspace_id=$1 AND id=$2 FOR UPDATE',[ws,v.opportunityId]);
-        const row=(await db.query<SignalRow>(`WITH current_evidence AS (${eligible})
+        const row=(await db.query<SignalRow>(`WITH current_evidence AS (${eligible()})
           SELECT h.id,h.opportunity_id,h.signal_key,h.event_at,h.evidence_version,
             o.post_url,o.comments,o.qualification,o.score
           FROM current_evidence e JOIN intelligence_grok_handoffs h
@@ -226,7 +226,7 @@ export async function runGrokDelivery() {
     // previous activation's backlog, even after an edit, reconnect or pause.
     const row = (
       await db.query<SignalRow>(
-        `WITH current_evidence AS (${eligible})
+        `WITH current_evidence AS (${eligible()})
       SELECT h.id,h.opportunity_id,h.signal_key,h.event_at,h.evidence_version,
         o.post_url,o.comments,o.qualification,o.score
       FROM current_evidence e JOIN intelligence_grok_handoffs h
@@ -250,7 +250,7 @@ export async function runGrokDelivery() {
     const payload = opportunityPayload(row, connection.include_summary);
     // Include lock wait in the age check and record the same statement time.
     const attempt = (await db.query(
-      `WITH e AS (${eligible})
+      `WITH e AS (${eligible()})
       INSERT INTO intelligence_grok_attempts(workspace_id,connection_id,handoff_id,evidence_version,started_at)
       SELECT h.workspace_id,c.id,h.id,h.evidence_version,statement_timestamp()
       FROM e JOIN intelligence_grok_handoffs h

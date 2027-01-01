@@ -1,3 +1,5 @@
+import {doorHold,selectedScope} from './thedoor';
+import {doorScope} from './contract';
 import { adaptiveDecision, batch, collectionHold, regularWatch, type Tier } from './adaptive';
 import { DAILY_LIMIT, monthlyProtection, protectedRoom, type Allowance } from './allowance';
 
@@ -40,7 +42,8 @@ function sweep(plans: ReturnType<typeof firstWindow>[]) {
     // Duplicate plans still represent different groups. Remove by index.
     const selected = batch(pending.slice(0, 100).map((p, index) => ({ ...p, index })));
     const used = new Set(selected.map((p) => p.index));
-    holds.push(collectionHold(selected.length, selected[0].depth));
+    const reserve=selectedScope()===doorScope?doorHold:collectionHold;
+    holds.push(reserve(selected.length, selected[0].depth));
     pending = pending.filter((_, index) => !used.has(index));
   }
   return {

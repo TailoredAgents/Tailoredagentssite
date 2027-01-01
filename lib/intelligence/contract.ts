@@ -24,9 +24,11 @@ export type ThreadComment={id:string;text:string;author:string;url:string;author
 // Inspect a larger bounded sample before choosing model context. The actor
 // supplies only inline comments, which may be incomplete or out of order.
 export const maxReturnedComments=200;
-// The only supported live contract. A narrower grant cannot be implemented
+// Each scope describes actual acquisition. A narrower grant cannot be implemented
 // by dropping fields after a provider has already collected them.
 export const watchScope='posts_and_permitted_comments' as const;
+export const doorScope='thedoor_public_posts_with_metadata' as const;
+export const doorConsent='I verified current public access and platform and group permission for Tailored Agents to use TheDoor commercially. This includes provider handling of author profiles, media and filtered posts, AI review of original post text and private summaries for Alex. Comments and replies are off.';
 export type Post={key:string;url:string;text:string;authorName:string;authorId:string;postedAt:string|null;timeVerified:boolean;comments:ThreadComment[];candidateCommentIds?:string[];postContactDeclined?:boolean;declinedCommentIds?:string[]};
 export function publicationTime(value?:string|null) {
  // Require an explicit time zone. A date-only guess can incorrectly page someone.

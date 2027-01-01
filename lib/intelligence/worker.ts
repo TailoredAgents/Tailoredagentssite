@@ -4,6 +4,7 @@ import { getDatabasePool } from '@/lib/dashboard/db';
 import { transaction, reserve, lockSettings } from './service';
 import { ReviewFailure } from './review-error';
 import {promoteNextSlot} from './promote';
+import {grantCondition} from './thedoor';
 import { qualifyPost } from './provider';
 import { refusalProjection } from './refusal';
 import { type Post } from './contract';
@@ -32,7 +33,9 @@ async function qualify(receipt?:string) {
     // Settlement locks the budget before updating the opportunity. Claim in
     // that same order. After waiting, reselect against a fresh snapshot so
     // parallel reviewers can still claim distinct posts in priority order.
-    const eligible = `FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>clock_timestamp() WHERE s.enabled AND ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id WHERE r.id=$1 AND r.workspace_id=o.workspace_id AND x.source_id=o.source_id AND r.status='completed'
+    const eligible = `FROM intelligence_opportunities o JOIN intelligence_settings s ON s.workspace_id=o.workspace_id JOIN workspaces w ON w.id=o.workspace_id AND w.status='active' JOIN intelligence_sources g ON g.id=o.source_id AND g.enabled AND g.approval_ref IS NOT NULL AND g.approved_until>clock_timestamp() AND ${grantCondition('g')}
+      AND (g.thedoor_approved_at IS NULL OR (o.created_at>=g.thedoor_approved_at AND o.posted_at>=g.thedoor_approved_at
+        AND g.coverage_hold IS NULL AND jsonb_array_length(o.comments)=0)) WHERE s.enabled AND ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id WHERE r.id=$1 AND r.workspace_id=o.workspace_id AND x.source_id=o.source_id AND r.status='completed'
           AND g.last_dispatch_at=r.created_at AND o.evidence_discovered_at BETWEEN r.created_at AND r.updated_at)) AND o.canonical_post_id IS NOT NULL AND o.qualification_status='pending' AND o.status<>'dismissed'`;
     const workspace = (await db.query(
       `SELECT o.workspace_id ${eligible} ORDER BY ${reviewOrder} LIMIT 1 FOR UPDATE OF s`, [receipt??null],
