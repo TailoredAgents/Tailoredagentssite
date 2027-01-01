@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Single-group opening timeouts** — [Holiday scheduling](SOCIAL_ROLLOUT.md#resolved-opening-timeout) also recognizes a completed single-group read after two named opening timeouts. A full older-only sample can retain a slower check. Existing holds, including Zoho and Pizzeria, stay in place. This records the code change only.
+
 **December 31, 2026 · Named timeout evidence** — The first [opening review](SOCIAL_ROLLOUT.md#resolved-opening-timeout) left both groups held. The corrected rule requires both timeout URLs to match the successful read and preserves the initial decision.
 
 **December 31, 2026 · Resolved opening timeout** — [Two-source empty receipts](SOCIAL_ROLLOUT.md#resolved-opening-timeout) can retain a slower holiday check when the same run proves a successful initial page retry and both complete older-only samples. Access warnings remain out of rotation. The trailing-page comparison stopped on its first access warning.

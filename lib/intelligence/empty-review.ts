@@ -7,7 +7,7 @@ import {filteredWindow} from './filtered-window';
 import {inspectAccessLog} from './access-log';
 import {holidayActive,holidayDelay,holidayPeriod} from './holiday';
 import {timingIncident,verifiedTiming} from './timing-incident';
-import {openingIncident,resolvedOpening} from './resolved-opening';
+import {openingIncident,resolvedOpening,singleOpeningFrom} from './resolved-opening';
 
 // Inspect only the latest held receipt within this ongoing authorization.
 // No speculative replay of failed, partial, observation or old pilot work.
@@ -191,7 +191,8 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
     // before allowing a different source's age-filtered sample to qualify.
     const first=rows[0];
     if(!first)return;
-    const resolved=first.holiday && !rows.some(r=>r.missing || r.warned.length) && resolvedOpening(log,rows);
+    const eligibleOpening=rows.length===2 || (!prior && first.groups===1 && first.start>=singleOpeningFrom());
+    const resolved=first.holiday && eligibleOpening && !rows.some(r=>r.missing || r.warned.length) && resolvedOpening(log,rows);
     if(prior || resolved){
       await insertAuditLog(db,{workspaceId:first.workspace_id,action:'intelligence.opening_review',
         targetType:'intelligence_run',targetId:first.id,metadata:{sources:rows.map(r=>r.source_id),build:first.build,

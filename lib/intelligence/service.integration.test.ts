@@ -1890,6 +1890,59 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          ...pages('789123'),base[1].replace('12345:', '789123:'),
          ...base.slice(2)].join('\n').replace('1/1','2/2');
      };
+     const singleOpeningLog=()=>{
+       const pair=openingLog().split('\n');
+       const i=pair.findIndex(l=>l.includes('Group page request failed'));
+       return [pair[0],pair[2],...pair.slice(i)].join('\n').replaceAll('789123','12345').replace('2/2','1/1');
+     };
+     it.each(['before','login','outside holiday'])('single resolved opening stays held · %s',async mode=>{
+       vi.spyOn(opening,'singleOpeningFrom').mockReturnValue(new Date(Date.now()+(mode==='before'?60000:-60000)));
+       if(mode==='outside holiday')vi.spyOn(holiday,'holidayActive').mockReturnValue('false');
+       const log=singleOpeningLog()+(mode==='login'?'\n'+new Date().toISOString()+' login wall for '+group:'');
+       await emptyScan(1,log,[],true);
+       expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:0});
+       expect((await db.query('SELECT access_issue,recovery_after FROM intelligence_run_sources')).rows)
+         .toEqual([{access_issue:mode==='login',recovery_after:null}]);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     });
+     it('single resolved opening retains a future check without proving coverage or reopening a reviewed hold',async()=>{
+       vi.spyOn(opening,'singleOpeningFrom').mockReturnValue(new Date(Date.now()-60000));
+       const before=await state();
+       await emptyScan(1,singleOpeningLog(),[],true);
+       const h=await dashboard();
+       expect(h).toMatchObject({latestCovered:0,schedulableGroups:1});
+       expect(h.groups[0]).toMatchObject({held:true,emptyReview:'filtered',recoveryAt:expect.any(String)});
+       expect((await state()).checkpoint_at).toEqual(before.checkpoint_at);
+       expect((await state()).coverage_hold).toBeTruthy();
+       expect((await db.query('SELECT actual_micros FROM intelligence_spend')).rows.map(r=>Number(r.actual_micros))).toEqual([8000]);
+       await db.query("UPDATE intelligence_run_sources SET empty_review='unproven',empty_step=NULL,filtered_latest=NULL,recovery_after=NULL");
+       const reads=receiptLog.mock.calls.length;
+       await runIntelligenceWorker();
+       expect(await dashboard()).toMatchObject({latestCovered:0,schedulableGroups:0});
+       expect(receiptLog.mock.calls).toHaveLength(reads);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     });
+     it('single resolved opening requires the named source, full page trace and a clean final receipt',()=>{
+       const log=singleOpeningLog(),start=new Date();
+       const source={url:group,start,since:new Date(+start-3600000),groups:1,hours:1,total:0,build:'build1234'};
+       expect(opening.resolvedOpening(log,[source])).toBeTruthy();
+       for(const mismatch of [{groups:2},{url:secondUrl},{hours:2},{total:1},{build:'other'}])
+         expect(opening.resolvedOpening(log,[{...source,...mismatch}])).toBe(false);
+       for(const bad of [
+         log.replace('Opening '+group,'Opening '+secondUrl),log.replace('retrying '+group,'retrying '+secondUrl),
+         log.replace('for '+group+'\n','for '+secondUrl+'\n'),log.replace('attempt 2/5','attempt 3/5'),
+         log.replace('cursor: null','cursor: fictional'),log.replace('fictional2','fictional1'),
+         log.replace('Page parsed into','Unknown'),log.replace('Skipping post older','Unknown'),
+         log.replace('Page parsed into 4','Page parsed into 0'),log.replace('Page parsed into 4 lines','Page parsed into 4 lines '+secondUrl),
+         log.replace('Crawl finished.','Crawl stopped.'),log.replace('zeroReason=filtered_out','zeroReason=unknown'),
+         log.replace('Group page request failed','Group page request failed login wall'),
+         ...['warning','error','access denied','timeout','rate limit','login wall for '+group,'[GROUP_FEED] Page parsed into 4 lines',
+           '[GROUP_FEED] Opening '+secondUrl,'[GROUP_FEED] Group page loaded (attempt 1/5)']
+           .map(x=>log+'\n'+start.toISOString()+' '+x),
+       ])expect(opening.resolvedOpening(bad,[source])).toBe(false);
+     });
      const grantPair=async()=>db.query(`INSERT INTO intelligence_sources
        (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
        VALUES($1,$2,$3,'Second',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,

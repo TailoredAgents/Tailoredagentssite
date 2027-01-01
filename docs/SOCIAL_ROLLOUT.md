@@ -2,6 +2,10 @@
 
 ## Resolved opening timeout
 
+January 1, 2027. Pizzeria Owners of America hit two login screens. Zoho CRM Tips & Tricks timed out twice before loading, then returned five pages containing 15 older posts. Both remain held. The previous exception required two groups in one run, which excluded the single-group Zoho receipt.
+
+For new single-group runs starting at or after 8 AM Eastern January 1 during the existing holiday period, the same two named opening timeouts may qualify for a slower future check. Require the exact numeric group, a successful second opening, five distinct requests starting at the first page, five successful parses each followed by three older posts, and the complete settled one-hour receipt with no other warning. Retain the gap and checkpoint. Apply only in normal review of an unreviewed receipt. Do not reopen prior holds or count this as coverage.
+
 The 9:45 PM review kept both groups held. The provider named the destination in both timeout messages. The corrected check requires both addresses to match the later successful read and records a separate decision with that proof method. Retain the first decision. A mismatch stays held without another automatic review.
 
 During the existing holiday window, two already authorized numeric groups can retain a future check after an initial page timeout only when the first group finished, the provider names the second URL and successfully opens that same URL on attempt two, and both feeds start at the first page. Require five distinct page requests, five parsed pages, 15 older posts and the one-hour stop marker for each source. Require the complete, settled zero-row receipt, independently matching samples and no known missing post. A conflicting identity, missing page, access warning or unresolved error keeps the hold.
