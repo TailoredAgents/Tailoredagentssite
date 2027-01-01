@@ -51,15 +51,18 @@ export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'
      AND prev.recovery_after IS DISTINCT FROM g.watch_opened_at`}
    AND r.start_receipt='accepted' AND r.status='completed' AND r.provider_status='SUCCEEDED'
    AND r.requested_since IS NOT NULL
-   -- A zero-row access warning also sets some_rows_rejected. Only consider
-   -- this case on an active watch with no rejected rows or unexplained gaps.
+   -- Never transfer a warning between sources. In regular monitoring the
+   -- complete log must also match the exact blocked set in recordEvidence.
    AND (r.error_code='collection_coverage_uncertain' OR
      (NOT ${renewal} AND r.error_code='some_rows_rejected' AND r.dataset_total>0
        AND EXISTS (SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND sib.access_issue)
        AND NOT EXISTS (SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND
-         (sib.coverage IS NULL OR sib.rejected<>0 OR sib.skipped<>0 OR
-          CASE WHEN sib.access_issue THEN sib.coverage<>'invalid' OR sib.returned<>0
-            ELSE sib.coverage NOT IN ('covered','empty') END))) OR
+         (sib.coverage IS NULL OR sib.skipped<>0 OR
+          CASE WHEN sib.access_issue THEN sib.coverage<>'invalid' OR sib.returned<>sib.rejected
+            OR (sib.returned>0 AND NOT (${mode==='automatic'} AND x.cadence_minutes IS NOT DISTINCT FROM 25))
+          WHEN sib.rejected>0 THEN NOT (${mode==='automatic'} AND x.cadence_minutes IS NOT DISTINCT FROM 25
+            AND sib.coverage='invalid' AND sib.rejected=sib.missing_text AND sib.rejected=cardinality(sib.photo_ids))
+          ELSE sib.coverage NOT IN ('covered','empty') END))) OR
      (r.error_code='some_rows_rejected' AND EXISTS (
        SELECT 1 FROM intelligence_run_sources sib WHERE sib.run_id=r.id AND sib.source_id<>g.id AND sib.rejected>0
      ) AND NOT EXISTS (

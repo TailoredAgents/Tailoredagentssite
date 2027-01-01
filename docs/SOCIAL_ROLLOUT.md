@@ -10,6 +10,8 @@ For an exact, settled and fully attributed older-only empty result, retain the g
 
 In Performance & health compare next due, last attempted, last covered and actual charges. At 21 groups, three aligned starts per sweep average 7.2 starts per hour. Staggering across all five slots can use 12 per hour before any deeper reads. The worker can fit a second serial batch only after settlement and a fresh budget check. Daily and monthly ceilings remain $12 and $250. Watch monthly pace as well as today's available room.
 
+In a shared run a named login warning can coexist with older-only samples for other groups. Automatic review of a 25-minute receipt requires the complete provider log to match every blocked source and every row from each blocked source to have been rejected. Other rejections must be fully accounted for by known photo gaps. Only sources with their own verified filtered samples receive a next appointment. An unassigned error or a changed log cannot authorize one.
+
 ## Resolved opening timeout
 
 January 1, 2027. Pizzeria Owners of America hit two login screens. Zoho CRM Tips & Tricks timed out twice before loading, then returned five pages containing 15 older posts. Both remain held. The previous exception required two groups in one run, which excluded the single-group Zoho receipt.

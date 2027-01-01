@@ -1543,6 +1543,39 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          VALUES($1,$2,$3,'Other owners',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
          [randomUUID(),ws,otherGroup]);
      });
+     it.each(['clean','pending','changed','unknown rejection','no target'])('regular watch isolates mixed batch evidence (%s)',async mode=>{
+       vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+       try {
+         await db.query("UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1",[randomUUID()]);
+         const old=await state(),blocked=group.replace('12345','789123'),image=group.replace('12345','777234');
+         for(const [url,name] of [[blocked,'Blocked'],[image,'Photo']])
+           await db.query(`INSERT INTO intelligence_sources
+             (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at)
+             VALUES($1,$2,$3,$4,true,'standard','synthetic',now()+interval '4 hours',now(),now())`,
+             [randomUUID(),ws,url,name]);
+         const line=new Date().toISOString()+' [GROUP_FEED] Group page request failed (primary login wall for '+blocked+'); retrying';
+         const log=filteredLog(mode==='no target'?'888999':'12345').replace(/^(.*?\n)/,'$1'+line+'\n')
+           .replace('1/1','4/4').replace('count: 0','count: 3')
+           .replace('[MAIN] zeroReason=filtered_out','✓ 3 row(s) delivered.');
+         await emptyScan(1,log,[returned()[1],{...story(),inputUrl:blocked,url:blocked+'posts/111/'},
+           {...photo(),inputUrl:image,url:image+'posts/222/',photoCount:mode==='unknown rejection'?0:1}]);
+         if(mode==='pending'||mode==='changed'){
+           await db.query("UPDATE intelligence_run_sources SET recovery_after=NULL,empty_review=NULL,filtered_latest=NULL,empty_step=NULL WHERE coverage='empty'");
+           receiptLog.mockResolvedValueOnce(mode==='pending'?log:log.replace(line,''));
+         }
+         await runIntelligenceWorker();
+         const h=(await workspace(owner)).health;
+         expect(h.latestCovered).toBe(1);
+         expect(h.groups.find(g=>g.name==='Blocked')).toMatchObject({logHold:'access',held:true,recoveryAt:null});
+         const empty=h.groups.find(g=>g.id===src.id);
+         expect(empty).toMatchObject({held:true,coverage:'empty',cadence:25});
+         if(mode==='clean'||mode==='pending')expect(empty).toMatchObject({emptyReview:'filtered',recoveryAt:expect.any(String)});
+         else expect(empty?.recoveryAt).toBeNull();
+         expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+         expect(fixture.start).toHaveBeenCalledTimes(1);
+         expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       } finally {vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
+     });
      it.each(['exact','unattributed','unmatched sample','delayed','changed log','missing log','unsettled'])('isolates a zero-row login warning from a filtered sibling (%s)',async kind=>{
        const old=await state();
        const blocked=group.replace('12345','789123');
