@@ -2,6 +2,8 @@
 
 ## Empty results at settlement
 
+The December 31 HVAC Business Owners Network receipt at 6:06 PM Eastern has a separate one-time review. Within four hours, the normal worker can match the exact run, source, settled charge, build, 429 ms duration and older filtered sample. Any conflicting warning, missing evidence or changed authority keeps the hold. The audit preserves the original decision. A match permits one future check after the original three-hour interval with normal reservations. The empty window, gap, checkpoint and spend history remain intact. Verify the next due time separately from latest coverage in Performance & health.
+
 An exact provider page timing such as “fetched in 429 ms” is a duration. It supplies no access or coverage proof. A status, login screen or ambiguous warning still blocks the affected source. This parsing change does not modify historical holds.
 
 When a completed adaptive run returns zero rows, review its existing log after the receipt transaction commits. This includes continuations and second batches. The regular worker can inspect one older eligible receipt after higher priority work even when a separate run is pending. Log reads never start an actor. A failed review leaves the source held.

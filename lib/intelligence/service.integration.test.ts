@@ -3,6 +3,7 @@ const receiptLog=vi.hoisted(()=>vi.fn());
 import {observationPlan} from './observation-plan';
 import * as cadence from './adaptive';
 import * as holiday from './holiday';
+import * as incident from './timing-incident';
 import {reconcileUndercharge} from './price-adjustment';
 const paid=(amount:number)=>({usageTotalUsd:amount,chargedEventCounts:{start:1},eventUsage:{start:{eventTotalUsd:amount}}});
 import {cohort} from './cohort';
@@ -11,7 +12,7 @@ import {replaceCore} from './core-import';
 import {prepareGrokHandoffs} from './grok-handoff';
 import {manageGrok,runGrokDelivery} from './grok-delivery';
 import {ApifyError} from './apify-error';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {readFile,readdir} from 'node:fs/promises';
 import {beforeAll,beforeEach,afterEach,afterAll,describe,it,expect,vi} from 'vitest';
 import type {DashboardContext} from '@/lib/dashboard/data';
@@ -1727,6 +1728,57 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      });
      afterEach(()=>vi.restoreAllMocks());
      const dashboard=async()=>(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+     it.each(['clean','budget','login','rate','missing log','truncated','warning','wrong group','wrong run',
+       'different timing','unsettled','revoked','stale','race'])('timing incident · %s',async mode=>{
+       await emptyScan();
+       const prior=await state();
+       // Reconstruct the original classifier's decision on a synthetic settled empty.
+       await db.query(`UPDATE intelligence_run_sources SET access_issue=true,empty_review='access',
+         filtered_latest=NULL,recovery_after=NULL,empty_step=NULL,cadence_minutes=180`);
+       await db.query("UPDATE intelligence_sources SET tier='standard',next_due_at=last_dispatch_at+interval '180 minutes'");
+       const time=new Date().toISOString(),old=new Date(Date.now()-12*3600000).toISOString();
+       const ref={url:group,runHash:createHash('sha256').update(mode==='wrong run'?'run10002':'run10001').digest('hex'),
+         start:new Date(Date.now()-60000),end:new Date(Date.now()+60000),timing:time,sample:time,first:old,latest:old,hours:1};
+       vi.spyOn(incident,'timingIncident').mockReturnValue(ref);
+       const parts=filteredLog().replaceAll(/\S+Z \[/g,time+' [').replace(/covering .*?, but/,'covering '+old+' → '+old+', but').split('\n');
+       parts.splice(1,0,time+' [GROUP_FEED] Page payload length: 492653 (Processing: 1) fetched in 429 ms');
+       if(mode==='login')parts.push(time+' Facebook returned login wall for '+group);
+       if(mode==='rate')parts.push(time+' HTTP 429');
+       if(mode==='truncated')parts.pop();
+       if(mode==='warning')parts.push(time+' WARN incomplete');
+       if(mode==='wrong group')parts.push(time+' fetching https://www.facebook.com/groups/666777/');
+       if(mode==='different timing')parts[1]=parts[1].replace('429 ms','428 ms');
+       if(mode==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL");
+       if(mode==='revoked')await db.query("UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL");
+       if(mode==='stale')ref.end=new Date(Date.now()-5*3600000);
+       receiptLog.mockClear().mockImplementation(async()=>{
+         if(mode==='race')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+         return mode==='missing log'?null:parts.join('\n');
+       });
+       await Promise.all([runIntelligenceWorker(),runIntelligenceWorker()]);
+       await runIntelligenceWorker();
+       const ok=mode==='clean'||mode==='budget';
+       const h=await dashboard();
+       expect(h).toMatchObject({latestCovered:0,schedulableGroups:ok?1:0});
+       expect(await state()).toMatchObject({checkpoint_at:prior.checkpoint_at,coverage_hold:prior.coverage_hold});
+       const row=(await db.query(`SELECT x.*,r.created_at FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id`)).rows[0];
+       expect(row).toMatchObject({coverage:'empty',access_issue:!ok,empty_review:ok?'filtered':'access'});
+       if(ok){
+         expect(+row.recovery_after- +row.created_at).toBe(180*60000);
+         expect(h.groups[0]).toMatchObject({held:true,emptyReview:'filtered',recoveryAt:expect.any(String)});
+         const audit=await db.query("SELECT metadata FROM audit_logs WHERE action='intelligence.timing_review'");
+         expect(audit.rows).toEqual([{metadata:expect.objectContaining({decision:'filtered',elapsedMs:429,
+           previous:expect.objectContaining({access_issue:true,empty_review:'access'})})}]);
+         expect((await db.query('SELECT actual_micros FROM intelligence_spend')).rows.map(r=>Number(r.actual_micros))).toEqual([8000]);
+       }else expect(row.recovery_after).toBeNull();
+       if(mode==='budget'){
+         await db.query("UPDATE intelligence_settings SET monthly_limit_micros=8000");
+         await recoverDue();
+         await runIntelligenceWorker();
+       }
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     });
      it('isolates a login wall in a settled zero-row continuation even when both feeds returned older samples',async()=>{
        const blocked=group.replace('12345','789123');
        await db.query(`INSERT INTO intelligence_sources

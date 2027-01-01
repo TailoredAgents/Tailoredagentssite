@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**December 31, 2026 · HVAC receipt review** — The [one-run correction](SOCIAL_ROLLOUT.md#empty-results-at-settlement) can schedule a future check under existing permission after matching the original duration and older sample. Only a later clean window can establish current coverage.
+
 **December 31, 2026 · Provider timings** — [Empty results](SOCIAL_ROLLOUT.md#empty-results-at-settlement) distinguish exact page duration telemetry from access warnings. Previously recorded restrictions remain held for separate review.
 
 **December 31, 2026 · Empty-result review** — [Receipt timing](SOCIAL_ROLLOUT.md#empty-results-at-settlement) covers ordinary and continued empty checks, plus one older eligible receipt on busy passes. Review does not establish coverage or reopen expired permissions.
