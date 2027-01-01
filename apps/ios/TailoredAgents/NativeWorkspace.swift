@@ -202,6 +202,7 @@ struct TodayPage: View {
             }
             ToolbarItem(placement: .topBarLeading) {
                 Button("Companion", systemImage: "chevron.backward") { session.close(nil) }
+                    .accessibilityIdentifier("close-workspace")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Refresh", systemImage: "arrow.clockwise") { refresh = UUID() }

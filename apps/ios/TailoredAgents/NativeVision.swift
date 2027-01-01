@@ -42,7 +42,7 @@ struct VisionPage: View {
                         ForEach(chat.threads) { thread in
                             NavigationLink { Conversation(id: thread.id, title: thread.title) } label: {
                                 Label(thread.title, systemImage: "bubble.left").panel()
-                            }
+                            }.accessibilityIdentifier("thread-" + thread.id)
                         }
                         if chat.hasMore { Jump(title: "More conversations", path: "/vision") }
                     }

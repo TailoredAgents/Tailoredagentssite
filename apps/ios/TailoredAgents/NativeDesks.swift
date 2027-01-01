@@ -41,7 +41,7 @@ struct InboxPage: View {
                                 .font(.caption).foregroundStyle(Ink.blue)
                             Text(verbatim: row.preview).lineLimit(2).foregroundStyle(.secondary)
                         }.panel()
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(.plain).accessibilityIdentifier("conversation-" + row.id)
                 }
                 if list.pages > 1 {
                     HStack {
@@ -188,7 +188,7 @@ struct DirectoryPage: View {
                             Spacer()
                             Image(systemName: "chevron.right").font(.footnote)
                         }.panel()
-                    }
+                    }.accessibilityIdentifier("module-" + slug)
                 } else { Jump(title: module, path: "/dashboard/" + slug) }
             }
             if search.isEmpty {

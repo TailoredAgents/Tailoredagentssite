@@ -112,6 +112,9 @@ final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDel
         ]
         let request = pendingRequest ?? URLRequest(url: appTab.homeURL)
         pendingRequest = nil
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-fictional-workspace") { return }
+        #endif
         webView.load(request)
     }
 

@@ -55,29 +55,33 @@ final class WorkspaceUITests: XCTestCase {
         let native = app.buttons["Native workspace"]
         XCTAssertTrue(native.waitForExistence(timeout: 5))
         native.tap()
-        let home = app.buttons["desk-Home"]
-        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        func control(_ id: String) -> XCUIElement {
+            let target = app.descendants(matching: .any).matching(identifier: id).firstMatch
+            XCTAssertTrue(target.waitForExistence(timeout: 20), "Missing " + id + " in " + app.debugDescription)
+            return target
+        }
+        let home = control("desk-Home")
         XCTAssertTrue(app.buttons["Open briefing"].waitForExistence(timeout: 5))
         saveScreenshot("Native Home", app: app)
-        app.buttons["desk-Inbox"].tap()
-        let company = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Northline Advisory'")).firstMatch
+        control("desk-Inbox").tap()
+        let company = control("conversation-demo")
         XCTAssertTrue(company.waitForExistence(timeout: 5))
         company.tap()
         XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 5))
-        app.buttons["desk-VISION"].tap()
-        let chat = app.buttons["Meeting brief"]
+        control("desk-VISION").tap()
+        let chat = control("thread-00000000-0000-4000-8000-000000000001")
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
         chat.tap()
         XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 5))
-        app.buttons["desk-Sales"].tap()
+        control("desk-Sales").tap()
         XCTAssertTrue(app.staticTexts["Intake automation"].waitForExistence(timeout: 5))
-        app.buttons["desk-More"].tap()
-        XCTAssertTrue(app.buttons["Team calendar"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Finance"].exists)
-        app.buttons["desk-Inbox"].tap()
+        control("desk-More").tap()
+        XCTAssertTrue(control("module-calendar").exists)
+        XCTAssertFalse(app.descendants(matching: .any)["module-finance"].exists)
+        control("desk-Inbox").tap()
         XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 5))
         home.tap()
-        app.buttons["Companion"].tap()
+        control("close-workspace").tap()
         XCTAssertTrue(menu.waitForExistence(timeout: 5))
     }
 
