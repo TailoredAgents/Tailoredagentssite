@@ -2,7 +2,20 @@
 
 January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build guide](../apps/ios/README.md)
 
+## Austin’s first iPhone check
+
+The internal TestFlight invitation was reported received at 6:36 PM Eastern on January 1, 2027, after the upload check below. Installation and phone results are still unconfirmed.
+
+1. Save unsent work before updating. In TestFlight choose **Tailored Agents 1.1.0 (3)**, Apple ID `6855269916`. Edith is separate. Build 2 on TestFlight has only the older companion. Stop if installation would remove existing work.
+2. Cold launch. The two Vision and Mail tabs are expected. On Vision, open **… (Page options) → Native workspace**. While signed out, expect a sign-in prompt and no previous preview. Return to the companion for sign-in. If the menu item is missing, check the build and selected tab.
+3. With an authorized fictional account in an isolated workspace, confirm Home shows the expected name and role. Check Inbox, the raised VISION button opening chat history directly, Sales and More → Team calendar. Compare accepted overall with confirmed deliveries in seven days when available. Neither count means a conversation or booking. Do not send, call, book, upload, approve or run a model.
+4. Follow the role and sign-out checks below with separate fictional owner and member accounts. Report build, iOS version, first failing step and sanitized error text. Stop if identity or visibility is wrong. Keep personal records, codes and invitation links out of reports.
+
+Build 3 has push disabled and no built-in fictional mode. The simulator fixture requires a Debug build. If an isolated workspace is unavailable, limit demo testing to launch and the signed-out menu check. Do not create test records in production.
+
 ## Release evidence
+
+- **Build reconciliation.** [Release commit d1a0c11](https://github.com/TailoredAgents/Tailoredagentssite/commit/d1a0c1167bb840e51feb89bc744df297a2fbaed7) records the upload. All 16 Swift files under `apps/ios` match the tested `196e7a3` sources. The [separate unsigned CI build](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53217039191) has the workspace ID, version 1.1.0 (3), iOS 17 minimum, native menu and iOS 18.5 SDK. It is distinct from the owner’s signed archive. No archive-to-commit attestation was available for an independent exact source check.
 
 - **January 1, 2027 · TestFlight acceptance.** Apple completed the internal-only upload of Tailored Agents 1.1.0 (3). [TestFlight](https://appstoreconnect.apple.com/apps/6855269916/testflight) showed both builds as Internal and Ready to Test. Build 3 cleared compliance automatically and had no missing-symbol warning. Apple warned that uploads starting April 2027 require the iOS 27 SDK or later. Use build 3 for the native workspace. No tester invitation or public release occurred.
 - **January 1, 2027 · Export compliance and native build 3.** The owner approved the declaration for both builds after review of Apple system cryptography and linked frameworks. App Store Connect showed internal build 2 as Ready to Test after the answer was saved. The [TestFlight build settings](../apps/ios/README.md#testflight-builds) include the declaration from 1.1.0 (3) onward. The signed Release archive passed signature verification, matching executable and dSYM UUIDs, and DWARF verification. Push was disabled. The local policy suite and both iPhone simulator tests passed, covering public sign-in screens and a fictional native workspace. Physical device acceptance remains open.
@@ -29,6 +42,8 @@ Run `node node_modules/vitest/vitest.mjs run --no-cache lib/mobile` from the rep
 - The native sign-out calls `POST /api/auth/sign-out` with the dashboard origin. In Mail mode the route attempts grant revocation and Better Auth ends the local dashboard session. The app clears the matching dashboard cookie and native state and starts the existing push revocation path. A Mail outage can delay remote cleanup. Standalone Mail retains separate sign-in. Never capture tokens or private records in device evidence.
 
 ## Apple identity gate
+
+The initial access check below predates the account holder’s registration and signed uploads. The workspace now has its own TestFlight record. Do not repeat registration. Recheck signing access before any future archive.
 
 The earlier check below records the Admin view before registration. The later account holder upload above supersedes the missing identifier and app record findings. Recheck the signing context and build number for each subsequent upload.
 
