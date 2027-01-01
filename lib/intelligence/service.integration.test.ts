@@ -24,7 +24,10 @@ vi.mock('server-only',()=>({}));
 vi.mock('@/lib/dashboard/data',()=>({getOptionalDashboardContext:async()=>fixture.context}));
 vi.mock('@/lib/twilio/config',()=>({getTwilioConfiguration:()=>fixture.config,TWILIO_MESSAGE_SID:/^SM[0-9a-f]{32}$/i}));
 vi.mock('@/lib/twilio/provider',()=>({createSms:fixture.sms,fetchSms:fixture.fetchSms,fetchSmsCost:fixture.cost,TwilioProviderError:class extends Error{outcome='unknown';}}));
-vi.mock('./provider',()=>({startCollection:fixture.start,apify:fixture.apify,qualifyPost:fixture.qualify,readRunLog:receiptLog}));
+vi.mock('./provider',()=>({startCollection:(targets:{url:string;scope:string}[],plan:unknown)=>{
+ if(targets.some(t=>t.scope!=='posts_and_permitted_comments'))throw Error('unexpected scope');
+ return fixture.start(targets.map(t=>t.url),plan);
+},apify:fixture.apify,qualifyPost:fixture.qualify,readRunLog:receiptLog}));
 import {workspace,saveSettings,source,updateOpportunity,prospect,transaction,reserve,defaults} from './service';
 import {runIntelligenceWorker,importPost} from './worker';
 import {runAlert,receiveIntelligenceAlertStatus} from './alerts';
@@ -89,6 +92,24 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  async function completeRun(rows:unknown[],cost=.02){
   await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),...paid(cost)}});await runIntelligenceWorker();fixture.apify.mockResolvedValueOnce(dataset(rows));await runIntelligenceWorker();
  }
+ it('rejects out-of-scope receipt data before import and handoff, preserving the settled charge',async()=>{
+   await runIntelligenceWorker();
+   await db.query(`UPDATE intelligence_runs SET source_snapshot=jsonb_set(source_snapshot,'{0,scope}','"posts_only"')`);
+   fixture.apify.mockResolvedValueOnce({data:{id:'run12345',defaultDatasetId:'dataset12345',status:'SUCCEEDED',
+     actId:'k2EGGSGLdqsrWoS6q',finishedAt:new Date(Date.now()-12000).toISOString(),...paid(.02)}});
+   await runIntelligenceWorker();
+   fixture.apify.mockResolvedValueOnce(dataset([{...raw,topComments:[{commentId:'21',text:'private detail',commentUrl:raw.url+'?comment_id=21'}]}]));
+   await runIntelligenceWorker();
+   expect((await workspace(owner)).confirmed).toBe(.02);
+   expect(fixture.apify).toHaveBeenCalledTimes(1);
+   expect(receiptLog).not.toHaveBeenCalled();
+   expect((await db.query('SELECT error_code FROM intelligence_runs')).rows[0].error_code).toBe('unsupported_collection_scope');
+   expect((await db.query('SELECT checkpoint_at FROM intelligence_sources')).rows[0].checkpoint_at).toBeNull();
+   expect((await db.query('SELECT 1 FROM intelligence_opportunities')).rowCount).toBe(0);
+   expect((await db.query('SELECT 1 FROM intelligence_grok_handoffs')).rowCount).toBe(0);
+   expect(fixture.qualify).not.toHaveBeenCalled();
+   expect(fixture.start).toHaveBeenCalledTimes(1);
+ });
  async function startNextRun(){
   fixture.start.mockResolvedValue({id:'run67890',defaultDatasetId:'dataset67890'});await db.query('UPDATE intelligence_settings SET next_run_at=now()');
   // SKIP LOCKED can defer collection while qualification reserves its allowance.
@@ -1605,7 +1626,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
    });
    const grant=async()=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
      headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
-       operation:'authorizeSource',id:src.id,url:src.url,tier:'fast',reference:'Synthetic renewal',
+       operation:'authorizeSource',scope:'posts_and_permitted_comments',id:src.id,url:src.url,tier:'fast',reference:'Synthetic renewal',
        publicAndAuthorized:true,approvePaidCollection:true,until:new Date(Date.now()+4*3600000).toISOString(),
      })}));
    const state=async()=>(await db.query('SELECT coverage_hold,checkpoint_at,first_window_at,restart_since,last_dispatch_at FROM intelligence_sources WHERE id=$1',[src.id])).rows[0];
@@ -1614,6 +1635,27 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      await db.query(`UPDATE intelligence_sources SET enabled=false,approval_ref=NULL,approved_until=NULL,
        first_window_at=now()-interval '3 days',checkpoint_at=now()-interval '8 hours',
        last_dispatch_at=now()-interval '8 hours'`);
+   });
+   it('refuses a narrower or missing scope before any grant, import, review or delivery',async()=>{
+     const submit=(extra:Record<string,unknown>)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+       headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
+         operation:'authorizeSource',id:src.id,url:src.url,tier:'standard',reference:'Fictional evidence',
+         publicAndAuthorized:true,approvePaidCollection:true,until:new Date(Date.now()+3600000).toISOString(),...extra})}));
+     const send=vi.fn();
+     vi.stubGlobal('fetch',send);
+     try {
+       for(const restriction of [{scope:'posts_only'},{},{scope:'posts_and_permitted_comments',includeComments:false}]){
+         expect((await submit(restriction)).status).toBe(400);
+       }
+       await runIntelligenceWorker();
+       expect((await workspace(owner)).health.authorizedGroups).toBe(0);
+       for(const table of ['intelligence_spend','intelligence_runs','intelligence_opportunities','intelligence_grok_handoffs'])
+         expect((await db.query('SELECT 1 FROM '+table)).rowCount).toBe(0);
+       expect(fixture.start).not.toHaveBeenCalled();
+       expect(fixture.qualify).not.toHaveBeenCalled();
+       expect(fixture.sms).not.toHaveBeenCalled();
+       expect(send).not.toHaveBeenCalled();
+     }finally{vi.unstubAllGlobals()}
    });
    const photo=()=>({...story(),text:null,photoCount:1});
    const filteredLog=(id='12345')=>{
@@ -1925,9 +1967,15 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      const prior=()=>({name:'Synthetic group',url:src.url,tier:'standard',previous:{id:src.id,provider:'run10001'}});
      const submit=(groups:unknown[],changes={})=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
        headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
-       operation:'authorizeGroups',groups,revision,reference:'Synthetic owner permission',publicAndAuthorized:true,
+       operation:'authorizeGroups',groups,scope:'posts_and_permitted_comments',revision,reference:'Synthetic owner permission',publicAndAuthorized:true,
        approvePaidCollection:true,verifiedDistinct:true,until:new Date(Date.now()+86400000).toISOString(),...changes})}));
      beforeEach(async()=>{await db.query('UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1',[revision]);});
+     it('rejects the entire list if even one grant is posts only',async()=>{
+       expect((await submit([newGroup],{scope:'posts_only'})).status).toBe(400);
+       expect((await submit([newGroup,{...newGroup,name:'Narrow',url:group.replace('12345','654321'),scope:'posts_only'}])).status).toBe(400);
+       expect((await workspace(owner)).sources).toHaveLength(1);
+       expect(fixture.start).not.toHaveBeenCalled();
+     });
      async function expired(){
        await grant();await emptyScan();
        await db.query('UPDATE intelligence_run_sources SET empty_review=NULL,recovery_after=NULL,filtered_latest=NULL,empty_step=NULL');

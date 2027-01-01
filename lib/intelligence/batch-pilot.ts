@@ -9,14 +9,15 @@ import { AssistantError } from '@/lib/assistant/config';
 import { access, batchLimit, lockSettings, transaction } from './service';
 import {allowanceDecision,readAllowance} from './allowance';
 
-const grant=z.object({id:z.uuid(),url:z.string().url(),reference:z.string().trim().min(5).max(240),
+const grant=z.strictObject({id:z.uuid(),url:z.string().url(),reference:z.string().trim().min(5).max(240),
   permitted:z.literal(true),minute:z.iso.datetime().optional(),control:z.string().regex(/^\d{5,30}$/).optional()});
 const cohortApproval=z.object({operation:z.literal('startCohort'),groups:z.array(grant).length(6),
   evidence:z.string().trim().min(5).max(240),reviewed:z.literal(true),approvePaidCohort:z.literal(true),
   minimumScore:z.number().int().min(75).max(100),reviewTestId:z.uuid().optional(),
   privateReviewOnly:z.literal(true).optional(), independent:z.literal(true).optional()}).strict();
-const approval = z.object({
-  groups: z.array(z.object({id:z.uuid(),url:z.string().url()})).length(2),
+const approval = z.strictObject({
+  operation:z.literal('startBatchPilot'),
+  groups: z.array(z.strictObject({id:z.uuid(),url:z.string().url()})).length(2),
   evidence:z.string().trim().min(5).max(240),
   reviewed:z.literal(true),
   approvePaidPair:z.literal(true),

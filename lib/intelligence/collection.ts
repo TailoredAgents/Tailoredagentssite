@@ -8,14 +8,14 @@ import {inspectAccessLog} from './access-log';
 import {applyEmptyEvidence,reviewEmptyReceipt} from './empty-review';
 import { apify, readRunLog, startCollection } from './provider';
 import { ApifyError } from './apify-error';
-import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime } from './contract';
+import { normalizePost, facebookUrl, canonicalPostId, postIdentity, publicationTime, watchScope } from './contract';
 import { accessIssue } from './recovery';
 import { importPost, importReplies } from './ingest';
 import { lease, windowFor, type Job, type Source } from './dispatch';
 import {promoteNextSlot} from './promote';
 
 const providerId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9]{5,40}$/.test(v);
-const urls = (job: Job) => job.source_snapshot.map((g) => g.url);
+
 
 async function reconcile() {
   const pool = getDatabasePool();
@@ -31,7 +31,7 @@ async function reconcile() {
   if (!held) return;
   const result = await inspectUnknownStart(
     held.created_at,
-    urls(held),
+    held.source_snapshot.map(g=>g.url),
     (path) => apify(path),
     new Date(),
     windowFor(held),
@@ -252,6 +252,22 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
 }
 
 async function page(job: Job) {
+  // A page can contain data from every group. Keep the settled charge, but
+  // stop before the dataset GET if even one request scope is unsupported.
+  if(!job.source_snapshot.length || job.source_snapshot.some(s=>s.scope!==watchScope)){
+    return transaction(async db=>{
+      await lockSettings(db,job.workspace_id);
+      const held=await db.query(`UPDATE intelligence_runs SET status='completed',error_code='unsupported_collection_scope',
+        lease_until=NULL,updated_at=now() WHERE id=$1 AND lease_token=$2 AND status='importing'`,[job.id,job.token]);
+      if(held.rowCount){
+        await db.query("UPDATE intelligence_run_sources SET coverage='uncertain' WHERE run_id=$1",[job.id]);
+        await db.query(`UPDATE intelligence_sources g SET coverage_hold=x.run_id
+          FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+          WHERE x.run_id=$1 AND x.source_id=g.id AND g.workspace_id=r.workspace_id AND g.last_dispatch_at=r.created_at`,[job.id]);
+      }
+      return false;
+    });
+  }
   const offset = Number(job.item_offset),
     limit = Math.min(100, 500 - offset);
   const result = await apify(
@@ -615,7 +631,8 @@ export async function collect(resume?:string,pending?:(id:string)=>void,dispatch
           return true;
         }
         dispatch?.started(job);
-        const r = await startCollection(urls(job), windowFor(job) ?? job.lookback_hours);
+        const targets=job.source_snapshot.map(({url,scope})=>({url,scope}));
+        const r = await startCollection(targets, windowFor(job) ?? job.lookback_hours);
         if ((r?.actId && r.actId !== MEMO_ACTOR_ID) || !providerId(r?.id) || !providerId(r?.defaultDatasetId))
           throw Error('invalid_provider_identity');
         await getDatabasePool().query(

@@ -6,6 +6,7 @@ import {useState} from 'react';
 import Link from 'next/link';
 import {ArrowUpRight} from 'lucide-react';
 import type {GroupSource, Opportunity, Workspace} from '@/lib/intelligence/service';
+import {watchScope} from '@/lib/intelligence/contract';
 import {linkedInUrl,milestoneLabel,type Milestone} from '@/lib/intelligence/sales';
 import styles from './sales.module.css';
 
@@ -232,7 +233,7 @@ function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:
         event.preventDefault();
         const data=new FormData(event.currentTarget);
         void action({operation:'authorizeSource',id:s.id,url:s.url,tier:data.get('tier'),reference:data.get('reference'),
-          until:localISO(data.get('until')),publicAndAuthorized:data.has('publicAndAuthorized'),approvePaidCollection:data.has('approvePaidCollection')});
+          until:localISO(data.get('until')),scope:data.get('publicAndAuthorized'),publicAndAuthorized:data.has('publicAndAuthorized'),approvePaidCollection:data.has('approvePaidCollection')});
       }}>
         <p>Confirm the permission covers this exact group and collection method. Public visibility alone is insufficient.</p>
         <p>{s.url}</p>{s.research_rules&&<p>Research notes · {s.research_rules}</p>}
@@ -241,7 +242,7 @@ function GroupPermissions({s,admin,busy,action}:Controls & {s:GroupSource;admin:
         </select></label>
         <label>Approval reference (no credentials)<input name="reference" minLength={3} maxLength={240} defaultValue={s.approval_ref||''} required/></label>
         <label>Permission expires (your local time)<input type="datetime-local" name="until" required/></label>
-        <label className={styles.assertion}><input name="publicAndAuthorized" type="checkbox" required/>I verified this group is public and we have permission for automated collection.</label>
+        <label className={styles.assertion}><input name="publicAndAuthorized" type="checkbox" value={watchScope} required/>I verified this group is public and permission covers Memo23 collecting public posts and permitted comments, AI review and private summaries for Alex. Posts-only approval is insufficient.</label>
         <label className={styles.assertion}><input name="approvePaidCollection" type="checkbox" required/>I authorize paid collection for this group within the current limits. Scans may begin on the next worker pass if enabled.</label>
         <button disabled={busy}>Approve and include group</button>
       </form>

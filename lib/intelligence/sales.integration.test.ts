@@ -59,7 +59,7 @@ describe.skipIf(!url)('Social handoff and activation database boundaries',()=>{
   });
   const detail=async()=>(await workspace(owner,1,'all',post)).detail!;
   it('keeps group permission separate from inclusion, access and schedule',async()=>{
-    const approval={id:src,url:group.url,reference:'Fictional permission #1',until:new Date(Date.now()+3600000).toISOString(),tier:'fast',publicAndAuthorized:true,approvePaidCollection:true};
+    const approval={operation:'authorizeSource',scope:'posts_and_permitted_comments',id:src,url:group.url,reference:'Fictional permission #1',until:new Date(Date.now()+3600000).toISOString(),tier:'fast',publicAndAuthorized:true,approvePaidCollection:true};
     await expect(authorizeSource(editor,approval)).rejects.toThrow();
     await expect(authorizeSource(other,approval)).rejects.toThrow();
     await expect(authorizeSource(owner,{...approval,url:group.url+'bad'})).rejects.toThrow();

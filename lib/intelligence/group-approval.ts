@@ -13,11 +13,12 @@ import {inspectAccessLog} from './access-log';
 import {readRunLog} from './provider';
 import {approvedAddress,receiptUrl,reservedAddresses,verifiedName} from './source-alias';
 import {numericAlias} from './research-pool';
+import {watchScope} from './contract';
 
 const schema=z.strictObject({
   operation:z.literal('authorizeGroups'),revision:z.uuid(),until:z.iso.datetime({offset:true}),
   reference:z.string().trim().min(5).max(240),publicAndAuthorized:z.literal(true),
-  approvePaidCollection:z.literal(true),verifiedDistinct:z.literal(true),
+  scope:z.literal(watchScope),approvePaidCollection:z.literal(true),verifiedDistinct:z.literal(true),
   freshOnly:z.literal(true).optional(),
   groups:z.array(z.strictObject({
     name:z.string().trim().min(1).max(100),tier:z.enum(['fast','standard','slow']),
@@ -98,7 +99,7 @@ export async function authorizeGroups(c:DashboardContext,input:unknown){
         AND archived_at IS NULL AND $5::timestamptz>clock_timestamp()`,[id,ws,g.tier,v.reference,v.until,!!g.previous&&verifiedName(g.url)]);
       if(saved.rowCount!==1)throw conflict();
       await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:v.freshOnly?'intelligence.fresh_window':'intelligence.source_authorized',
-        targetType:'intelligence_source',targetId:id,metadata:{...g,batch,until:v.until,reference:v.reference,
+        targetType:'intelligence_source',targetId:id,metadata:{...g,batch,scope:v.scope,until:v.until,reference:v.reference,
           publicAndAuthorized:true,verifiedDistinct:true,approvePaidCollection:true,budgetRevision:v.revision}});
     }
   });

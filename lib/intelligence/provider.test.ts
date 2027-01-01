@@ -1,6 +1,6 @@
 import {afterEach,it,expect,vi} from 'vitest';
 vi.mock('server-only',()=>({}));
-import {apify,memoRequest,qualifyPost,startCollection} from './provider';
+import {apify,memoRequest,qualificationInput,qualifyPost,startCollection} from './provider';
 import {ApifyError} from './apify-error';
 const post={key:'post',url:'https://www.facebook.com/groups/123/posts/456/',text:'Need invoice automation.',authorName:'Test',authorId:'1',postedAt:null,timeVerified:false,comments:[]};
 const assessment={postPurpose:'owner_need',purposeEvidence:post.text,signal:'operational_pain',solutionFit:90,buyingIntent:10,confidence:'high',problem:'Manual invoice entry.',possibleHelp:'Explore document extraction with human review.',discoveryQuestion:'Which system receives the invoices?',sourceCommentId:null};
@@ -28,12 +28,34 @@ it('does not log a provider response or settle unknown HTTP charges',async()=>{
  vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response('private provider details',{status:503})));
  await expect(qualifyPost(post,'AI')).rejects.toMatchObject({code:'review_http',costMicros:null,message:'review_http'});
 });
-it('sets a per-run provider charge cap without putting a token in the URL',async()=>{vi.stubEnv('APIFY_API_TOKEN','synthetic');const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({data:{id:'run12345'}})));vi.stubGlobal('fetch',fetcher);await startCollection(['https://www.facebook.com/groups/123/']);const [url,init]=fetcher.mock.calls[0];expect(url).toContain('maxTotalChargeUsd=0.5');expect(url).not.toContain('synthetic');expect(init.headers.authorization).toBe('Bearer synthetic');expect(JSON.parse(init.body)).toMatchObject({maxItems:20,onlyPostsNewerThan:'48 hours',monitoringMode:false,includeComments:true,fetchAllComments:false});});
+it('sets a per-run provider charge cap without putting a token in the URL',async()=>{vi.stubEnv('APIFY_API_TOKEN','synthetic');const fetcher=vi.fn().mockResolvedValue(new Response(JSON.stringify({data:{id:'run12345'}})));vi.stubGlobal('fetch',fetcher);await startCollection(groups);const [url,init]=fetcher.mock.calls[0];expect(url).toContain('maxTotalChargeUsd=0.5');expect(url).not.toContain('synthetic');expect(init.headers.authorization).toBe('Bearer synthetic');expect(JSON.parse(init.body)).toMatchObject({maxItems:20,onlyPostsNewerThan:'48 hours',monitoringMode:false,includeComments:true,fetchAllComments:false});});
 
-it('uses the incremental hours window and rejects unbounded collection',async()=>{vi.stubEnv('APIFY_API_TOKEN','synthetic');const fetcher=vi.fn().mockImplementation(()=>Promise.resolve(new Response(JSON.stringify({data:{id:'run12345'}}))));vi.stubGlobal('fetch',fetcher);await startCollection(['https://www.facebook.com/groups/123/'],2);expect(JSON.parse(fetcher.mock.calls[0][1].body).onlyPostsNewerThan).toBe('2 hours');await expect(startCollection([],0)).rejects.toThrow();await expect(startCollection([],49)).rejects.toThrow();expect(fetcher).toHaveBeenCalledTimes(1);});
+it('uses the incremental hours window and rejects unbounded collection',async()=>{vi.stubEnv('APIFY_API_TOKEN','synthetic');const fetcher=vi.fn().mockImplementation(()=>Promise.resolve(new Response(JSON.stringify({data:{id:'run12345'}}))));vi.stubGlobal('fetch',fetcher);await startCollection(groups,2);expect(JSON.parse(fetcher.mock.calls[0][1].body).onlyPostsNewerThan).toBe('2 hours');await expect(startCollection([],0)).rejects.toThrow();await expect(startCollection([],49)).rejects.toThrow();expect(fetcher).toHaveBeenCalledTimes(1);});
 
-const groups=['https://www.facebook.com/groups/123/'];
+const groups=[{url:'https://www.facebook.com/groups/123/',scope:'posts_and_permitted_comments' as const}];
 const adaptive={since:"2026-12-28T12:00:00Z",hours:1,depth:30,holdMicros:75000};
+it('stops unsupported acquisition before fetch, including a mixed batch',async()=>{
+ const request=vi.fn();vi.stubGlobal('fetch',request);
+ for(const scope of [undefined,null,'posts_only','unknown']){
+   const targets=[...groups,{url:groups[0].url.replace('123','456'),scope}] as typeof groups;
+   await expect(startCollection(targets,adaptive)).rejects.toThrow('unsupported_collection_scope');
+ }
+ const narrower={...groups[0],includeComments:false};
+ await expect(startCollection([narrower],adaptive)).rejects.toThrow('unsupported_collection_scope');
+ const restricted={...adaptive,includeComments:false};
+ await expect(startCollection(groups,restricted)).rejects.toThrow('unsupported_collection_scope');
+ expect(request).not.toHaveBeenCalled();
+});
+it('projects evidence for review without profile data or unrelated fields',()=>{
+ const comment={id:'21',text:'Which tool?',authorId:'profile-secret',author:'name-secret',url:'link-secret',mediaUrls:['media-secret']};
+ const input={...post,authorId:'profile-secret',authorName:'name-secret',topComment:'preview-secret',
+   declinedCommentIds:['21'],candidateCommentIds:['22'],comments:[comment,{...comment,id:'22',authorId:'other-secret'}]};
+ const payload=qualificationInput(input,'Workflows');
+ expect(payload).not.toContain('secret');
+ expect(payload).not.toContain('facebook.com');
+ expect(JSON.parse(payload).post).toMatchObject({authorId:'speaker-1',declinedCommentIds:['21'],candidateCommentIds:['22'],
+   comments:[{id:'21',text:comment.text,authorId:'speaker-1'},{id:'22',authorId:'speaker-2'}]});
+});
 it('matches adaptive holds to the hard fee ceiling and uses documented integer hours and an eight-second wait',()=>{
  const request=memoRequest(groups,adaptive);
  expect(request.input).toMatchObject({onlyPostsNewerThanHours:1,maxItems:30,viewOption:'CHRONOLOGICAL',monitoringMode:false});
@@ -44,7 +66,7 @@ it('matches adaptive holds to the hard fee ceiling and uses documented integer h
  for(const patch of [{since:'bad'},{hours:.25},{hours:49},{holdMicros:500001},{holdMicros:0},{depth:0},{depth:501}])
    expect(()=>memoRequest(groups,{...adaptive,...patch})).toThrow();
  expect(()=>memoRequest([...groups,...groups],adaptive)).toThrow();
- expect(()=>memoRequest(['https://www.facebook.com/groups/123/posts/5/'],adaptive)).toThrow();
+ expect(()=>memoRequest([{...groups[0],url:'https://www.facebook.com/groups/123/posts/5/'}],adaptive)).toThrow();
 });
 it.each([
  [400,'apify_rejected',true],[401,'apify_forbidden',true],[402,'apify_allowance',true],

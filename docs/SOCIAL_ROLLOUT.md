@@ -1,5 +1,13 @@
 # Social Opportunities pilot preparation
 
+## Collection permissions
+
+Only the existing public posts and permitted comments workflow is supported. The regular individual and bulk approval forms explicitly identify that scope, AI review and private summaries. Reject a narrower grant, extra restrictions, or missing scope. The reference field records evidence and cannot change the collection mode. An internal approval, a provider account and a public feed do not establish platform or group rights.
+
+Each new dispatch records its requested field scope alongside each exact URL. The provider adapter rejects missing, mixed or unsupported scope before any request. If a paid receipt carries unsupported scope, keep its charge, hold the batch and skip the dataset read. Before deploying, check for unfinished runs from older revisions without a recorded request scope. Let these settle first to avoid an unnecessary hold. No migration or retroactive change to grants, holds or stored leads.
+
+AI receives selected evidence, comment identifiers and local per-request speaker labels. Display names, raw profile IDs, URLs and extra provider fields are omitted from the structured model input. Free text can still contain personal details. The existing private handoff uses its separate field list and current authorization checks. Filtering after acquisition cannot satisfy a posts-only restriction. Do not start a posts-only trial until the authorized collection method demonstrably excludes disallowed data at source and the complete downstream workflow supports that scope.
+
 ## Regular group checks
 
 A single mixed run can contain multiple groups with posts and multiple groups with older samples. On original settlement the worker can recognize a timeout followed by a connection failure and a successful second opening of the last group. All peers must have finished before the timeout. The final buffer for each group must fit that group's own settled count. Only the recovered group waits 50 minutes. For a single recovered decoding error, completed older samples can keep their next check only when the sole outstanding page reconciles. All pages, identities, age filters and charges must match. These checks grant no historical coverage and never reopen old holds.

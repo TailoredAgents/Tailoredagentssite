@@ -1,12 +1,24 @@
 import 'server-only';
-import {ACTOR,facebookUrl,qualification,postPurposes,type Post} from './contract';
+import {ACTOR,facebookUrl,qualification,postPurposes,watchScope,type Post} from './contract';
 import {ReviewFailure,reviewTransport} from './review-error';
 import {ApifyError} from './apify-error';
 import {modelCost} from '@/lib/seo/config';
 import {QUALIFICATION_INSTRUCTIONS} from './qualification-policy';
 /** Byte bound also provides a conservative token ceiling, including non-Latin text. */
 export function qualificationInput(post:Post,focus:string){
- const bounded={...post,comments:[...post.comments]};const value=()=>JSON.stringify({focus:focus.slice(0,1500),post:bounded});
+ // Project evidence explicitly. Speaker equality matters for refusals, names,
+ // profile IDs, source links and arbitrary provider metadata do not.
+ const speakers=new Map<string,number>();
+ const speaker=(id?:string)=>{
+   if(!id)return '';
+   if(!speakers.has(id))speakers.set(id,speakers.size+1);
+   return 'speaker-'+speakers.get(id);
+ };
+ const bounded={text:post.text,authorId:speaker(post.authorId),postedAt:post.postedAt,timeVerified:post.timeVerified,
+   postContactDeclined:post.postContactDeclined,declinedCommentIds:post.declinedCommentIds,
+   candidateCommentIds:post.candidateCommentIds,
+   comments:post.comments.map(c=>({id:c.id,text:c.text,authorId:speaker(c.authorId),postedAt:c.postedAt,timeVerified:c.timeVerified}))};
+ const value=()=>JSON.stringify({focus:focus.slice(0,1500),post:bounded});
  while(Buffer.byteLength(value(),'utf8')>50000&&bounded.comments.length)bounded.comments.pop();
  while(Buffer.byteLength(value(),'utf8')>50000&&bounded.text.length>100)bounded.text=bounded.text.slice(0,Math.floor(bounded.text.length/2));
  if(Buffer.byteLength(value(),'utf8')>50000)throw Error('qualification_input_too_large');return value();
@@ -54,9 +66,15 @@ export async function apify(path:string,body?:unknown,pagination=false){
 
 export type AdaptiveCollection = {since:string;hours:number;depth:number;holdMicros:number;trailingPages?:10};
 
+type Target={url:string;scope:typeof watchScope};
 /** memo23 accepts integer hours. The exact checkpoint stays local for overlap detection. */
-export function memoRequest(urls:string[], window:number|AdaptiveCollection=48){
+export function memoRequest(targets:Target[], window:number|AdaptiveCollection=48){
  const adaptive=typeof window!=='number';
+ // No implicit widening or posts-only mode. Reject the whole batch before I/O.
+ if(targets.some(t=>t.scope!==watchScope || Object.keys(t).some(k=>k!=='url' && k!=='scope')) ||
+    (adaptive && Object.keys(window).some(k=>!['since','hours','depth','holdMicros','trailingPages'].includes(k))))
+   throw Error('unsupported_collection_scope');
+ const urls=targets.map(t=>t.url);
  const hours=adaptive?window.hours:window;
  const depth=adaptive?window.depth:20;
  const hold=adaptive?window.holdMicros:500000;
@@ -76,8 +94,8 @@ export function memoRequest(urls:string[], window:number|AdaptiveCollection=48){
    }
  };
 }
-export async function startCollection(urls:string[],window:number|AdaptiveCollection=48){
- const {path,input}=memoRequest(urls,window);
+export async function startCollection(targets:Target[],window:number|AdaptiveCollection=48){
+ const {path,input}=memoRequest(targets,window);
  const receipt=await apify(path,input);
  if(!receipt?.data?.id)throw new ApifyError(null);
  return receipt.data;

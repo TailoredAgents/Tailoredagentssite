@@ -1,4 +1,5 @@
 import { recoverable } from './recovery';
+import { watchScope } from './contract';
 import { confirmedBurst } from './promote';
 import { twoSlots } from './serial-slots';
 import { requesterDeclined } from './refusal';
@@ -10,7 +11,7 @@ import { adaptiveDecision, regularWatch, slotBatch, collectionHold, coveredPace,
 import { budgetWorkspace } from './allowance';
 import { comparisonWindow,matchingControl } from './trailing-pages';
 
-export type Source = { id: string; url: string; trailingPages?:10; controlRun?:string };
+export type Source = { id: string; url: string; scope:typeof watchScope; trailingPages?:10; controlRun?:string };
 export type Job = {
   id: string;
   workspace_id: string;
@@ -356,7 +357,8 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   }
   const since = s.adaptive ? new Date(Math.min(...selected.map((g) => g.since.getTime()))) : null;
   const id = randomUUID(),
-    sources = selected.map(({ id, url, reason }) => s.adaptive ? { id, url, reason } : { id, url });
+    // Record the requested data contract, not an assertion of third-party rights.
+    sources = selected.map(({ id, url, reason }) => ({ id, url, scope:watchScope, ...(s.adaptive?{reason}:{}) }));
   if(paired&&!pilot&&s.expanded_budget&&comparisonWindow(now)&&selected.length===1&&!selected[0].gap&&
      !selected[0].recoveryOf&&due.some(g=>g.id===selected[0].id&&g.clean_watch)){
     const controlRun=await matchingControl(db,ws,selected[0]);

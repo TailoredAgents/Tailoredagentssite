@@ -1,5 +1,6 @@
 'use client';
 import {approvedAddress,verifiedName} from '@/lib/intelligence/source-alias';
+import {watchScope} from '@/lib/intelligence/contract';
 import {useState} from 'react';
 import type {Workspace} from '@/lib/intelligence/service';
 
@@ -44,7 +45,7 @@ export function GroupApproval({data,busy,action}:Props){
       const ok=await action({operation:'authorizeGroups',revision:data.settings.budget_revision,groups:rows,
         reference:fields.get('reference'),until:freshUntil||new Date(String(fields.get('until'))).toISOString(),
         ...(fields.has('fresh')?{freshOnly:true}:{}),
-        verifiedDistinct:fields.has('distinct'),publicAndAuthorized:fields.has('rights'),approvePaidCollection:fields.has('paid')});
+        scope:fields.get('rights'),verifiedDistinct:fields.has('distinct'),publicAndAuthorized:fields.has('rights'),approvePaidCollection:fields.has('paid')});
       if(ok){setText('');setNotice('Approved '+rows.length+' groups. Check Performance & health for actual coverage.');}
     }}>
       <ol>{rows.map(g=><li key={g.url}><strong>{g.name}</strong> · {g.tier} · {g.previous?'One fresh check after an unverified window':'New group'}<br/>{g.url}</li>)}</ol>
@@ -53,7 +54,7 @@ export function GroupApproval({data,busy,action}:Props){
       {freshUntil?<p><label><input type="checkbox" name="fresh" required/> Schedule one new window only after verifying the latest settled result sampled older posts. Keep existing permissions through {new Date(freshUntil).toLocaleString()}, speeds and earlier gaps. Another empty result stays held.</label></p>:
         <label>Permission expires (your local time)<input name="until" type="datetime-local" required/></label>}
       <p><label><input type="checkbox" required name="distinct"/> I verified each exact group, normal public access, relevance and rules. None duplicate another group or bypass a restriction.</label></p>
-      <p><label><input type="checkbox" required name="rights"/> Permission covers Memo23 collection of public posts and permitted comments, AI review and private Alex summaries for every group through this date.</label></p>
+      <p><label><input type="checkbox" required name="rights" value={watchScope}/> Permission covers Memo23 collection of public posts and permitted comments, AI review and private Alex summaries for every group through this date. Leave posts-only groups out.</label></p>
       <p><label><input type="checkbox" required name="paid"/> I approve paid checks for this list under the shared $12 Eastern daily and $250 monthly limits. Checks may start on the next scheduled pass.</label></p>
       <button className="primary" disabled={busy}>{freshUntil?'Schedule one fresh check for':'Approve'} {rows.length} {rows.length===1?'group':'groups'}{freshUntil?'':' and schedule checks'}</button>
     </form>}

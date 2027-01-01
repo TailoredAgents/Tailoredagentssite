@@ -35,7 +35,9 @@ test('group setup, review, mobile layout and explicit prospect creation',async({
  await page.getByText('Replace watchlist from core research',{exact:true}).click();
  await page.getByText('Review permission and scheduling',{exact:true}).click();
  await expect(page.getByLabel(/I authorize paid collection/)).not.toBeChecked();
- await expect(page.getByLabel(/I verified this group is public/)).not.toBeChecked();
+ const scope=page.getByLabel(/I verified this group is public.*Posts-only approval is insufficient/);
+ await expect(scope).not.toBeChecked();
+ await expect(scope).toHaveAttribute('value','posts_and_permitted_comments');
  await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect and qualify posts automatically')).not.toBeChecked();await expect(page.getByLabel('Monthly allowance ($)')).toHaveValue('50');await expect(page.getByLabel(/Use adaptive scheduling/)).toBeChecked();await page.getByLabel(/Use adaptive scheduling/).uncheck();await page.getByLabel('Collect every').selectOption('30');await page.getByRole('button',{name:'Save settings',exact:true}).click();await expect(page.getByRole('status').first()).toHaveText('Saved.');
  await page.reload();await page.getByRole('button',{name:'Settings & activity',exact:true}).click();await expect(page.getByLabel('Collect every')).toHaveValue('30');
  const bot=page.getByRole('region',{name:'Grok Bot connection'});

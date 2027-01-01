@@ -11,7 +11,7 @@ import {phoneSchema} from '@/lib/sms/validation';
 import {getTwilioConfiguration} from '@/lib/twilio/config';
 import {allowanceDecision,budgetWorkspace,expandedLimits,readAllowance} from './allowance';
 import {readHealth,explainAlert} from './health';
-import {facebookUrl,statuses,type Post,type Qualification} from './contract';
+import {facebookUrl,statuses,watchScope,type Post,type Qualification} from './contract';
 import type {Receipt} from './sales';
 import {salesReceipt,saveSalesEvent} from './sales-actions';
 import {connectionStatus,reviewPreviews,type reviewPacket} from './grok-handoff';
@@ -228,7 +228,8 @@ export async function confirmQuiet(c:DashboardContext,input:unknown) {
  });
 }
 
-const permissionSchema=z.object({
+const permissionSchema=z.strictObject({
+ operation:z.literal('authorizeSource'),scope:z.literal(watchScope),
  id:z.uuid(),url:z.string().max(300),tier:z.enum(['fast','standard','slow']),
  reference:z.string().trim().min(3).max(240),until:z.iso.datetime({offset:true}),
  publicAndAuthorized:z.literal(true),approvePaidCollection:z.literal(true),
@@ -253,7 +254,7 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
      [ws,v.id,v.url,v.tier,v.reference,v.until]);
    if(!result.rowCount)throw new AssistantError('invalid_approval','Check the group URL and choose a future permission expiry.',409);
    await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.source_authorized',targetType:'intelligence_source',
-     targetId:v.id,metadata:{url:v.url,reference:v.reference,until:v.until,tier:v.tier,publicAndAuthorized:true,approvePaidCollection:true}});
+     targetId:v.id,metadata:{url:v.url,reference:v.reference,until:v.until,tier:v.tier,scope:v.scope,publicAndAuthorized:true,approvePaidCollection:true}});
  });
 }
 export async function resumeProvider(c:DashboardContext,input:unknown) {
