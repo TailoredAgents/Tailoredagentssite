@@ -18,7 +18,7 @@ sources, resources, children = [], [], []
 for filename in ['AppDelegate.swift', 'AppPolicy.swift', 'WorkspaceController.swift',
                  'WebScreenController.swift', 'AttachmentStore.swift', 'PushCoordinator.swift',
                  'NativeContracts.swift', 'NativeSession.swift', 'NativeWorkspace.swift', 'NativeVision.swift',
-                 'NativeFiles.swift', 'NativeDesks.swift', 'Fixtures.swift', 'Push.entitlements', 'Info.plist', 'Assets.xcassets']:
+                 'NativeFiles.swift', 'NativeDictation.swift', 'NativeDesks.swift', 'Fixtures.swift', 'Push.entitlements', 'Info.plist', 'Assets.xcassets']:
     file_type = 'sourcecode.swift' if filename.endswith('.swift') else (
         'folder.assetcatalog' if filename.endswith('.xcassets') else 'text.plist.xml')
     ref = add(filename, {'isa': 'PBXFileReference', 'lastKnownFileType': file_type,
@@ -27,6 +27,12 @@ for filename in ['AppDelegate.swift', 'AppPolicy.swift', 'WorkspaceController.sw
     if filename.endswith(('.swift', '.xcassets')):
         build = add(filename + '-build', {'isa': 'PBXBuildFile', 'fileRef': ref})
         (sources if filename.endswith('.swift') else resources).append(build)
+
+# Reuse the checked-in brand mark directly, without a second raster copy.
+brand = add('vision-mark', {'isa': 'PBXFileReference', 'lastKnownFileType': 'image.png',
+                           'path': '../../public/brand/vision.png', 'sourceTree': 'SOURCE_ROOT'})
+children.append(brand)
+resources.append(add('vision-mark-build', {'isa': 'PBXBuildFile', 'fileRef': brand}))
 
 app_group = add('app-group', {'isa': 'PBXGroup', 'children': children,
                             'path': 'TailoredAgents', 'sourceTree': '<group>'})

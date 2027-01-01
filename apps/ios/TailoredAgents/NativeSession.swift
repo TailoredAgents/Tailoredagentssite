@@ -160,6 +160,20 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         }
     }
 
+    func signOut() async throws {
+        guard !mock, let credential else { throw DeskError.signedOut }
+        _ = try await request("/api/auth/sign-out", body: Data("{}".utf8))
+        let all: [HTTPCookie] = await withCheckedContinuation { continuation in
+            cookies.getAllCookies { continuation.resume(returning: $0) }
+        }
+        guard let cookie = NativePolicy.session(all),
+              Data("\(cookie.name)=\(cookie.value)".utf8) == credential else { invalidate(); return }
+        await cookies.deleteCookie(cookie)
+        invalidate()
+        PushCoordinator.shared.dashboardSignedOut()
+        close(AppTab.dashboard.homeURL)
+    }
+
     func open(_ path: String) {
         guard let url = NativePolicy.destination(path) else { return }
         close(url)
@@ -200,7 +214,10 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         }
         guard let (data, response) = try? await transport.data(for: req),
               let http = response as? HTTPURLResponse, http.url == url else { throw DeskError.unavailable }
-        guard await current() == token, ticket == epoch, !locked else { throw DeskError.signedOut }
+        guard await current() == token, ticket == epoch, !locked else {
+            if credential == self.credential { invalidate() }
+            throw DeskError.signedOut
+        }
         switch http.statusCode {
         case 401: invalidate(); throw DeskError.signedOut
         case 403: throw DeskError.denied

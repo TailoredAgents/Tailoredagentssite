@@ -81,12 +81,12 @@ struct Resource<Value: Decodable, Content: View>: View {
         }.task(id: path + query.description) { await load() }
     }
     private func load() async {
+        issue = nil
+        result = nil
+        loading = true
         if query.contains(where: { $0.name == "q" && $0.value != "" }) {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
         }
-        loading = true
-        issue = nil
-        result = nil
         do {
             let value: Value = try await session.get(path, query: query)
             if !Task.isCancelled { result = value }
@@ -193,6 +193,13 @@ struct TodayPage: View {
                 if !user.viewer { Jump(title: "Quick capture", path: "/dashboard/capture", icon: "plus.circle") }
             }
         }.toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack {
+                    Image("vision").resizable().frame(width: 26, height: 26)
+                        .clipShape(RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
+                    Text("Tailored Agents").font(.subheadline.bold()).lineLimit(1)
+                }
+            }
             ToolbarItem(placement: .topBarLeading) {
                 Button("Companion", systemImage: "chevron.backward") { session.close(nil) }
             }
@@ -208,10 +215,12 @@ struct DayCards: View {
     let user: Employee
     @Binding var briefing: Bool
     @EnvironmentObject var session: NativeSession
-    private var meetings: [Agenda.Entry] { agenda.items.filter { $0.kind == "meeting" } }
+    private var meetings: [Agenda.Entry] {
+        agenda.items.filter { $0.kind == "meeting" && ($0.due?.instant ?? .distantFuture) >= Date() }
+    }
     private var priorities: [Agenda.Entry] { agenda.items.filter { ["task","lead","project"].contains($0.kind) } }
     var body: some View {
-        let next = priorities.first ?? meetings.first
+        let next = user.viewer ? meetings.first ?? priorities.first : priorities.first ?? meetings.first
         VStack(alignment: .leading, spacing: 10) {
             Text("VISION / DAILY BRIEFING").font(.caption.bold()).foregroundStyle(Ink.teal)
             Text(next?.title ?? (user.viewer ? "Review your calendar" : "Check your work queue"))
@@ -226,9 +235,18 @@ struct DayCards: View {
                 Button("Open Vision") { session.tab = .vision }.frame(minHeight: 44)
             }
         }.panel(Ink.pair(0x162a39, 0xe0f5f4))
+            .overlay(alignment: .topTrailing) {
+                Circle().stroke(Ink.teal.opacity(0.08), lineWidth: 22)
+                    .frame(width: 138, height: 138).offset(x: 36, y: -42)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }.clipShape(RoundedRectangle(cornerRadius: 18))
+        if user.role == "owner" || user.role == "admin" {
+            Jump(title: "Team priorities", path: "/dashboard?scope=team", icon: "person.2")
+        }
         if !agenda.unavailable.isEmpty {
             Text("Partial results · Unavailable: " + agenda.unavailable.joined(separator: ", ")).foregroundStyle(Ink.amber)
         } else {
+            Text("Upcoming work · Current list").font(.caption).foregroundStyle(.secondary)
             HStack {
                 counter("Meetings", meetings.count)
                 counter("My tasks", priorities.filter { $0.kind == "task" }.count)
@@ -262,7 +280,7 @@ struct EntryRow: View {
     var body: some View {
         Button { session.open(entry.path) } label: {
             VStack(alignment: .leading, spacing: 5) {
-                if let due = entry.due { Text(due.when).font(.caption.bold()).foregroundStyle(Ink.blue) }
+                if let due = entry.due { Text(["lead","project"].contains(entry.kind) ? String(due.prefix(10)) : due.when).font(.caption.bold()).foregroundStyle(Ink.blue) }
                 Text(entry.title).font(.headline).foregroundStyle(.primary)
                 Text(entry.detail).font(.subheadline).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())

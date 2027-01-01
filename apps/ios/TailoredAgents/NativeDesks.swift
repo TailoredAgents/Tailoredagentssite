@@ -161,18 +161,33 @@ struct DirectoryPage: View {
     @AppStorage("workspaceLock") private var lock = false
     @State private var search = ""
     @State private var lockError = false
+    @State private var signingOut = false
+    @State private var confirmSignOut = false
+    @State private var signOutIssue = false
     private var modules: [String] {
-        var items = ["Team calendar","Meetings and notes","Clients","Projects","Services","Partners","Smart Cards","Sites","SEO","Outreach","Analytics","Activity","Settings"]
+        var items = ["Team calendar","Meetings and notes","My work and files","Clients","Projects","Services","Partners","Smart Cards","Sites","SEO","Outreach","Analytics","Activity","Settings"]
         if session.person?.finance == true { items += ["Agreements","Finance"] }
         return items.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
     }
     var body: some View {
         DeskPage(title: "More") {
             ForEach(modules, id: \.self) { module in
-                let slug = ["Team calendar":"calendar","Meetings and notes":"meetings","Smart Cards":"smart-cards","Agreements":"finance/agreements"][module] ?? module.lowercased()
-                if ["clients","projects","calendar","meetings"].contains(slug) {
+                let slug = ["Team calendar":"calendar","Meetings and notes":"meetings","Smart Cards":"smart-cards"][module] ?? module.lowercased()
+                if module == "My work and files" {
+                    NavigationLink {
+                        DeskPage(title: "My work and files") { WorkSection(); FileShelf() }
+                    } label: { Label(module, systemImage: "folder").frame(minHeight: 44) }
+                } else if ["clients","projects","calendar","meetings","services","partners","finance","agreements"].contains(slug) {
                     NavigationLink { ModulePage(title: module, slug: slug) } label: {
-                        HStack { Text(module); Spacer(); Image(systemName: "chevron.right") }.frame(minHeight: 44)
+                        HStack {
+                            Image(systemName: ["calendar":"calendar","meetings":"waveform","clients":"person.2",
+                                "projects":"square.stack","services":"gearshape","partners":"link",
+                                "finance":"chart.bar","agreements":"doc.text"][slug] ?? "folder")
+                                .frame(width: 36, height: 36).background(Ink.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                            Text(module).font(.headline)
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote)
+                        }.panel()
                     }
                 } else { Jump(title: module, path: "/dashboard/" + slug) }
             }
@@ -190,8 +205,22 @@ struct DirectoryPage: View {
                     }.frame(minHeight: 44)
                     if lockError { Text("Device authentication was not completed.") }
                 }
-                Text("Sign out from the dashboard account menu. Mail has a separate session.").font(.footnote)
-                Jump(title: "Account and sign-out", path: "/dashboard")
+                if !session.preview {
+                    Button("Sign out of Vision", role: .destructive) { confirmSignOut = true }
+                        .disabled(signingOut).frame(minHeight: 44)
+                        .confirmationDialog("End this dashboard session? Mail stays signed in separately.", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                            Button("Sign out", role: .destructive) {
+                                signingOut = true
+                                Task {
+                                    do { try await session.signOut() }
+                                    catch { signOutIssue = true; await session.activate() }
+                                    signingOut = false
+                                }
+                            }
+                        }
+                    if signOutIssue { Text("Sign-out unconfirmed. Check your dashboard account.").foregroundStyle(Ink.amber) }
+                }
+                Jump(title: "Dashboard account", path: "/dashboard")
                 Button("Return to companion") { session.close(nil) }.frame(minHeight: 44)
             }
         }.searchable(text: $search, prompt: "Find a workspace")
@@ -204,6 +233,7 @@ struct ModulePage: View {
     @State private var search = ""
     @State private var day = Date()
     @State private var span = "week"
+    private var path: String { slug == "agreements" ? "/dashboard/finance/agreements" : "/dashboard/" + slug }
     private var dateKey: String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -230,13 +260,13 @@ struct ModulePage: View {
                         .environment(\.timeZone, TimeZone(identifier: "America/New_York")!)
                     Picker("Range", selection: $span) { Text("Day").tag("day"); Text("Week").tag("week") }.pickerStyle(.segmented)
                 }
-                Resource(path: "/api/mobile/v1?view=" + slug, query: [.init(name: "q", value: String(search.prefix(120))), .init(name: "date", value: dateKey), .init(name: "span", value: span)], fallback: "/dashboard/" + slug) { (data: Agenda) in
+                Resource(path: "/api/mobile/v1?view=" + slug, query: [.init(name: "q", value: String(search.prefix(120))), .init(name: "date", value: dateKey), .init(name: "span", value: span)], fallback: path) { (data: Agenda) in
                     if data.items.isEmpty { Text("No matching records in this view") }
                     if !data.unavailable.isEmpty { Text(data.unavailable.joined(separator: ", ")).foregroundStyle(Ink.amber) }
                     ForEach(data.items) { entry in EntryRow(entry: entry).panel() }
                 }
             }
-            Jump(title: "Full " + title, path: "/dashboard/" + slug)
+            Jump(title: "Full " + title, path: path)
         }.searchable(text: $search)
     }
 }

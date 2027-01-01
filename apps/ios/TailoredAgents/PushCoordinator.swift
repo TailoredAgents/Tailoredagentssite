@@ -172,6 +172,9 @@ final class PushCoordinator: NSObject, WKScriptMessageHandler, UNUserNotificatio
         do { try await finishRevocation(); if showResult { notice("Notifications disabled for this iPhone.") } }
         catch { if showResult { notice("Removal will retry when the app reconnects. You can also remove this device in Dashboard → Assistant → Notification settings.") } }
     }
+    func dashboardSignedOut() {
+        Task { await revoke(showResult: false) }
+    }
     func synchronize() {
         guard !syncing, webView != nil,
               environment != nil || pending != nil || defaults.bool(forKey: "pushRevokePending") else { return }
@@ -201,7 +204,7 @@ final class PushCoordinator: NSObject, WKScriptMessageHandler, UNUserNotificatio
               message.frameInfo.securityOrigin.host == "www.tailoredagents.com",
               message.frameInfo.securityOrigin.port == 0 || message.frameInfo.securityOrigin.port == 443,
               message.webView === webView, let body = message.body as? [String: String], body.count == 1 else { return }
-        if body["action"] == "signOut" { Task { await revoke(showResult: false) } }
+        if body["action"] == "signOut" { dashboardSignedOut() }
         if body["action"] == "sync" { synchronize() }
     }
     func received(_ payload: [AnyHashable: Any], opened: Bool) {

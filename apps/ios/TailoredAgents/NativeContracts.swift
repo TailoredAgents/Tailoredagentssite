@@ -52,6 +52,9 @@ struct WorkFeed: Decodable {
     struct Job: Decodable, Identifiable {
         let id, title, threadId, status: String
         let reason, reviewUrl: String?
+        let managed: Bool?
+        struct Step: Decodable, Identifiable { let id, label, status: String }
+        let plan: [Step]?
         var reviewID: String? {
             guard let reviewUrl, let url = PushPolicy.destination(reviewUrl),
                   let field = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first,
@@ -83,6 +86,8 @@ struct Chat: Decodable {
         let citations: [Citation]?
         let managed: Bool?
     }
+    struct Managed: Decodable { let meetingId: String }
+    let analysisContext: Managed?
     let threads: [Thread]
     let turns: [Turn]
     let briefs: [Brief]?
@@ -90,7 +95,7 @@ struct Chat: Decodable {
     let configured, viewer, hasMore, historyLimited: Bool
     var busy: Bool { ["running","queued"].contains(turns.last?.status ?? "") }
     var canSend: Bool {
-        configured && !viewer && connection?.paused == false && !busy &&
+        configured && !viewer && connection?.paused == false && !busy && analysisContext == nil &&
         turns.last?.managed != true && (turns.isEmpty || ["completed","failed","interrupted"].contains(turns.last?.status ?? ""))
     }
 }
@@ -111,6 +116,11 @@ struct VisionDraft: Codable {
         let id = UUID().uuidString.lowercased()
         requestId = id
         return Submission(threadId: threadId, message: clean, requestId: id, fileIds: fileIds)
+    }
+    var pending: Submission? {
+        guard let requestId else { return nil }
+        return Submission(threadId: threadId, message: message.trimmingCharacters(in: .whitespacesAndNewlines),
+                          requestId: requestId, fileIds: fileIds)
     }
     mutating func reconcile(_ state: Chat) {
         if let requestId, state.turns.contains(where: { $0.id == requestId }) {

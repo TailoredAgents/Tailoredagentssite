@@ -208,6 +208,24 @@
 			<key>fileRef</key>
 			<string>88A8701101B26C6A9F57F73D</string>
 		</dict>
+		<key>C6650571ACADCCCCE628CD81</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeDictation.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>B7859B88F9CDD6FA233A7322</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>C6650571ACADCCCCE628CD81</string>
+		</dict>
 		<key>21361330423B76F7C777DBDE</key>
 		<dict>
 			<key>isa</key>
@@ -284,6 +302,24 @@
 			<key>fileRef</key>
 			<string>795A02A63DC9C1E86758E98F</string>
 		</dict>
+		<key>072459B9EA4840A9B22E2FC9</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>image.png</string>
+			<key>path</key>
+			<string>../../public/brand/vision.png</string>
+			<key>sourceTree</key>
+			<string>SOURCE_ROOT</string>
+		</dict>
+		<key>A249B3FEDBA345020638AB55</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>072459B9EA4840A9B22E2FC9</string>
+		</dict>
 		<key>FC233BDA2344D97687F5A251</key>
 		<dict>
 			<key>isa</key>
@@ -301,11 +337,13 @@
 				<string>0297DAC56C414FE6E0BDC8B0</string>
 				<string>6E8AA0F92B575B20E905AEDF</string>
 				<string>88A8701101B26C6A9F57F73D</string>
+				<string>C6650571ACADCCCCE628CD81</string>
 				<string>21361330423B76F7C777DBDE</string>
 				<string>E1AA44D6D7E3EABF9F01ACBB</string>
 				<string>3D87A60C828193504A9ADAAA</string>
 				<string>9AC3B5AD93CBC0305C62F78F</string>
 				<string>795A02A63DC9C1E86758E98F</string>
+				<string>072459B9EA4840A9B22E2FC9</string>
 			</array>
 			<key>path</key>
 			<string>TailoredAgents</string>
@@ -371,6 +409,7 @@
 				<string>9A5A2940B4E058022D841739</string>
 				<string>FBCE977DA55D988EE125D8B3</string>
 				<string>172AEC5CDA87D7A331D183D1</string>
+				<string>B7859B88F9CDD6FA233A7322</string>
 				<string>09007AAD85FB924FBC3E1D9C</string>
 				<string>86B95FF4CB79A098E0798DA4</string>
 			</array>
@@ -397,6 +436,7 @@
 			<key>files</key>
 			<array>
 				<string>411C3DED7C3971027AC9B6DB</string>
+				<string>A249B3FEDBA345020638AB55</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
