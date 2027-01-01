@@ -3,6 +3,7 @@ import WebKit
 
 final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let appTab: AppTab
+    var showNative: (() -> Void)?
     var openTab: ((AppTab, URLRequest) -> Void)?
     private(set) var webView: WKWebView!
     private var observations: [NSKeyValueObservation] = []
@@ -70,6 +71,9 @@ final class WebScreenController: UIViewController, WKNavigationDelegate, WKUIDel
             }
         ]
         if appTab == .dashboard {
+            menuActions.append(UIAction(title: "Native workspace", image: UIImage(systemName: "iphone")) { [weak self] _ in
+                self?.showNative?()
+            })
             menuActions.append(UIAction(title: "Open Vision", image: UIImage(systemName: "bubble.left.and.bubble.right")) { [weak self] _ in
                 self?.open(URLRequest(url: AppTab.dashboard.homeURL))
             })

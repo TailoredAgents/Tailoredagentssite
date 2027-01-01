@@ -1,0 +1,271 @@
+import SwiftUI
+
+enum Ink {
+    static func pair(_ dark: Int, _ light: Int) -> Color {
+        Color(uiColor: UIColor { traits in
+            let n = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat(n >> 16) / 255, green: CGFloat(n >> 8 & 255) / 255,
+                           blue: CGFloat(n & 255) / 255, alpha: 1)
+        })
+    }
+    static let canvas = pair(0x0a111b, 0xf2f5fa)
+    static let card = pair(0x131f2d, 0xffffff)
+    static let blue = pair(0x90b6ff, 0x1851ad)
+    static let teal = pair(0x65ded2, 0x00675f)
+    static let amber = pair(0xffca70, 0x875200)
+    static let green = pair(0x76deb0, 0x11643d)
+}
+extension View {
+    func panel(_ color: Color = Ink.card) -> some View {
+        padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(color, in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(.secondary.opacity(0.18)))
+    }
+}
+extension String {
+    var readable: String { replacingOccurrences(of: "_", with: " ").capitalized }
+    var instant: Date? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: self) ?? ISO8601DateFormatter().date(from: self)
+    }
+    var when: String { instant?.formatted(date: .abbreviated, time: .shortened) ?? self }
+}
+
+struct DeskPage<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16, content: content)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+        }
+        .background(Ink.canvas).navigationTitle(title)
+        .toolbarBackground(Ink.canvas, for: .navigationBar)
+        .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+struct Jump: View {
+    @EnvironmentObject var session: NativeSession
+    let title: String
+    let path: String
+    var icon = "arrow.up.right"
+    var body: some View {
+        Button { session.open(path) } label: {
+            Label(title, systemImage: icon).frame(minHeight: 44)
+        }
+    }
+}
+
+struct Resource<Value: Decodable, Content: View>: View {
+    @EnvironmentObject var session: NativeSession
+    let path: String
+    var query: [URLQueryItem] = []
+    var fallback = "/dashboard"
+    @ViewBuilder let content: (Value) -> Content
+    @State private var result: Value?
+    @State private var issue: String?
+    @State private var loading = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let result { content(result) }
+            if loading { ProgressView("Refreshing") }
+            if let issue {
+                VStack(alignment: .leading) {
+                    Text(issue).foregroundStyle(.secondary)
+                    Button("Try again") { Task { await load() } }.frame(minHeight: 44)
+                    Jump(title: "Open full view", path: fallback)
+                }.panel()
+            }
+        }.task(id: path + query.description) { await load() }
+    }
+    private func load() async {
+        if query.contains(where: { $0.name == "q" && $0.value != "" }) {
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+        }
+        loading = true
+        issue = nil
+        result = nil
+        do {
+            let value: Value = try await session.get(path, query: query)
+            if !Task.isCancelled { result = value }
+        } catch { if !Task.isCancelled { issue = error.localizedDescription } }
+        if !Task.isCancelled { loading = false }
+    }
+}
+
+struct NativeWorkspace: View {
+    @ObservedObject var session: NativeSession
+    @AppStorage("nativePalette") var palette = "Charcoal"
+    @State private var visited: Set<Desk> = [.home]
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if session.locked {
+                Spacer()
+                Button("Unlock workspace") { Task { await session.unlock() } }.buttonStyle(.borderedProminent)
+                Spacer()
+            } else if session.person != nil && !session.checking {
+                ZStack {
+                    ForEach(Desk.allCases) { desk in
+                        if visited.contains(desk) || session.tab == desk {
+                            NavigationStack {
+                                switch desk {
+                                case .home: TodayPage()
+                                case .inbox: InboxPage()
+                                case .vision: VisionPage()
+                                case .sales: SalesPage()
+                                case .more: DirectoryPage()
+                                }
+                            }
+                            .opacity(session.tab == desk ? 1 : 0)
+                            .allowsHitTesting(session.tab == desk)
+                            .accessibilityHidden(session.tab != desk)
+                        }
+                    }
+                }.id(session.epoch)
+                .onChange(of: session.tab) { _, tab in visited.insert(tab) }
+                HStack(alignment: .bottom, spacing: 0) {
+                    ForEach(Desk.allCases) { desk in
+                        let center = desk == .vision
+                        let active = session.tab == desk
+                        Button {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            session.tab = desk
+                        } label: {
+                            VStack(spacing: 4) {
+                                if center {
+                                    Image(systemName: desk.icon).font(.title)
+                                        .frame(width: 52, height: 52)
+                                        .background(Ink.card, in: Circle())
+                                        .overlay(Circle().stroke(Ink.teal, lineWidth: active ? 3 : 1))
+                                        .shadow(color: Ink.teal.opacity(0.28), radius: 9)
+                                } else { Image(systemName: desk.icon).font(.title3).frame(height: 30) }
+                                if !size.isAccessibilitySize {
+                                    Text(desk.rawValue).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                }
+                            }.frame(maxWidth: .infinity, minHeight: 50, alignment: .bottom)
+                                .contentShape(Rectangle())
+                        }.foregroundStyle(center ? Ink.teal : active ? Ink.blue : Color.secondary)
+                            .accessibilityLabel(desk.rawValue).accessibilityIdentifier("desk-" + desk.rawValue)
+                            .accessibilityAddTraits(active ? .isSelected : [])
+                    }
+                }.padding(.horizontal, 6).padding(.bottom, 4).padding(.top, -14)
+                    .background(Ink.card)
+            } else {
+                Spacer()
+                Image(systemName: "lock.shield").font(.largeTitle).foregroundStyle(Ink.teal)
+                Text("Tailored Agents").font(.title.bold()).padding()
+                if session.checking { ProgressView("Checking your session") }
+                else {
+                    Text(session.error ?? "Sign in to continue.").multilineTextAlignment(.center).padding()
+                    Button("Check again") { Task { await session.activate() } }.frame(minHeight: 44)
+                    Button("Return to companion") { session.close(nil) }.frame(minHeight: 44)
+                }
+                Spacer()
+            }
+        }.frame(maxWidth: .infinity).background(Ink.canvas)
+            .environmentObject(session).tint(Ink.blue)
+            .preferredColorScheme(palette == "System" ? nil : palette == "Charcoal" ? .dark : .light)
+            .task { await session.activate() }
+    }
+}
+
+struct TodayPage: View {
+    @EnvironmentObject var session: NativeSession
+    @State private var refresh = UUID()
+    @State private var briefing = false
+    var body: some View {
+        DeskPage(title: "Home") {
+            if let user = session.person {
+                let first = user.name.split(separator: " ").first.map(String.init) ?? user.name
+                let hour = Calendar.current.component(.hour, from: Date())
+                Text("Good \(hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"), \(first)")
+                    .font(.title2.bold())
+                Text(Date.now.formatted(.dateTime.weekday(.wide).month().day()) + " · " + user.role.readable)
+                    .foregroundStyle(.secondary).font(.subheadline)
+                Resource(path: "/api/mobile/v1?view=home") { (agenda: Agenda) in
+                    DayCards(agenda: agenda, user: user, briefing: $briefing)
+                }.id(refresh)
+                WorkSection(reviewsOnly: true).id("reviews-" + refresh.uuidString)
+                if !user.viewer { Jump(title: "Quick capture", path: "/dashboard/capture", icon: "plus.circle") }
+            }
+        }.toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Companion", systemImage: "chevron.backward") { session.close(nil) }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Refresh", systemImage: "arrow.clockwise") { refresh = UUID() }
+            }
+        }
+    }
+}
+
+struct DayCards: View {
+    let agenda: Agenda
+    let user: Employee
+    @Binding var briefing: Bool
+    @EnvironmentObject var session: NativeSession
+    private var meetings: [Agenda.Entry] { agenda.items.filter { $0.kind == "meeting" } }
+    private var priorities: [Agenda.Entry] { agenda.items.filter { ["task","lead","project"].contains($0.kind) } }
+    var body: some View {
+        let next = priorities.first ?? meetings.first
+        VStack(alignment: .leading, spacing: 10) {
+            Text("VISION / DAILY BRIEFING").font(.caption.bold()).foregroundStyle(Ink.teal)
+            Text(next?.title ?? (user.viewer ? "Review your calendar" : "Check your work queue"))
+                .font(.title3.bold())
+            Text(next?.detail ?? "No upcoming priority in the available records.").foregroundStyle(.secondary)
+            Button(briefing ? "Close briefing" : "Open briefing") { briefing.toggle() }
+                .buttonStyle(.borderedProminent).tint(Ink.teal).foregroundStyle(Ink.canvas)
+                .controlSize(.large)
+            if briefing {
+                Text("From your calendar and assigned work").font(.caption)
+                ForEach((meetings + priorities).prefix(6)) { entry in EntryRow(entry: entry) }
+                Button("Open Vision") { session.tab = .vision }.frame(minHeight: 44)
+            }
+        }.panel(Ink.pair(0x162a39, 0xe0f5f4))
+        if !agenda.unavailable.isEmpty {
+            Text("Partial results · Unavailable: " + agenda.unavailable.joined(separator: ", ")).foregroundStyle(Ink.amber)
+        } else {
+            HStack {
+                counter("Meetings", meetings.count)
+                counter("My tasks", priorities.filter { $0.kind == "task" }.count)
+                counter("Leads due", priorities.filter { $0.kind == "lead" }.count)
+            }.accessibilityElement(children: .combine)
+        }
+        if let meeting = meetings.first {
+            Text("Next on your calendar").font(.headline)
+            VStack(alignment: .leading) {
+                EntryRow(entry: meeting)
+                HStack {
+                    Jump(title: "View details", path: meeting.path)
+                    NavigationLink("Ask Vision") { NewConversation(context: meeting) }.frame(minHeight: 44)
+                }
+            }.panel()
+        }
+        Text("Your priorities").font(.headline)
+        if priorities.isEmpty { Text("No assigned priorities in this view.").foregroundStyle(.secondary) }
+        ForEach(priorities.prefix(5)) { entry in EntryRow(entry: entry).panel() }
+    }
+    func counter(_ name: String, _ count: Int) -> some View {
+        VStack(alignment: .leading) {
+            Text(count.formatted()).font(.title2.bold())
+            Text(name).font(.caption).foregroundStyle(.secondary)
+        }.panel()
+    }
+}
+struct EntryRow: View {
+    @EnvironmentObject var session: NativeSession
+    let entry: Agenda.Entry
+    var body: some View {
+        Button { session.open(entry.path) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                if let due = entry.due { Text(due.when).font(.caption.bold()).foregroundStyle(Ink.blue) }
+                Text(entry.title).font(.headline).foregroundStyle(.primary)
+                Text(entry.detail).font(.subheadline).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}

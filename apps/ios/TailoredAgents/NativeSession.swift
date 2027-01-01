@@ -1,0 +1,214 @@
+import SwiftUI
+import WebKit
+import Security
+import LocalAuthentication
+
+enum DeskError: LocalizedError {
+    case signedOut, denied, unavailable, locked, incompatible, uncertain
+    var errorDescription: String? {
+        switch self {
+        case .signedOut: "Sign in to Vision again to open your workspace."
+        case .denied: "Access unavailable. Check your workspace permissions."
+        case .unavailable: "Couldn’t reach Tailored Agents. Check your connection and refresh."
+        case .locked: "Unlock this iPhone to use protected storage."
+        case .incompatible: "This view needs a workspace update. Open the full dashboard for now."
+        case .uncertain: "Result unknown. Refresh the original record before taking another action."
+        }
+    }
+}
+
+enum Vault {
+    private static func query(_ key: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "com.tailoredagents.workspace.native",
+         kSecAttrAccount as String: key]
+    }
+    static func read(_ key: String) throws -> Data? {
+        var q = query(key)
+        q[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw DeskError.locked }
+        return data
+    }
+    static func save(_ key: String, _ data: Data?) throws {
+        var q = query(key)
+        guard let data else {
+            let result = SecItemDelete(q as CFDictionary)
+            guard result == errSecSuccess || result == errSecItemNotFound else { throw DeskError.locked }
+            return
+        }
+        let values = [kSecValueData as String: data]
+        let result = SecItemUpdate(q as CFDictionary, values as CFDictionary)
+        if result == errSecSuccess { return }
+        guard result == errSecItemNotFound else { throw DeskError.locked }
+        q[kSecValueData as String] = data
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw DeskError.locked }
+    }
+}
+
+private final class StopRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+@MainActor
+final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver {
+    @Published var person: Employee?
+    @Published var error: String?
+    @Published var tab: Desk = .home
+    @Published var locked = false
+    @Published var checking = true
+    @Published var epoch = UUID()
+    var close: (URL?) -> Void = { _ in }
+    private let cookies = WKWebsiteDataStore.default().httpCookieStore
+    private let transport: URLSession
+    private var validating = false
+    private var credential: Data?
+    private var mock = false
+    var preview: Bool { mock }
+    var draftKey: String { "draft/\(person?.workspace ?? "")/\(person?.id ?? "")/" }
+
+    override init() {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 20
+        transport = URLSession(configuration: config, delegate: StopRedirects(), delegateQueue: nil)
+        super.init()
+        #if DEBUG
+        mock = ProcessInfo.processInfo.arguments.contains("-fictional-workspace")
+        #endif
+        if !mock { cookies.add(self) }
+    }
+
+    private func current() async -> Data? {
+        let all: [HTTPCookie] = await withCheckedContinuation { continuation in
+            cookies.getAllCookies { continuation.resume(returning: $0) }
+        }
+        guard let cookie = NativePolicy.session(all) else { return nil }
+        return Data("\(cookie.name)=\(cookie.value)".utf8)
+    }
+
+    func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+        Task {
+            guard let credential, await current() != credential, self.credential == credential else { return }
+            invalidate()
+        }
+    }
+
+    func invalidate() {
+        epoch = UUID()
+        person = nil
+        credential = nil
+        tab = .home
+        checking = false
+        error = DeskError.signedOut.localizedDescription
+        if !mock { try? Vault.save("session", nil) }
+    }
+
+    func activate() async {
+        guard !validating, !locked else { return }
+        validating = true
+        let ticket = epoch
+        defer { validating = false; checking = false }
+        do {
+            if !mock {
+                guard let token = await current(), ticket == epoch else { throw DeskError.signedOut }
+                if let credential, credential != token { invalidate(); return }
+                try Vault.save("session", token)
+                credential = token
+            }
+            let profile: Employee
+            do {
+                profile = try await get("/api/mobile/v1?view=profile")
+            } catch DeskError.incompatible {
+                // A companion can be installed before the dashboard projection is deployed.
+                struct Identity: Decodable {
+                    struct User: Decodable { let id, name: String }
+                    let user: User
+                }
+                let identity: Identity = try await get("/api/auth/get-session")
+                let state: Chat = try await get("/api/assistant/chat")
+                profile = Employee(id: identity.user.id, name: identity.user.name,
+                                   role: state.viewer ? "viewer" : "employee", workspace: "legacy", finance: false)
+            }
+            guard ticket == epoch else { return }
+            if let old = person, old.id != profile.id || old.workspace != profile.workspace ||
+                old.role != profile.role || old.finance != profile.finance { epoch = UUID(); tab = .home }
+            error = nil
+            person = profile
+        } catch {
+            guard ticket == epoch else { return }
+            invalidate()
+            self.error = error.localizedDescription
+        }
+    }
+
+    func unlock() async {
+        let context = LAContext()
+        if (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
+            localizedReason: "Open Tailored Agents")) == true {
+            locked = false
+            await activate()
+        }
+    }
+
+    func open(_ path: String) {
+        guard let url = NativePolicy.destination(path) else { return }
+        close(url)
+    }
+
+    func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
+        let data = try await request(path, query: query)
+        guard let value = try? JSONDecoder().decode(T.self, from: data) else { throw DeskError.incompatible }
+        return value
+    }
+
+    func request(_ path: String, query: [URLQueryItem] = [], body: Data? = nil,
+                 upload: String? = nil, binary: Bool = false) async throws -> Data {
+        guard path.hasPrefix("/api/"), var parts = URLComponents(string: NativePolicy.origin + path),
+              parts.host == "www.tailoredagents.com" else { throw DeskError.denied }
+        if !query.isEmpty { parts.queryItems = (parts.queryItems ?? []) + query }
+        guard let url = parts.url else { throw DeskError.denied }
+        #if DEBUG
+        if mock {
+            guard body == nil else { throw DeskError.denied }
+            return try Fixtures.response(url)
+        }
+        #endif
+        let ticket = epoch
+        guard let credential, let token = try Vault.read("session"), credential == token,
+              await current() == token, ticket == epoch, !locked else { throw DeskError.signedOut }
+        var req = URLRequest(url: url)
+        req.setValue(String(decoding: token, as: UTF8.self), forHTTPHeaderField: "Cookie")
+        req.setValue(NativePolicy.origin, forHTTPHeaderField: "Origin")
+        if let body {
+            req.httpMethod = "POST"
+            req.httpBody = body
+            req.setValue(upload == nil ? "application/json" : "application/octet-stream", forHTTPHeaderField: "Content-Type")
+            if let upload {
+                req.setValue(UUID().uuidString, forHTTPHeaderField: "Idempotency-Key")
+                req.setValue(upload.addingPercentEncoding(withAllowedCharacters: .alphanumerics), forHTTPHeaderField: "X-File-Name")
+            }
+        }
+        guard let (data, response) = try? await transport.data(for: req),
+              let http = response as? HTTPURLResponse, http.url == url else { throw DeskError.unavailable }
+        guard await current() == token, ticket == epoch, !locked else { throw DeskError.signedOut }
+        switch http.statusCode {
+        case 401: invalidate(); throw DeskError.signedOut
+        case 403: throw DeskError.denied
+        case 404: throw DeskError.incompatible
+        case 200..<300:
+            guard binary || http.mimeType == "application/json" else { throw DeskError.incompatible }
+            return data
+        default: throw DeskError.unavailable
+        }
+    }
+}

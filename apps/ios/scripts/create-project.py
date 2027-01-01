@@ -16,7 +16,9 @@ def add(name, value):
 
 sources, resources, children = [], [], []
 for filename in ['AppDelegate.swift', 'AppPolicy.swift', 'WorkspaceController.swift',
-                 'WebScreenController.swift', 'AttachmentStore.swift', 'PushCoordinator.swift', 'Push.entitlements', 'Info.plist', 'Assets.xcassets']:
+                 'WebScreenController.swift', 'AttachmentStore.swift', 'PushCoordinator.swift',
+                 'NativeContracts.swift', 'NativeSession.swift', 'NativeWorkspace.swift', 'NativeVision.swift',
+                 'NativeFiles.swift', 'NativeDesks.swift', 'Fixtures.swift', 'Push.entitlements', 'Info.plist', 'Assets.xcassets']:
     file_type = 'sourcecode.swift' if filename.endswith('.swift') else (
         'folder.assetcatalog' if filename.endswith('.xcassets') else 'text.plist.xml')
     ref = add(filename, {'isa': 'PBXFileReference', 'lastKnownFileType': file_type,

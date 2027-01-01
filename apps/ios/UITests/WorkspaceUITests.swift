@@ -44,6 +44,44 @@ final class WorkspaceUITests: XCTestCase {
     }
 
     @MainActor
+    func testNativeWorkspaceFromCompanion() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace"]
+        app.launch()
+        let menu = app.navigationBars.buttons["Page options"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        menu.tap()
+        let native = app.buttons["Native workspace"]
+        XCTAssertTrue(native.waitForExistence(timeout: 5))
+        native.tap()
+        let home = app.buttons["desk-Home"]
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Open briefing"].waitForExistence(timeout: 5))
+        saveScreenshot("Native Home", app: app)
+        app.buttons["desk-Inbox"].tap()
+        let company = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Northline Advisory'")).firstMatch
+        XCTAssertTrue(company.waitForExistence(timeout: 5))
+        company.tap()
+        XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 5))
+        app.buttons["desk-VISION"].tap()
+        let chat = app.buttons["Meeting brief"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 5))
+        chat.tap()
+        XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 5))
+        app.buttons["desk-Sales"].tap()
+        XCTAssertTrue(app.staticTexts["Intake automation"].waitForExistence(timeout: 5))
+        app.buttons["desk-More"].tap()
+        XCTAssertTrue(app.buttons["Team calendar"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Finance"].exists)
+        app.buttons["desk-Inbox"].tap()
+        XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 5))
+        home.tap()
+        app.buttons["Companion"].tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     private func saveScreenshot(_ name: String, app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name

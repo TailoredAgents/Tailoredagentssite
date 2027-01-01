@@ -58,6 +58,21 @@ enum PolicyTests {
         for path in ["//evil.example/dashboard/assistant", "https://evil.example/dashboard/assistant", "/api/assistant/push", "/dashboard/assistant?action=bad", "/dashboard/assistant?thread=" + pushId + "&action=" + pushId, "/dashboard/assistant#other", "/dashboard/assistant?next=https://evil.example"] {
             precondition(PushPolicy.destination(path) == nil, "Push destination: " + path)
         }
+        precondition(Desk.allCases.map(\.rawValue) == ["Home","Inbox","VISION","Sales","More"])
+        precondition(NativePolicy.destination("/dashboard/calendar") != nil)
+        for bad in ["//example.org","/api/assistant/chat","/dashboard/../api/auth","/dashboard/%2e%2e"] {
+            precondition(NativePolicy.destination(bad) == nil)
+        }
+        var draft = VisionDraft(threadId: pushId)
+        precondition(draft.prepare() == nil)
+        draft.message = "Review fictional agenda"
+        let sent = draft.prepare()!
+        precondition(draft.prepare() == nil)
+        let json = #"{"threads":[],"turns":[{"id":"\#(sent.requestId)","user_message":"Review fictional agenda","status":"queued"}],"configured":true,"viewer":false,"hasMore":false,"historyLimited":false}"#
+        let state = try! JSONDecoder().decode(Chat.self, from: Data(json.utf8))
+        draft.reconcile(state)
+        precondition(draft.message.isEmpty && draft.requestId == nil && state.busy && !state.canSend)
+        print("Native navigation and interrupted submission checks passed.")
         print("Passed \(destinations.count + filenames.count + 22) navigation, download, and filename checks.")
     }
 }

@@ -118,6 +118,132 @@
 			<key>fileRef</key>
 			<string>2342DEA6BBFAA35E06BCA038</string>
 		</dict>
+		<key>08696C0E1A5CAC0E8C97CCB5</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeContracts.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>44FA1CE9029425EA2E30A7D0</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>08696C0E1A5CAC0E8C97CCB5</string>
+		</dict>
+		<key>55FF220C210D2269A80DB598</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeSession.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>086D9E1488BCC5DD6BEF5A7A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>55FF220C210D2269A80DB598</string>
+		</dict>
+		<key>0297DAC56C414FE6E0BDC8B0</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeWorkspace.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>9A5A2940B4E058022D841739</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>0297DAC56C414FE6E0BDC8B0</string>
+		</dict>
+		<key>6E8AA0F92B575B20E905AEDF</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeVision.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>FBCE977DA55D988EE125D8B3</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>6E8AA0F92B575B20E905AEDF</string>
+		</dict>
+		<key>88A8701101B26C6A9F57F73D</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeFiles.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>172AEC5CDA87D7A331D183D1</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>88A8701101B26C6A9F57F73D</string>
+		</dict>
+		<key>21361330423B76F7C777DBDE</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeDesks.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>09007AAD85FB924FBC3E1D9C</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>21361330423B76F7C777DBDE</string>
+		</dict>
+		<key>E1AA44D6D7E3EABF9F01ACBB</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>Fixtures.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>86B95FF4CB79A098E0798DA4</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>E1AA44D6D7E3EABF9F01ACBB</string>
+		</dict>
 		<key>3D87A60C828193504A9ADAAA</key>
 		<dict>
 			<key>isa</key>
@@ -170,6 +296,13 @@
 				<string>BF3BC9A8A253F9E0FD32E515</string>
 				<string>6086D7A51763F19E161A0141</string>
 				<string>2342DEA6BBFAA35E06BCA038</string>
+				<string>08696C0E1A5CAC0E8C97CCB5</string>
+				<string>55FF220C210D2269A80DB598</string>
+				<string>0297DAC56C414FE6E0BDC8B0</string>
+				<string>6E8AA0F92B575B20E905AEDF</string>
+				<string>88A8701101B26C6A9F57F73D</string>
+				<string>21361330423B76F7C777DBDE</string>
+				<string>E1AA44D6D7E3EABF9F01ACBB</string>
 				<string>3D87A60C828193504A9ADAAA</string>
 				<string>9AC3B5AD93CBC0305C62F78F</string>
 				<string>795A02A63DC9C1E86758E98F</string>
@@ -233,6 +366,13 @@
 				<string>C5FDC0AB3B2F94C07D068CCB</string>
 				<string>9A4D2F703BE59EC63478EBCD</string>
 				<string>60671BF28A541C4396086F65</string>
+				<string>44FA1CE9029425EA2E30A7D0</string>
+				<string>086D9E1488BCC5DD6BEF5A7A</string>
+				<string>9A5A2940B4E058022D841739</string>
+				<string>FBCE977DA55D988EE125D8B3</string>
+				<string>172AEC5CDA87D7A331D183D1</string>
+				<string>09007AAD85FB924FBC3E1D9C</string>
+				<string>86B95FF4CB79A098E0798DA4</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>
 			<string>0</string>
