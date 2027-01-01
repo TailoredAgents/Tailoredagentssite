@@ -4,6 +4,7 @@ import {getDatabasePool,insertAuditLog} from '@/lib/dashboard/db';
 import {lockSettings, transaction} from './service';
 import {readRunLog} from './provider';
 import {filteredWindow} from './filtered-window';
+import {settledSibling} from './settled-sibling';
 import {inspectAccessLog} from './access-log';
 import {holidayActive,holidayDelay,holidayPeriod} from './holiday';
 import {timingIncident,verifiedTiming} from './timing-incident';
@@ -15,7 +16,7 @@ export const filteredCandidates = (mode:'automatic'|'renewal'|'timing'|'fresh'|'
   const renewal=mode==='renewal',timing=mode==='timing';
   return `SELECT r.id, r.workspace_id, r.provider_id, r.build_ref AS build,
   r.dataset_total AS total,jsonb_array_length(r.source_snapshot) AS groups, r.created_at AS start, r.lookback_hours AS hours,
-  x.since_at AS since, x.source_id, g.url, g.enabled,g.tier,x.cadence_minutes,
+  x.since_at AS since, x.source_id, g.url, g.enabled,g.tier,x.cadence_minutes,g.checkpoint_at,
   r.source_snapshot, ARRAY(SELECT w.source_id FROM intelligence_run_sources w
     WHERE w.run_id=r.id AND w.access_issue) AS warned,
   ${holidayActive('r')} AS holiday,
@@ -177,19 +178,20 @@ async function reviewOpeningIncident(){
   return true;
 }
 
-export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_id:string;workspace_id:string},log:string) {
+type Settlement=Parameters<typeof settledSibling>[2];
+export async function applyEmptyEvidence(db:PoolClient,run:{id:string;provider_id:string;workspace_id:string},log:string,settled?:Settlement) {
     const rows=(await db.query(filteredCandidates()+`
       AND r.id=$1 AND r.provider_id=$2 AND r.workspace_id=$3 ORDER BY g.id FOR UPDATE OF g,x`,
       [run.id,run.provider_id,run.workspace_id])).rows;
-    await recordEvidence(db,rows,log,false);
+    await recordEvidence(db,rows,log,false,settled);
 }
 
 type Candidate=import('./filtered-window').WindowReceipt & {
   id:string;workspace_id:string;source_id:string;warned:string[];holiday:boolean;missing:boolean;
   source_snapshot:Parameters<typeof inspectAccessLog>[1]['source_snapshot'];
-  tier:string;cadence_minutes:number;step:number;
+  tier:string;cadence_minutes:number;step:number;checkpoint_at:Date|null;
 };
-async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:boolean) {
+async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:boolean,settled?:Settlement) {
     // Require the complete log to independently match every recorded warning
     // before allowing a different source's age-filtered sample to qualify.
     const first=rows[0];
@@ -211,7 +213,11 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
         first.warned.every((id:string)=>check.blocked.has(id));
     }
     for(const row of rows) {
-      const evidence=filteredWindow(resolved||log,row);
+      const original=filteredWindow(resolved||log,row);
+      const sibling=settled && rows.length===1 && row.cadence_minutes===25 && row.checkpoint_at &&
+        !row.warned.length && !row.missing && original.kind==='unproven'
+        ? settledSibling(log,row,settled) : undefined;
+      const evidence=sibling?.sample??original;
       // Only a newly dispatched regular watch can issue its next appointment.
       // A recovered opening timeout gets an extra interval. Unresolved
       // failures and spent owner-authorized one-offs cannot reach this path.
@@ -232,6 +238,9 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
         FROM intelligence_runs r WHERE r.id=x.run_id AND x.run_id=$1 AND x.source_id=$2
           AND ${prior?"x.empty_review='unproven'":"x.empty_review IS NULL"} RETURNING x.recovery_after`,
         [row.id,row.source_id,reason,evidence.kind==='filtered'?evidence.latest:null,Math.min(2,row.step),delay]);
+      if(sibling && result.rows[0]?.recovery_after)await insertAuditLog(db,{workspaceId:row.workspace_id,
+        action:'intelligence.sibling_review',targetType:'intelligence_run',targetId:row.id,
+        metadata:{source:row.source_id,build:row.build,pages:sibling.pages,coverage:'empty',decision:'next_window'}});
       if (result.rows[0]?.recovery_after) await db.query(`UPDATE intelligence_sources
         SET next_due_at=greatest(next_due_at,$3::timestamptz)
         WHERE id=$1 AND coverage_hold=$2 AND approved_until>$3`,

@@ -10,7 +10,11 @@ For an exact, settled and fully attributed older-only empty result, retain the g
 
 In Performance & health compare next due, last attempted, last covered and actual charges. At 21 groups, three aligned starts per sweep average 7.2 starts per hour. Staggering across all five slots can use 12 per hour before any deeper reads. The worker can fit a second serial batch only after settlement and a fresh budget check. Daily and monthly ceilings remain $12 and $250. Watch monthly pace as well as today's available room.
 
-In a shared run a named login warning can coexist with older-only samples for other groups. Automatic review of a 25-minute receipt requires the complete provider log to match every blocked source and every row from each blocked source to have been rejected. Other rejections must be fully accounted for by known photo gaps. Only sources with their own verified filtered samples receive a next appointment. An unassigned error or a changed log cannot authorize one.
+In a shared run a named login warning can coexist with older-only samples for other groups. Automatic review of a 25-minute receipt requires the complete provider log to match every blocked source and every row from each blocked source to have been rejected. Other rejections must be fully accounted for by known photo gaps. Only sources with their own verified filtered samples receive a next appointment. An unresolved error or a changed log cannot authorize one.
+
+One exception for a resolved decoding retry applies only inside the final import transaction for a regular 25-minute check. A previously covered group must be the only empty result, with five distinct page requests and an exact 15-post sample entirely older than both windows. All groups need distinct numeric identities. Before the retry every other group except one must have finished. Exactly one page must be outstanding for that remaining group. It must return and parse without another page request, and the final reported counts for every group must match the settled import. Access warnings, missing known posts, unmatched identities, ambiguous retries and incomplete billing block the exception.
+
+The audit entry `intelligence.sibling_review` records the source, run, build and page count. The original result stays empty with the same checkpoint. Only a future authorized check can establish fresh coverage. The worker cannot apply this exception when re-reading old receipts or renewing a grant.
 
 ## Resolved opening timeout
 

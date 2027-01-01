@@ -461,6 +461,7 @@ async function page(job: Job) {
       job.error_code === 'collection_coverage_uncertain' ||
       job.error_code === 'unattributed_rows';
     let warning = orphan ? 'unattributed_rows' : partial ? 'collection_coverage_uncertain' : null;
+    let settled: {source_id:string;coverage:string;returned:number}[] | undefined;
     if (done) {
       const receipts = await db.query(
         `UPDATE intelligence_run_sources SET coverage=CASE
@@ -468,10 +469,11 @@ async function page(job: Job) {
      WHEN access_issue OR rejected>0 THEN 'invalid' WHEN returned>=$3 THEN 'limited'
      WHEN $4 OR control_matched IS FALSE OR coverage='uncertain' THEN 'uncertain'
      WHEN returned=0 THEN 'empty' WHEN returned=outside_textless THEN 'uncertain' ELSE 'covered' END
-     WHERE run_id=$1 RETURNING source_id,coverage`,
+     WHERE run_id=$1 RETURNING source_id,coverage,returned`,
         [job.id, [...authorized], job.depth, partial],
       );
       const covered = receipts.rows.filter((r) => r.coverage === 'covered').map((r) => r.source_id);
+      if(independent && !partial && covered.length===sources.length-1)settled=receipts.rows;
       if (receipts.rows.some((r) => r.coverage === 'invalid')) warning = 'some_rows_rejected';
       else if (!warning && covered.length !== sources.length) warning = 'collection_coverage_uncertain';
       await db.query(
@@ -543,7 +545,7 @@ async function page(job: Job) {
         total,
       ],
     );
-    if (done && log && warning && independent) await applyEmptyEvidence(db,job,log);
+    if (done && log && warning && independent) await applyEmptyEvidence(db,job,log,settled);
     return !done;
   });
   // Zero-row runs have no import log. Close billing first, then check

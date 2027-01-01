@@ -1543,6 +1543,45 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          VALUES($1,$2,$3,'Other owners',true,'fast','synthetic',now()+interval '4 hours',now(),now())`,
          [randomUUID(),ws,otherGroup]);
      });
+     it.each(['complete','unparsed','access','extra error','ambiguous','stale','prior hold','wrong group','no checkpoint','duplicate page',
+       'wrong count','privacy','early','second retry','truncated'])('regular watch checks settled sibling retry (%s)',async mode=>{
+       vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+       try {
+         await db.query("UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1",[randomUUID()]);
+         if(mode==='no checkpoint')await db.query('UPDATE intelligence_sources SET checkpoint_at=NULL WHERE id=$1',[src.id]);
+         const old=await state(), time=new Date().toISOString();
+         const sample=filteredLog().split('\n')[1].split(' [GROUP_FEED] ')[1];
+         const page=(id:string,n:number)=>'fetching page for '+id+' with cursor: '+(n?'cursor000'+n:'null');
+         const payload='Page payload length: 587655 (Processing: 1) fetched in 500 ms';
+         const parsed='Page parsed into 4 lines';
+         const stop='Hit 5 consecutive pages outside the requested window (newer than 1 hour). Stopping pagination.';
+         const retry='Feed page request failed: Impit Body read failed: error decoding response body for url (https://www.facebook.com/api/graphql/); retrying';
+         const lines=[...Array.from({length:5},(_,n)=>[page('123456',n),payload,parsed]).flat(),
+           page('123456',5),...Array.from({length:5},(_,n)=>[
+           page('12345',mode==='duplicate page'&&n===4?3:n),payload,parsed]).flat(),
+           mode==='early'?retry:'',stop,sample,mode==='ambiguous'?page('123456',6):'',mode==='early'?'':retry,
+           mode==='access'?'login wall':mode==='extra error'?'error processing page':mode==='privacy'?'privacy warning':mode==='second retry'?retry:'',
+           payload,mode==='unparsed'?'':parsed,stop,'Waiting for final '+(mode==='wrong count'?2:1)+' items to push for group '+(mode==='wrong group'?'765432':'123456')+'...'];
+         const log=filteredLog().replace(/^.*fetched 15 .*$/m,lines.filter(Boolean).map(l=>time+' [GROUP_FEED] '+l).join('\n'))
+           .replace('1/1','2/2').replace('count: 0','count: 1').replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.');
+         await emptyScan(1,mode==='stale'?log.replace('newer-than=1','newer-than=6'):mode==='truncated'?log.split('Crawl finished.')[0]:log,[returned()[1]]);
+         if(mode==='prior hold'){
+           await db.query("UPDATE intelligence_run_sources SET recovery_after=NULL,empty_review=NULL,filtered_latest=NULL,empty_step=NULL WHERE coverage='empty'");
+           receiptLog.mockResolvedValueOnce(log);
+           await runIntelligenceWorker();
+         }
+         const h=(await workspace(owner)).health;
+         const empty=h.groups.find(g=>g.id===src.id);
+         if(mode==='complete'){
+           expect(empty).toMatchObject({held:true,coverage:'empty',cadence:25,emptyReview:'filtered',recoveryAt:expect.any(String)});
+           expect(h.latestCovered).toBe(1);
+           expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.sibling_review'")).rowCount).toBe(1);
+           expect(fixture.qualify).toHaveBeenCalledTimes(1);
+         }else expect(empty?.recoveryAt).toBeNull();
+         expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+         expect(fixture.start).toHaveBeenCalledTimes(1);
+       } finally {vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
+     });
      it.each(['clean','pending','changed','unknown rejection','no target'])('regular watch isolates mixed batch evidence (%s)',async mode=>{
        vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
        try {
