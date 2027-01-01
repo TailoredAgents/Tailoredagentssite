@@ -8,8 +8,9 @@ import { reserve } from './service';
 import { collectionHours, collectionWindowOpen, nextCollectionAt } from './collection-policy';
 import { adaptiveDecision, slotBatch, collectionHold, coveredPace, priorityWatches, staffed } from './adaptive';
 import { budgetWorkspace } from './allowance';
+import { comparisonWindow,matchingControl } from './trailing-pages';
 
-export type Source = { id: string; url: string };
+export type Source = { id: string; url: string; trailingPages?:10; controlRun?:string };
 export type Job = {
   id: string;
   workspace_id: string;
@@ -38,6 +39,8 @@ export function windowFor(job: Job) {
         hours: job.lookback_hours,
         depth: job.depth,
         holdMicros: job.hold_micros,
+        ...(job.source_snapshot.length===1 && job.source_snapshot[0].trailingPages===10
+          ?{trailingPages:10 as const}:{}),
       }
     : undefined;
 }
@@ -345,6 +348,11 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
   const since = s.adaptive ? new Date(Math.min(...selected.map((g) => g.since.getTime()))) : null;
   const id = randomUUID(),
     sources = selected.map(({ id, url, reason }) => s.adaptive ? { id, url, reason } : { id, url });
+  if(paired&&!pilot&&s.expanded_budget&&comparisonWindow(now)&&selected.length===1&&!selected[0].gap&&
+     !selected[0].recoveryOf&&due.some(g=>g.id===selected[0].id&&g.clean_watch)){
+    const controlRun=await matchingControl(db,ws,selected[0]);
+    if(controlRun)Object.assign(sources[0],{trailingPages:10,controlRun});
+  }
   const result = await db.query(
     `INSERT INTO intelligence_runs(id,workspace_id,spend_id,source_snapshot,lease_token,lease_until,lookback_hours,new_posts,duplicate_posts,requested_since,depth,hold_micros)
  VALUES($1,$2,$3,$4::jsonb,$5,now()+interval '2 minutes',$6,0,0,$7,$8,$9) RETURNING *`,

@@ -52,7 +52,7 @@ export async function apify(path:string,body?:unknown,pagination=false){
  }
 }
 
-export type AdaptiveCollection = {since:string;hours:number;depth:number;holdMicros:number};
+export type AdaptiveCollection = {since:string;hours:number;depth:number;holdMicros:number;trailingPages?:10};
 
 /** memo23 accepts integer hours. The exact checkpoint stays local for overlap detection. */
 export function memoRequest(urls:string[], window:number|AdaptiveCollection=48){
@@ -71,6 +71,7 @@ export function memoRequest(urls:string[], window:number|AdaptiveCollection=48){
    input:{
      startUrls:groups.map(url=>({url})),viewOption:'CHRONOLOGICAL',
      ...(adaptive?{onlyPostsNewerThanHours:hours}:{onlyPostsNewerThan:`${hours} hours`}),
+     ...(adaptive&&window.trailingPages===10?{dateWindowTrailingPages:10}:{}),
      maxItems:depth,includeComments:true,fetchAllComments:false,includeCommentReplies:false,monitoringMode:false
    }
  };

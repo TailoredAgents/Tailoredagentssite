@@ -19,6 +19,7 @@ const historyPage = z.object({data: z.object({
 const adaptiveInput = z.object({
   maxItems: z.number().int().positive(),
   onlyPostsNewerThanHours: z.number().int().positive(),
+  dateWindowTrailingPages:z.number().int().optional(),
   viewOption: z.literal("CHRONOLOGICAL"),
   monitoringMode: z.literal(false),
   includeComments: z.literal(true),
@@ -74,6 +75,7 @@ export async function inspectUnknownStart(
       // must block recovery rather than count as evidence for a missing run.
       const settings = adaptiveInput.safeParse(raw);
       if (!settings.success || settings.data.maxItems !== adaptive.depth ||
+          (settings.data.dateWindowTrailingPages??5)!==(adaptive.trailingPages??5) ||
           settings.data.onlyPostsNewerThanHours !== adaptive.hours) return null;
       const detail = z.object({data:runDetail}).parse(await read("actor-runs/"+run.id)).data;
       if (detail.id !== run.id || detail.defaultDatasetId !== run.defaultDatasetId ||

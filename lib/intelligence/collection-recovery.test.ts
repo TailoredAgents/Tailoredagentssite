@@ -1,5 +1,12 @@
 import {it,expect} from "vitest";
 import {inspectUnknownStart} from "./collection-recovery";
+import {comparisonWindow} from "./trailing-pages";
+
+it("bounds the one-off comparison across Eastern midnight without annual repetition",()=>{
+  expect(["2027-01-01T02:14:59Z","2027-01-01T02:15:00Z","2027-01-01T13:54:59Z",
+    "2027-01-01T13:55:00Z","2028-01-01T03:00:00Z"].map(t=>comparisonWindow(new Date(t))))
+    .toEqual([false,true,true,false,false]);
+});
 
 const created = "2026-11-30T15:31:00.000Z", now = new Date("2026-11-30T20:00:00Z");
 const urls = ["https://www.facebook.com/groups/123/"];
@@ -9,12 +16,15 @@ const input={startUrls:urls.map(url=>({url})),maxItems:30,onlyPostsNewerThanHour
   monitoringMode:false,includeComments:true,fetchAllComments:false,includeCommentReplies:false};
 const detail={...run,options:{maxTotalChargeUsd:.075,restartOnError:false}};
 it("matches the actor, adaptive inputs, execution identifiers and actual hard cap using read-only evidence",async()=>{
-  const reconcile=(request:unknown,receipt:unknown)=>inspectUnknownStart(created,urls,async path=>{
+  const reconcile=(request:unknown,receipt:unknown,ten=false)=>inspectUnknownStart(created,urls,async path=>{
     if(path.startsWith("actors/memo23~facebook-public-group-posts-scraper/runs?"))return {data:{items:[run],total:1}};
     if(path==="key-value-stores/store12345/records/INPUT")return request;
     if(path==="actor-runs/run12345")return {data:receipt};
     throw Error("unexpected path");
-  },now,adaptive);
+  },now,ten?{...adaptive,trailingPages:10}:adaptive);
+  expect(await reconcile({...input,dateWindowTrailingPages:10},detail,true)).toMatchObject({kind:'found'});
+  expect(await reconcile(input,detail,true)).toBeNull();
+  expect(await reconcile({...input,dateWindowTrailingPages:10},detail)).toBeNull();
   expect(await reconcile(input,detail)).toEqual({kind:"found",providerId:run.id,datasetId:run.defaultDatasetId});
   expect(await reconcile({...input,startUrls:[{url:"https://m.facebook.com/groups/123"}]},detail))
     .toEqual({kind:"found",providerId:run.id,datasetId:run.defaultDatasetId});

@@ -537,6 +537,25 @@ async function page(job: Job) {
   // just this settled run even on the receipt and second-batch paths.
   if (!more && total===0 && job.requested_since)
     await reviewEmptyReceipt(job.id).catch(()=>console.warn('Empty receipt review unavailable. Source hold preserved.'));
+  const sample=job.source_snapshot[0];
+  if(!more&&sample?.trailingPages===10&&sample.controlRun){
+    // Aggregate only. A batch cost is never attributed to just one member.
+    // Report after commit so diagnostics cannot affect settlement or trigger retries.
+    await getDatabasePool().query(`SELECT CASE WHEN r.id=$1 THEN 10 ELSE 5 END AS pages,
+      r.created_at,r.lookback_hours,r.depth,jsonb_array_length(r.source_snapshot) AS groups,
+      round(extract(epoch FROM r.updated_at-r.created_at)) AS elapsed,sp.actual_micros AS batch_micros,
+      x.coverage,x.access_issue,x.returned,x.new_posts,x.duplicate_posts,x.before_open,
+      (SELECT count(DISTINCT o.canonical_post_id) FROM intelligence_opportunities o
+        WHERE o.workspace_id=r.workspace_id AND o.source_id=x.source_id AND o.time_verified
+        AND o.created_at BETWEEN r.created_at AND r.updated_at
+        AND o.posted_at BETWEEN greatest(x.since_at,o.created_at-interval '120 minutes') AND o.created_at) AS recent
+      FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id
+      JOIN intelligence_spend sp ON sp.id=r.spend_id
+      WHERE r.workspace_id=$2 AND x.source_id=$3 AND r.id IN ($1,$4) ORDER BY pages`,
+      [job.id,job.workspace_id,sample.id,sample.controlRun])
+      .then(result=>console.info('Trailing page sample',JSON.stringify(result.rows)))
+      .catch(()=>console.warn('Trailing page summary unavailable'));
+  }
   return more;
 }
 

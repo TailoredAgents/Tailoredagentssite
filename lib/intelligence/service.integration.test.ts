@@ -4,6 +4,7 @@ import {observationPlan} from './observation-plan';
 import * as cadence from './adaptive';
 import * as holiday from './holiday';
 import * as incident from './timing-incident';
+import * as trailing from './trailing-pages';
 import {reconcileUndercharge} from './price-adjustment';
 const paid=(amount:number)=>({usageTotalUsd:amount,chargedEventCounts:{start:1},eventUsage:{start:{eventTotalUsd:amount}}});
 import {cohort} from './cohort';
@@ -833,6 +834,46 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
   await runIntelligenceWorker();
  }
  describe('ongoing pace',()=>{
+   it.each(['eligible','warning','unsettled','other','expired','mixed','unexpected cost'])('bounded trailing pages · %s',async mode=>{
+     const url='https://www.facebook.com/groups/'+(mode==='other'?'123999':'742459974008355')+'/';
+     await db.query("UPDATE intelligence_sources SET url=$1,watch_opened_at=now()-interval '6 hours'",[url]);
+     await db.query("UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1",[randomUUID()]);
+     fixture.qualify.mockResolvedValue({qualification:{...q,score:50,assessment:{...q.assessment,solutionFit:50}},costMicros:1000});
+     const row={...story(),inputUrl:url,url:url+'posts/777/'};
+     const price={usageTotalUsd:.0095};
+     await scan([row],1,price);
+     const previous=(await db.query("UPDATE intelligence_runs SET created_at=now()-interval '31 minutes' RETURNING id")).rows[0].id;
+     await db.query("UPDATE intelligence_run_sources SET gap_from=NULL");
+     await db.query("UPDATE intelligence_sources SET checkpoint_at=r.created_at,last_dispatch_at=r.created_at,next_due_at=now()-interval '1 minute' FROM intelligence_runs r");
+     if(mode==='warning')await db.query('UPDATE intelligence_run_sources SET access_issue=true');
+     if(mode==='unsettled')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+     if(mode==='unexpected cost')await db.query("UPDATE intelligence_spend SET actual_micros=10000,reserved_micros=10000 WHERE kind='collection'");
+     if(mode==='mixed')await db.query(`INSERT INTO intelligence_sources
+       (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at,checkpoint_at)
+       SELECT $1,workspace_id,$2,'Other',true,tier,approval_ref,approved_until,watch_opened_at,next_due_at,checkpoint_at FROM intelligence_sources LIMIT 1`,
+       [randomUUID(),url.replace('742459974008355','888555')]);
+     vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+     const window=vi.spyOn(trailing,'comparisonWindow').mockReturnValue(mode!=='expired');
+     const info=vi.spyOn(console,'info').mockImplementation(()=>{});
+     try{
+       await scan([row],2,price);
+       expect(fixture.start).toHaveBeenCalledTimes(2);
+       expect(fixture.start.mock.calls[1][1].trailingPages).toBe(mode==='eligible'?10:undefined);
+       if(mode==='mixed')expect(fixture.start.mock.calls[1][0]).toHaveLength(2);
+       if(mode==='eligible'){
+         const summary=info.mock.calls.find(c=>c[0]==='Trailing page sample');
+         expect(JSON.parse(String(summary?.[1])).map((s:{pages:number})=>s.pages)).toEqual([5,10]);
+         const saved=await db.query("SELECT source_snapshot FROM intelligence_runs WHERE id<>$1",[previous]);
+         expect(saved.rows[0].source_snapshot[0]).toMatchObject({trailingPages:10,controlRun:previous});
+         await db.query("UPDATE intelligence_sources SET next_due_at=now()-interval '1 minute'");
+         await db.query("UPDATE intelligence_runs SET created_at=now()-interval '6 minutes' WHERE id<>$1",[previous]);
+         await db.query("UPDATE intelligence_sources SET checkpoint_at=r.created_at,last_dispatch_at=r.created_at FROM intelligence_runs r WHERE r.id<>$1",[previous]);
+         await scan([row],3,price);
+         expect(fixture.start).toHaveBeenCalledTimes(3);
+         expect(fixture.start.mock.calls[2][1].trailingPages).toBeUndefined();
+       }
+     }finally{window.mockRestore();info.mockRestore();vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
+   });
    it.each(['clean','warning','held','unsettled','later','expired'])('aligns only a regular slower appointment without starting early (%s)',async mode=>{
      const url='https://www.facebook.com/groups/1374768984707436/';
      await db.query("UPDATE intelligence_sources SET url=$1,watch_opened_at=now()-interval '1 hour'",[url]);

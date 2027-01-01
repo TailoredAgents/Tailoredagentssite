@@ -1,5 +1,11 @@
 # Social Opportunities pilot preparation
 
+## Trailing pages
+
+From December 31, 2026 at 9:15 PM until January 1, 2027 at 8:55 AM Eastern, up to one already due solo scan per group can use ten consecutive older pages instead of the five-page default. The three candidates are RV Parks & Campground Owners, Pressure/Soft Wash Business Owners and Landscaping/Hardscaping Company Owners. Keep normal batching, timing, lookback, row limits, reservations and inlined comments. A mixed batch, recovery or missing clean control keeps the default. A failed or uncertain sample, warning or different price stops the comparison. Ordinary safety checks remain in force.
+
+The run snapshot stores the setting and selected prior control. Compare the worker's “Trailing page sample” summaries for coverage, elapsed seconds, combined provider charge in microdollars, repeated rows, new posts and distinct verified original posts inside the requested window discovered within two hours. Comments are separate from that count. Prefer matching hours and depth, then matching hours, then a solo control. Disclose differences in search window, clock time and shared baseline costs. A filtered empty is an unresolved gap. These samples alone cannot establish feed completeness or a causal improvement.
+
 ## One additional window
 
 In Public groups use the owner list form with the exact active numeric group name, URL, unchanged tier and latest Apify run in separate columns. Use one expiry per list. Confirm the specific one-check decision, current permissions, rules and billing. Check Performance & health for the result. Approval alone cannot establish coverage.

@@ -38,6 +38,8 @@ it('matches adaptive holds to the hard fee ceiling and uses documented integer h
  const request=memoRequest(groups,adaptive);
  expect(request.input).toMatchObject({onlyPostsNewerThanHours:1,maxItems:30,viewOption:'CHRONOLOGICAL',monitoringMode:false});
  expect(request.input).not.toHaveProperty('onlyPostsNewerThan');
+ expect(request.input).not.toHaveProperty('dateWindowTrailingPages');
+ expect(memoRequest(groups,{...adaptive,trailingPages:10})).toEqual({...request,input:{...request.input,dateWindowTrailingPages:10}});
  expect(request.path).toBe('actors/memo23~facebook-public-group-posts-scraper/runs?maxTotalChargeUsd=0.075&timeout=300&restartOnError=false&waitForFinish=8');
  for(const patch of [{since:'bad'},{hours:.25},{hours:49},{holdMicros:500001},{holdMicros:0},{depth:0},{depth:501}])
    expect(()=>memoRequest(groups,{...adaptive,...patch})).toThrow();
