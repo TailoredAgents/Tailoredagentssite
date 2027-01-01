@@ -2,6 +2,10 @@ import {doorScope, facebookUrl, watchScope} from './contract';
 import {accessIssue} from './recovery';
 import type {AdaptiveCollection} from './provider';
 
+// Limit the one-off review to the exact, previously paid 18:30 ET receipt.
+export function mixedTextIncident(){
+  return {hash:'0e1eb4017e79b57954bb6d2ab950a962fc80556c3b64ac1c2e14d664091edcd8',until:Date.parse('2027-01-02T00:30:00Z')};
+}
 export const doorActor='thedoor~facebook-group-post-scraper';
 export const doorId='NQRRvw9jBQ3q7G2y9';
 export const doorBuild='OdsibXhJnhpKaWxS9';

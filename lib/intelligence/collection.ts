@@ -2,7 +2,7 @@ import 'server-only';
 import { getDatabasePool, insertAuditLog } from '@/lib/dashboard/db';
 import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
-import {doorBuild,doorId,doorReceipt,selectedScope} from './thedoor';
+import {doorBuild,doorId,doorReceipt,mixedTextIncident,selectedScope} from './thedoor';
 import {doorScope} from './contract';
 import { collectionPrice } from './collection-price';
 import { withinObservation } from './observation';
@@ -301,6 +301,90 @@ async function reviewRestrictedNotice(){
     return run;
   });
   if(job && providerId(job.provider_id) && providerId(job.dataset_id)) await page(job,true);
+}
+
+// Keep an appointment, never mark this window covered. Only validated
+// TheDoor rows reach here. Refuse missing captions on known posts (edits),
+// conflicting copies, disputed timestamps and any other reason for rejection.
+async function retainMixedText(db:Parameters<typeof lockSettings>[0],job:Job,source:Source,
+  rows:ReturnType<typeof doorReceipt>['rows'],incident=false){
+  const items=rows.filter(row=>row.inputUrl===source.url);
+  if(items.length<2||items.length>=job.depth)return;
+  const evidence=[];
+  for(const row of items){
+    if(!('legacyId' in row)||!row.legacyId||!row.time||!row.url||Date.parse(row.time)>+job.created_at||
+       Date.parse(row.time)<+job.created_at-3600000||(row.text!=null&&typeof row.text!=='string'))return;
+    const body=row.text?.trim()?normalizePost(row,source.url).text:null;
+    evidence.push({post:row.legacyId,published:row.time,body});
+  }
+  const blanks=evidence.filter(e=>e.body===null).length;
+  if(!blanks||blanks===items.length||new Set(evidence.map(e=>e.post)).size!==items.length)return;
+  const result=await db.query(`UPDATE intelligence_sources g SET coverage_hold=NULL,restart_since=r.created_at
+    FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id
+    JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
+    WHERE r.id=$1 AND r.workspace_id=$2 AND x.source_id=$3 AND x.source_id=g.id AND g.workspace_id=r.workspace_id
+      AND g.url=$4 AND g.enabled AND g.approval_ref IS NOT NULL AND g.archived_at IS NULL
+      AND g.thedoor_approved_at<=r.created_at AND g.watch_opened_at<=r.created_at AND g.last_dispatch_at=r.created_at
+      AND g.approved_until>greatest(clock_timestamp(),g.next_due_at) AND g.next_due_at>r.created_at
+      AND g.coverage_hold=r.id AND x.recovery_of IS NULL AND x.cadence_minutes=25 AND x.since_at IS NOT NULL
+      AND x.coverage='invalid' AND NOT x.access_issue AND x.control_matched IS NULL AND x.skipped=0
+      AND x.returned=$5 AND x.rejected=$6 AND x.missing_text=$6 AND x.outside_textless=0
+      AND x.new_posts+x.duplicate_posts=$5-$6 AND x.returned<r.depth
+      AND r.status='completed' AND r.error_code='some_rows_rejected' AND r.provider_status='SUCCEEDED'
+      AND r.start_receipt='accepted' AND r.provider_id=$7 AND r.dataset_id=$8 AND r.build_ref=$9
+      AND r.item_offset=r.dataset_total AND r.requested_since IS NOT NULL AND r.lookback_hours=1
+      AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url,'scope',$10::text))
+      AND sp.observation_id IS NULL AND sp.actual_micros>0 AND sp.actual_micros=sp.reserved_micros
+      AND sp.actual_micros<r.hold_micros*0.98
+      AND NOT EXISTS(SELECT 1 FROM jsonb_to_recordset($11::jsonb) AS e(post text,published timestamptz,body text)
+        LEFT JOIN intelligence_opportunities o ON o.workspace_id=r.workspace_id AND o.canonical_post_id=e.post
+        WHERE CASE WHEN e.body IS NULL THEN o.id IS NOT NULL OR e.published<x.since_at
+          ELSE o.id IS NULL OR o.source_id<>g.id OR NOT o.time_verified OR o.posted_at IS DISTINCT FROM e.published
+            OR o.original_text IS DISTINCT FROM e.body END)`,
+    [job.id,job.workspace_id,source.id,source.url,items.length,blanks,job.provider_id,job.dataset_id,doorBuild,doorScope,JSON.stringify(evidence)]);
+  if(result.rowCount)await insertAuditLog(db,{workspaceId:job.workspace_id,action:'intelligence.mixed_text_continued',
+    targetType:'intelligence_run',targetId:job.id,metadata:{source:source.id,blanks,incident,coverage:'invalid'}});
+}
+
+// One existing, already imported receipt only. Reconcile metadata without
+// calling the importer or starting an actor. Retain the hold on any mismatch.
+async function reviewMixedText(){
+  const ref=mixedTextIncident();
+  if(selectedScope()!==doorScope||!process.env.APIFY_API_TOKEN?.trim()||Date.now()>=ref.until)return;
+  const job=await transaction(async db=>{
+    const found=await db.query<Job>(`SELECT r.* FROM intelligence_runs r JOIN intelligence_sources g ON g.coverage_hold=r.id
+      JOIN intelligence_settings s ON s.workspace_id=r.workspace_id JOIN workspaces w ON w.id=s.workspace_id
+      JOIN intelligence_run_sources x ON x.run_id=r.id AND x.source_id=g.id
+      JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
+      WHERE r.created_at>now()-interval '1 hour' AND encode(sha256(convert_to(r.provider_id,'UTF8')),'hex')=$1
+        AND s.enabled AND s.adaptive AND s.pilot_reviewed_at IS NOT NULL AND s.provider_block IS NULL AND w.status='active'
+        AND g.workspace_id=r.workspace_id AND g.last_dispatch_at=r.created_at AND g.enabled AND g.archived_at IS NULL
+        AND g.thedoor_approved_at<=r.created_at AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+        AND r.status='completed' AND r.error_code='some_rows_rejected' AND r.build_ref=$2 AND r.provider_status='SUCCEEDED'
+        AND r.start_receipt='accepted' AND r.depth=16 AND r.dataset_total=8 AND r.item_offset=8 AND r.imported=6
+        AND x.coverage='invalid' AND NOT x.access_issue AND x.skipped=0 AND x.missing_text=2 AND x.rejected=2
+        AND x.new_posts=5 AND x.duplicate_posts=1 AND x.recovery_of IS NULL AND x.returned=8
+        AND sp.observation_id IS NULL AND sp.actual_micros=17000 AND sp.reserved_micros=sp.actual_micros
+        AND jsonb_array_length(r.source_snapshot)=1 AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url,'scope',$3::text))
+        AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE workspace_id=r.workspace_id AND action='intelligence.mixed_text_check' AND target_id=r.id::text)
+        FOR UPDATE OF r SKIP LOCKED`,[ref.hash,doorBuild,doorScope]);
+    const r=found.rows[0];
+    if(!r||found.rowCount!==1||!providerId(r.dataset_id)||!providerId(r.provider_id))return;
+    if((await db.query("SELECT 1 FROM audit_logs WHERE workspace_id=$1 AND action='intelligence.mixed_text_check' AND target_id=$2",[r.workspace_id,r.id])).rowCount)return;
+    await insertAuditLog(db,{workspaceId:r.workspace_id,action:'intelligence.mixed_text_check',targetType:'intelligence_run',targetId:r.id,metadata:{build:doorBuild}});
+    return r;
+  });
+  if(!job)return;
+  const log=await readRunLog(job.provider_id);
+  const data=await apify('datasets/'+job.dataset_id+'/items?format=json&clean=false&offset=0&limit=320',undefined,true);
+  if(data.offset!==0||data.total!==8||data.count!==8||!Array.isArray(data.rows)||data.rows.length!==8)return;
+  const check=doorReceipt(log,job.source_snapshot,data.rows,job.depth);
+  if(!check.complete||check.invalid.size||check.blocked.size)return;
+  await transaction(async db=>{
+    const s=await lockSettings(db,job.workspace_id);
+    if(!s.enabled||!s.adaptive||!s.pilot_reviewed_at||s.provider_block||!await withinObservation(db,job.spend_id))return;
+    await retainMixedText(db,job,job.source_snapshot[0],check.rows,true);
+  });
 }
 
 async function page(job: Job,review=false) {
@@ -690,6 +774,11 @@ async function page(job: Job,review=false) {
         total,
       ],
     );
+    if(door && done && independent && settings.pilot_reviewed_at && settings.adaptive && !partial &&
+       !job.error_code && warning==='some_rows_rejected'){
+      for(const c of counters)if(c.missingText && c.invalid===c.missingText && !c.access && !c.uncertain && !c.skipped)
+        await retainMixedText(db,job,c.source,rows);
+    }
     if (!door && done && log && warning && independent) await applyEmptyEvidence(db,job,log,settled);
     return !done;
   });
@@ -724,6 +813,7 @@ export async function collect(resume?:string,pending?:(id:string)=>void,dispatch
 }) {
   if (!resume && !dispatch?.after) {
     await reconcile();
+    await reviewMixedText().catch(()=>console.warn('Mixed receipt review unavailable. Original hold retained.'));
     await reviewRestrictedNotice().catch(()=>console.warn('Credential notice review unavailable. Original holds retained.'));
   }
   let until = Date.now() + 30000;

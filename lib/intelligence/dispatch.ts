@@ -273,7 +273,10 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     url: String(g.url),
     checkpoint: g.checkpoint_at as Date | null,
     recoveryOf: (g.rejected_start ?? g.coverage_hold) as string | null,
-    resumeFrom: (!g.last_dispatch_at && g.restart_since ? g.checkpoint_at ?? g.first_window_at : null) as Date | null,
+    // A mixed text window resumes after its recorded gap, with no credit
+    // for that interval. Preserve it on the following receipt.
+    resumeFrom: (g.restart_since && (!g.last_dispatch_at || (door && +g.restart_since===+g.last_dispatch_at))
+      ? g.checkpoint_at ?? g.first_window_at : null) as Date | null,
     ...(regular ? regularWatch({
       checkpoint:g.checkpoint_at, first:g.first_window_at,
       restart:g.coverage_hold ? boundary : g.restart_since,

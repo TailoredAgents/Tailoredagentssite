@@ -1,4 +1,5 @@
 import {doorBuild,doorId,selectedScope} from './thedoor';
+import * as doorModule from './thedoor';
 import {doorScope} from './contract';
 import {ReviewFailure} from './review-error';
 const receiptLog=vi.hoisted(()=>vi.fn());
@@ -2445,6 +2446,91 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
            expect((await db.query('SELECT approval_ref FROM intelligence_sources')).rows[0].approval_ref).toBe('Legacy');
            expect((await permit()).status).toBe(200);
            expect((await workspace(owner)).health.authorizedGroups).toBe(1);
+         });
+         it.each(['mixed','all blank','login','wrong group','privacy','identity','bad time','blank duplicate','known blank','settled','expired','changed','unpaid','changed receipt','late access'] as const)
+         ('TheDoor mixed text keeps only verifiable appointments (%s)',async mode=>{
+           expect((await permit()).status).toBe(200);
+           await db.query("UPDATE intelligence_sources SET checkpoint_at=now()-interval '26 minutes',thedoor_approved_at=now()-interval '45 minutes',watch_opened_at=now()-interval '45 minutes'");
+           const old=await state(),time=Math.floor(Date.now()/1000)*1000-120000;
+           const rows=Array.from({length:8},(_,i)=>{
+             const id=String(500+i),t=time-i*1000;
+             return {group_url:group,post_url:group+'permalink/'+id+'/',post_id:id,
+               text:mode==='all blank'||i===2||i===5?null:raw.text+' '+i,creation_time:new Date(t).toUTCString(),
+               creation_timestamp:t,topComment:null,photo_count:0};
+           });
+           if(mode==='wrong group')rows[2].group_url=group.replace('12345','67890');
+           if(mode==='identity')rows[2].post_id='10000';
+           if(mode==='privacy')Object.assign(rows[2],{visibility:'private'});
+           if(mode==='bad time')rows[2].creation_timestamp+=1;
+           if(mode==='blank duplicate')rows[2]={...rows[1],text:null};
+           const prior=mode==='known blank'?2:7;
+           await importPost(ws,src,{...raw,url:group+'posts/'+(500+prior)+'/',text:raw.text+' '+prior,
+             time:new Date(time-prior*1000).toISOString(),timeSource:'story'});
+           await db.query("UPDATE intelligence_opportunities SET status='dismissed',qualification_status='completed'");
+           const receipt={id:'doorRun01',defaultDatasetId:'doorData01',actId:doorId,status:'SUCCEEDED',
+             startedAt:new Date(Date.now()-58000).toISOString(),finishedAt:new Date(Date.now()-40000).toISOString(),
+             buildId:doorBuild,usageTotalUsd:.017,chargedEventCounts:{'apify-actor-start':1,result:8},
+             eventUsage:{'apify-actor-start':{eventTotalUsd:.005},result:{eventTotalUsd:.012}}};
+           fixture.start.mockResolvedValue(receipt);
+           fixture.apify.mockImplementation(async(path:string)=>{
+             if(path==='actor-runs/doorRun01')return {data:receipt};
+             if(path==='datasets/doorData01')return {data:{id:'doorData01',actRunId:'doorRun01',itemCount:8}};
+             if(path.startsWith('datasets/doorData01/items?'))return dataset(rows);
+             throw Error('unexpected read');
+           });
+           receiptLog.mockResolvedValue(['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+             ...(mode==='login'?['[Group 1/1] Fictional (12345) login required']:[]),
+             '[Group 1/1] Fictional (12345) fetched=18 in_timeframe=8 out_timeframe=10',
+             'INFO  [Status message]: Done: 8 posts from 1 link.'].map(l=>new Date().toISOString()+' '+l).join('\n'));
+           await runIntelligenceWorker();
+           await runIntelligenceWorker();
+           const x=(await db.query('SELECT * FROM intelligence_run_sources')).rows[0];
+           expect(x.coverage).not.toBe('covered');
+           expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+           if(mode==='mixed'){
+             expect(x).toMatchObject({returned:8,new_posts:5,duplicate_posts:1,missing_text:2,rejected:2});
+             expect((await db.query("SELECT 1 FROM intelligence_opportunities WHERE canonical_post_id IN ('502','505')")).rowCount).toBe(0);
+           }
+           const historical=['settled','expired','changed','unpaid','changed receipt','late access'].includes(mode);
+           if(historical){
+             const check=vi.spyOn(doorModule,'mixedTextIncident').mockReturnValue({
+               until:Date.now()+60000,hash:createHash('sha256').update(receipt.id).digest('hex')});
+             try{
+               // Recreate the previous importer state with its paid receipt
+               // and all six already imported records, then tick twice.
+               await db.query("UPDATE intelligence_sources SET coverage_hold=(SELECT id FROM intelligence_runs),restart_since=NULL");
+               if(mode==='expired')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+               if(mode==='changed')await db.query("UPDATE intelligence_sources SET thedoor_approved_at=now()");
+               if(mode==='unpaid')await db.query('UPDATE intelligence_spend SET actual_micros=NULL WHERE kind=\'collection\'');
+               if(mode==='changed receipt')rows[0].text='edited';
+               if(mode==='late access')receiptLog.mockResolvedValue('login required');
+               const starts=fixture.start.mock.calls.length,reads=receiptLog.mock.calls.length;
+               await runIntelligenceWorker();await runIntelligenceWorker();
+               expect(fixture.start.mock.calls.length).toBe(starts);
+               expect(receiptLog.mock.calls.length-reads).toBe(['expired','changed','unpaid'].includes(mode)?0:1);
+               expect((await db.query("SELECT count(*)::int n FROM intelligence_spend WHERE kind='collection'")).rows[0].n).toBe(1);
+               expect((await db.query('SELECT count(*)::int n FROM intelligence_opportunities')).rows[0].n).toBe(6);
+               expect(!!(await state()).coverage_hold).toBe(mode!=='settled');
+               expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+             }finally{check.mockRestore()}
+           }
+           expect((await workspace(owner)).health).toMatchObject({schedulableGroups:['mixed','settled'].includes(mode)?1:0,latestCovered:0});
+           expect(fixture.start).toHaveBeenCalledTimes(1);
+           expect(fixture.sms).not.toHaveBeenCalled();
+           if(mode==='mixed'||mode==='settled'){
+             const prior=await state();
+             expect(prior.restart_since).toEqual(prior.last_dispatch_at);
+             // Advance a full slot, retaining the actual replay guard.
+             await db.query(`UPDATE intelligence_runs SET created_at=created_at-interval '25 minutes';
+               UPDATE intelligence_sources SET last_dispatch_at=last_dispatch_at-interval '25 minutes',
+                 restart_since=restart_since-interval '25 minutes',next_due_at=now()`);
+             fixture.start.mockRejectedValueOnce(Error('synthetic stop'));
+             await runIntelligenceWorker();
+             const next=(await db.query('SELECT gap_from,since_at FROM intelligence_run_sources WHERE run_id<>$1',[x.run_id])).rows[0];
+             expect(next.gap_from).toEqual(old.checkpoint_at);
+             expect(next.since_at).toEqual(new Date(+prior.restart_since-25*60000));
+             expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+           }
          });
          it.each(['older','valid','login','unexpected comments','unknown start','wrong actor','uncertain price','notice','notice padded','notice denied','notice expired','notice changed'] as const)
          ('uses only the exact authorized TheDoor receipt and preserves gaps on %s',async mode=>{
