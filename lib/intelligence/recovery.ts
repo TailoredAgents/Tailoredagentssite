@@ -9,7 +9,15 @@ export function accessIssue(...values: unknown[]) {
 // A new paid check is a fresh window, never a repeat of an uncertain charge.
 // Prior receipts and old approvals have no recovery token. The first dispatch
 // consumes it even if that dispatch subsequently fails.
-export function recoverable(source: string, scheduled=false) {
+export function recoverable(source: string, scheduled=false, switching=false) {
+  // A separate provider approval may preserve an existing regular appointment
+  // only for a fully attributed older-only sample. Never transfer a manual
+  // one-off check, rejected row, or an expired/consumed recovery.
+  const olderOnly=`prior.coverage='empty' AND prior.empty_review='filtered'
+    AND prior.filtered_latest IS NOT NULL AND prior.cadence_minutes=25
+    AND prior.returned=0 AND prior.rejected=0 AND prior.skipped=0
+    AND ${source}.watch_opened_at<=prev.created_at
+    AND ${source}.next_due_at>=prior.recovery_after AND ${source}.next_due_at<${source}.approved_until`;
   return `EXISTS (
     SELECT 1 FROM intelligence_run_sources prior
     JOIN intelligence_runs prev ON prev.id=prior.run_id
@@ -23,6 +31,7 @@ export function recoverable(source: string, scheduled=false) {
             SELECT 1 FROM audit_logs a WHERE a.workspace_id=prev.workspace_id
               AND a.action='intelligence.fresh_window' AND a.target_id=prior.source_id::text
               AND a.metadata->'previous'->>'provider'=prev.provider_id)))))
+      AND (${switching?'':source+'.thedoor_approved_at IS NULL OR '}(${olderOnly}))
       AND prior.recovery_after<${source}.approved_until
       ${scheduled ? '' : 'AND prior.recovery_after<=now()'}
       AND prev.status='completed' AND prev.provider_status='SUCCEEDED'

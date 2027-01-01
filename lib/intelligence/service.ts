@@ -11,6 +11,7 @@ import {phoneSchema} from '@/lib/sms/validation';
 import {getTwilioConfiguration} from '@/lib/twilio/config';
 import {allowanceDecision,budgetWorkspace,expandedLimits,readAllowance} from './allowance';
 import {readHealth,explainAlert} from './health';
+import {recoverable} from './recovery';
 import {grantCondition,numericGroup,selectedScope} from './thedoor';
 import {facebookUrl,statuses,doorScope,watchScope,type Post,type Qualification} from './contract';
 import type {Receipt} from './sales';
@@ -252,14 +253,16 @@ export async function authorizeSource(c:DashboardContext,input:unknown) {
      throw new AssistantError('pending','Wait for existing runs to settle and check the regular schedule.',409);
    // Permission cannot establish coverage. Keep the receipt for quiet verification
    // and open a bounded watch only when resuming an unheld, inactive source.
-   const result=await db.query(`UPDATE intelligence_sources SET enabled=true,tier=$4,approval_ref=$5,
+   const result=await db.query(`UPDATE intelligence_sources g SET enabled=true,tier=$4,approval_ref=$5,
      thedoor_approved_at=CASE WHEN $7 THEN CASE WHEN enabled AND approved_until>now() THEN coalesce(thedoor_approved_at,now()) ELSE now() END END,
-     watch_opened_at=CASE WHEN enabled AND approved_until>now() AND (thedoor_approved_at IS NOT NULL)=$7 THEN watch_opened_at ELSE now() END,
+     watch_opened_at=CASE WHEN enabled AND approved_until>now() AND ((thedoor_approved_at IS NOT NULL)=$7 OR ($7 AND coverage_hold IS NOT NULL)) THEN watch_opened_at ELSE now() END,
      approved_until=$6,next_due_at=CASE WHEN enabled AND approved_until>now() THEN next_due_at ELSE now() END,
      restart_since=CASE WHEN coverage_hold IS NOT NULL OR (approved_until>now() AND enabled) THEN restart_since
        ELSE greatest(restart_since,now()-interval '30 minutes') END,
      last_dispatch_at=CASE WHEN coverage_hold IS NOT NULL OR (approved_until>now() AND enabled) THEN last_dispatch_at END
-     WHERE workspace_id=$1 AND id=$2 AND url=$3 AND archived_at IS NULL AND $6::timestamptz > now() AND (NOT $7 OR coverage_hold IS NULL) RETURNING id`,
+     WHERE workspace_id=$1 AND id=$2 AND url=$3 AND archived_at IS NULL AND $6::timestamptz > now() AND (NOT $7 OR coverage_hold IS NULL OR
+       (g.enabled AND g.thedoor_approved_at IS NULL AND g.approval_ref IS NOT NULL AND g.approved_until>now()
+         AND g.next_due_at<$6::timestamptz AND ${recoverable('g',true,true)})) RETURNING id`,
      [ws,v.id,v.url,v.tier,v.reference,v.until,door]);
    if(!result.rowCount)throw new AssistantError('invalid_approval','Check the group URL and choose a future permission expiry.',409);
    await insertAuditLog(db,{workspaceId:ws,actorUserId:c.user.id,action:'intelligence.source_authorized',targetType:'intelligence_source',

@@ -160,7 +160,7 @@ export async function readHealth(
  (SELECT CASE WHEN e.access_issue THEN 'access' WHEN r.error_code='provider_log_unverified' THEN 'unverified' END
     FROM intelligence_run_sources e JOIN intelligence_runs r ON r.id=e.run_id
     WHERE e.source_id=g.id AND e.run_id=g.coverage_hold) log_hold,
- CASE WHEN g.thedoor_approved_at IS NULL AND g.enabled AND g.approved_until>now() AND g.coverage_hold IS NOT NULL AND ${recoverable('g',true)}
+ CASE WHEN g.enabled AND g.approved_until>now() AND g.coverage_hold IS NOT NULL AND ${recoverable('g',true)}
    THEN (SELECT x.recovery_after FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
          WHERE x.source_id=g.id AND x.run_id=g.coverage_hold AND r.created_at=g.last_dispatch_at
            AND x.recovery_after<g.approved_until) END recovery_at,g.tier,g.research_rank,g.next_due_at,g.scan_depth,g.cadence_minutes,g.checkpoint_at,

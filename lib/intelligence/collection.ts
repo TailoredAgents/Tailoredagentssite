@@ -565,7 +565,8 @@ async function page(job: Job) {
         const ok=await db.query(`SELECT x.source_id FROM intelligence_run_sources x
           JOIN intelligence_sources g ON g.id=x.source_id
           WHERE x.run_id=$1 AND x.source_id=ANY($2::uuid[]) AND x.coverage='empty'
-          AND x.cadence_minutes=25 AND g.coverage_hold IS NULL AND x.recovery_of IS NULL
+          AND x.cadence_minutes=25 AND ((g.coverage_hold IS NULL AND x.recovery_of IS NULL)
+            OR (x.recovery_of=g.coverage_hold AND g.thedoor_approved_at IS NOT NULL))
           AND NOT EXISTS(SELECT 1 FROM intelligence_opportunities o WHERE o.source_id=g.id
             AND o.workspace_id=g.workspace_id AND o.time_verified AND o.posted_at BETWEEN x.since_at AND $3)`,
             [job.id,[...quiet],job.created_at]);
@@ -574,13 +575,14 @@ async function page(job: Job) {
       // Isolate bad receipts without changing grants or erasing prior watermarks.
       // Unknown attribution or batch truncation affects every member.
       if (independent) {
-        await db.query(`UPDATE intelligence_sources g SET coverage_hold=CASE WHEN x.recovery_of=g.coverage_hold AND x.coverage='covered'
+        await db.query(`UPDATE intelligence_sources g SET coverage_hold=CASE WHEN x.recovery_of=g.coverage_hold AND (x.coverage='covered' OR g.id=ANY($3::uuid[]))
             THEN NULL ELSE x.run_id END,
             next_due_at=greatest(g.next_due_at,x.recovery_after)
           FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
           WHERE x.run_id=$1 AND g.workspace_id=r.workspace_id AND g.id=x.source_id
             AND g.last_dispatch_at=r.created_at
-            AND NOT (g.id=ANY($3::uuid[])) AND (x.recovery_of IS NOT NULL OR $2 OR x.coverage NOT IN ('covered','limited') OR (x.coverage='limited' AND r.depth>=100))`,
+            AND (x.recovery_of IS NOT NULL OR (NOT (g.id=ANY($3::uuid[])) AND
+              ($2 OR x.coverage NOT IN ('covered','limited') OR (x.coverage='limited' AND r.depth>=100))))`,
           [job.id,partial,continuing]);
       }
       // A successful but clipped result calls for one deeper window soon.

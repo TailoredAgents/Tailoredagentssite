@@ -257,7 +257,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
      AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request') AS qualified) signal
    WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND greatest(o.created_at,o.event_at)>=now()-interval '7 days'
  ) q ON true`} ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
-      [ws, s.adaptive, regular ? 100 : s.minimum_score, !door && !!s.adaptive && !pilot, after ?? null, !!paired && !regular],
+      [ws, s.adaptive, regular ? 100 : s.minimum_score, !!s.adaptive && !pilot, after ?? null, !!paired && !regular],
     )
   ).rows;
   const boundary=new Date(now.getTime()-30*60000);

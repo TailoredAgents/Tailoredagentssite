@@ -2335,6 +2335,48 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
              operation:'authorizeSource',scope:doorScope,id:src.id,url:src.url,tier:'standard',reference:'Synthetic verified production rights for actor metadata',
              publicAndAuthorized:true,approvePaidCollection:true,until:new Date(Date.now()+3600000).toISOString()
            })}));
+         it.each(['older','access','invalid','spent','expired','unpaid','one-off','identity'] as const)
+         ('preserves only a currently scheduled and proved older-only appointment on switch (%s)',async mode=>{
+           vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','');
+           await grant();await emptyScan();
+           const prior=await state();
+           const appointment=(await db.query('SELECT next_due_at FROM intelligence_sources')).rows[0].next_due_at;
+           expect((await workspace(owner)).health.schedulableGroups).toBe(1);
+           if(mode==='access')await db.query("UPDATE intelligence_run_sources SET access_issue=true,recovery_after=NULL");
+           if(mode==='invalid')await db.query("UPDATE intelligence_run_sources SET coverage='invalid',rejected=1,photo_ids=ARRAY['123'],returned=1,empty_review=NULL");
+           if(mode==='spent')await db.query("UPDATE intelligence_sources SET last_dispatch_at=now()");
+           if(mode==='expired')await db.query("UPDATE intelligence_sources SET approved_until=now()");
+           if(mode==='unpaid')await db.query("UPDATE intelligence_spend SET actual_micros=NULL");
+           if(mode==='one-off')await db.query("UPDATE intelligence_sources SET watch_opened_at=next_due_at");
+           if(mode==='identity')await db.query("UPDATE intelligence_runs SET source_snapshot=jsonb_set(source_snapshot,'{0,url}',to_jsonb('other'::text))");
+           vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','thedoor');
+           expect((await permit()).status).toBe(mode==='older'?200:409);
+           expect((await workspace(owner)).health.schedulableGroups).toBe(mode==='older'?1:0);
+           await runIntelligenceWorker();
+           expect(fixture.start).toHaveBeenCalledTimes(1);
+           if(mode!=='older')return;
+           expect((await db.query('SELECT next_due_at FROM intelligence_sources')).rows[0].next_due_at).toEqual(appointment);
+           expect(await state()).toEqual(prior);
+           await db.query(`UPDATE intelligence_runs SET created_at=created_at-interval '25 minutes',updated_at=updated_at-interval '25 minutes';
+             UPDATE intelligence_sources SET watch_opened_at=watch_opened_at-interval '25 minutes',
+              last_dispatch_at=last_dispatch_at-interval '25 minutes',next_due_at=now();
+             UPDATE intelligence_run_sources SET recovery_after=now()-interval '1 second'`);
+           const receipt={id:'switchRun1',defaultDatasetId:'switchData1',actId:doorId,buildId:doorBuild,status:'SUCCEEDED',
+             startedAt:new Date(Date.now()-58000).toISOString(),finishedAt:new Date(Date.now()-40000).toISOString(),
+             usageTotalUsd:.005,chargedEventCounts:{'apify-actor-start':1,result:0},eventUsage:{'apify-actor-start':{eventTotalUsd:.005}}};
+           fixture.start.mockResolvedValueOnce(receipt);
+           fixture.apify.mockResolvedValueOnce({data:receipt}).mockResolvedValueOnce({data:{id:'switchData1',actRunId:receipt.id,itemCount:0}})
+             .mockResolvedValueOnce(dataset([]));
+           receiptLog.mockResolvedValueOnce(['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+             '[Group 1/1] Fictional (12345) fetched=12 in_timeframe=0 out_timeframe=12',
+             'INFO [Status message]: Done: 0 posts from 0 of 1 links.'].map(l=>new Date().toISOString()+' '+l).join('\n'));
+           await runIntelligenceWorker();await runIntelligenceWorker();
+           expect(fixture.start).toHaveBeenCalledTimes(2);
+           expect((await workspace(owner)).health).toMatchObject({schedulableGroups:1,latestCovered:0});
+           expect((await state()).checkpoint_at).toEqual(prior.checkpoint_at);
+           const row=(await db.query('SELECT recovery_of,gap_from,coverage FROM intelligence_run_sources WHERE recovery_of IS NOT NULL')).rows[0];
+           expect(row).toMatchObject({recovery_of:prior.coverage_hold,gap_from:prior.checkpoint_at,coverage:'empty'});
+         });
          it('leaves legacy grants, records and holds intact without transferring them to TheDoor',async()=>{
            await db.query("UPDATE intelligence_sources SET enabled=true,approval_ref='Legacy',approved_until=now()+interval '1 hour',next_due_at=now()");
            expect((await grant()).status).toBe(400);
