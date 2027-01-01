@@ -1412,6 +1412,25 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect((await db.query("SELECT count(*)::int n FROM intelligence_opportunities")).rows[0].n).toBe(100);
      expect((await db.query("SELECT sum(actual_micros)::int cost FROM intelligence_spend WHERE kind='collection'")).rows[0].cost).toBe(160000);
    });
+   it('regular watch packs 21 mixed tiers into three starts and leaves separate holds untouched',async()=>{
+     await expand();
+     await db.query(`WITH numbered AS (SELECT id,row_number() OVER (ORDER BY id) n FROM intelligence_sources)
+       UPDATE intelligence_sources g SET tier=CASE n%3 WHEN 0 THEN 'fast' WHEN 1 THEN 'slow' ELSE 'standard' END,
+         coverage_hold=CASE WHEN n>21 THEN gen_random_uuid() END FROM numbered WHERE numbered.id=g.id`);
+     const id=await first();
+     await runIntelligenceWorker(undefined,id);
+     await db.query("UPDATE intelligence_runs SET created_at=created_at-interval '5 minutes'");
+     await runIntelligenceWorker();
+     await runIntelligenceWorker();
+     expect(fixture.start.mock.calls.map(([urls])=>urls.length)).toEqual([10,10,1]);
+     expect(new Set(fixture.start.mock.calls.flatMap(([urls])=>urls)).size).toBe(21);
+     expect(fixture.start.mock.calls.map(([,plan])=>plan.holdMicros)).toEqual([500000,500000,59000]);
+     const h=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+     expect(h).toMatchObject({authorizedGroups:100,schedulableGroups:21,latestCovered:21});
+     expect(h.capacity).toMatchObject({regular:true,approved:{groups:21,batches:3,totalMicros:1059000},
+       examples:[{count:50,starts:50},{count:100,starts:100}]});
+     expect(h.groups.filter((g:{cadence:number})=>g.cadence===25)).toHaveLength(21);
+   });
    it('checks current expanded headroom again before a second batch',async()=>{
      await expand();
      const id=await first();
@@ -1905,6 +1924,62 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          .toEqual([{access_issue:mode==='login',recovery_after:null}]);
        expect(fixture.start).toHaveBeenCalledTimes(1);
        expect(fixture.qualify).not.toHaveBeenCalled();
+     });
+     describe('regular watch',()=>{
+       beforeEach(async()=>{
+         vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+         vi.mocked(holiday.holidayActive).mockReturnValue('false');
+         vi.spyOn(trailing,'comparisonWindow').mockReturnValue(false);
+         vi.spyOn(opening,'singleOpeningFrom').mockReturnValue(new Date(Date.now()-60000));
+         await db.query("UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1",[randomUUID()]);
+       });
+       afterEach(()=>vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false'));
+       it('keeps 25 minute appointments across repeated older-only samples, then restores coverage on fresh evidence',async()=>{
+         const old=await state();
+         for(let n=1;n<=4;n++){
+           if(n>1)await db.query(`UPDATE intelligence_runs SET created_at=created_at-interval '25 minutes';
+             UPDATE intelligence_sources SET last_dispatch_at=last_dispatch_at-interval '25 minutes',
+               watch_opened_at=watch_opened_at-interval '25 minutes',next_due_at=next_due_at-interval '25 minutes';
+             UPDATE intelligence_run_sources SET recovery_after=recovery_after-interval '25 minutes'`);
+           if(n<4)await emptyScan(n);
+           else await emptyScan(n,filteredLog().split('\n').filter(l=>!l.includes('fetched')).join('\n')
+             .replace('count: 0','count: 1').replace('[MAIN] zeroReason=filtered_out','✓ 1 row(s) delivered.'),[story()]);
+           await runIntelligenceWorker();
+           expect(fixture.start).toHaveBeenCalledTimes(n);
+           expect(fixture.start.mock.calls[n-1][1]).toMatchObject({depth:16,hours:1});
+           const h=await dashboard();
+           expect(h).toMatchObject({latestCovered:n===4?1:0,schedulableGroups:1});
+           const g=h.groups[0];
+           expect(g).toMatchObject({cadence:25,held:n!==4,holidayReview:null});
+           expect(Date.parse(g.due)).toBe(Math.floor(Date.parse(g.lastAttempt)/300000)*300000+25*60000);
+           if(n<4){
+             expect(g.emptyReview).toBe('filtered');
+             expect(g.recoveryAt).toBe(g.due);
+             expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+             expect(fixture.qualify).not.toHaveBeenCalled();
+           }
+         }
+         expect(fixture.qualify).toHaveBeenCalledTimes(1);
+         expect(fixture.sms).not.toHaveBeenCalled();
+       });
+       it.each(['login','unmatched','timeout resolved','timeout unresolved','actor denied'])('isolates %s',async mode=>{
+         const before=await state();
+         if(mode==='actor denied'){
+           const bill={id:'run12345',defaultDatasetId:'dataset12345',actId:'k2EGGSGLdqsrWoS6q',status:'FAILED',
+             statusMessage:'Access denied',finishedAt:new Date(Date.now()-40000).toISOString(),...paid(.008)};
+           fixture.start.mockResolvedValueOnce(bill);
+           fixture.apify.mockResolvedValueOnce({data:bill});
+           await runIntelligenceWorker();
+         }else await emptyScan(1,mode==='login'?filteredLog()+'\n'+new Date().toISOString()+' login required':
+           mode==='unmatched'?filteredLog('789123'):mode==='timeout resolved'?singleOpeningLog():
+             singleOpeningLog().replace('Group page loaded (attempt 2/5)','Opening incomplete'));
+         const h=await dashboard();
+         expect(h).toMatchObject({latestCovered:0,schedulableGroups:mode==='timeout resolved'?1:0});
+         expect(h.groups[0].held).toBe(true);
+         if(mode==='timeout resolved')expect(Date.parse(h.groups[0].due)).toBeGreaterThan(Date.now()+44*60000);
+         expect((await state()).checkpoint_at).toEqual(before.checkpoint_at);
+         expect(fixture.start).toHaveBeenCalledTimes(1);
+       });
      });
      it('single resolved opening retains a future check without proving coverage or reopening a reviewed hold',async()=>{
        vi.spyOn(opening,'singleOpeningFrom').mockReturnValue(new Date(Date.now()-60000));

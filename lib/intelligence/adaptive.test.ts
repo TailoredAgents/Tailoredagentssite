@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { adaptiveDecision, batch, slotBatch, collectionHold, coveredPace, staffed, type Evidence } from './adaptive';
+import { adaptiveDecision, regularWatch, batch, slotBatch, collectionHold, coveredPace, staffed, type Evidence } from './adaptive';
 const day = new Date('2026-12-29T16:00:00Z');
 const base: Evidence = {
   tier: 'standard',
@@ -16,6 +16,19 @@ const base: Evidence = {
 };
 const plan = (g: Partial<Evidence>, now = day) => adaptiveDecision({ ...base, ...g }, now);
 describe('adaptive scan plan', () => {
+  it('regular watch keeps slot alignment and overlap day and night, with explicit gaps after missed slots',()=>{
+    for(const stamp of ['2027-01-01T15:01:41Z','2027-01-02T04:56:14Z','2027-01-02T05:20:00Z']){
+      const now=new Date(stamp);
+      const checkpoint=new Date(+now-25*60000);
+      const normal=regularWatch({...base,checkpoint},now,0);
+      expect(normal).toMatchObject({hours:1,depth:16,cadence:25,gap:false,invalid:false,
+        since:new Date(+checkpoint-120000),nextDue:new Date(Math.floor(+now/300000)*300000+1500000)});
+      const missed=new Date(+now-90*60000);
+      expect(regularWatch({...base,checkpoint:missed},now,16)).toMatchObject({
+        hours:1,depth:32,gap:true,gapFrom:missed,since:new Date(+now-55*60000)});
+      expect(regularWatch({...base,checkpoint:new Date(+now+1)},now,0).invalid).toBe(true);
+    }
+  });
   it('limits the covered pace to exact tier and public group identities',()=>{
     const url='https://www.facebook.com/groups/';
     for(const id of ['1374768984707436','621837677543651']){

@@ -204,7 +204,7 @@ export async function readHealth(
     emptyReview: r.empty_review as string|null,
     logHold: r.log_hold as string|null,
     recoveryAt: iso(r.recovery_at),
-    holidayReview: r.holiday && r.recovery_at ? holidayPeriod().review : null,
+    holidayReview: r.cadence_minutes!==25 && r.holiday && r.recovery_at ? holidayPeriod().review : null,
     coverage: r.coverage as string | null,
     covered: Number(r.covered),
     lastCovered: iso(r.covered_at),
@@ -317,6 +317,8 @@ export async function readHealth(
       .sort()
       .at(-1) ?? null;
   const schedulable = authorized.filter(g=>!g.held || (adaptive && g.recoveryAt));
+  const regular = twoSlots(ws) && !!saved?.expanded_budget &&
+    !(await db.query('SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL',[ws])).rowCount;
   const nextDue = schedulable.flatMap((g) => (g.due ? [g.due] : [])).sort()[0] ?? null;
   return {
     alertGate,
@@ -324,7 +326,7 @@ export async function readHealth(
       outcomes,
       grok: await grokStatus(db, ws),
       capacity: {
-        ...collectionCapacity(schedulable, allowance, runs, new Date(), groups.filter(g=>g.core).length || undefined),
+        ...collectionCapacity(schedulable, allowance, runs, new Date(), groups.filter(g=>g.core).length || undefined,regular),
         extraConfigured: twoSlots(ws) && adaptive && !!saved?.pilot_reviewed_at && !s.alerts_enabled,
       },
       adaptive,
@@ -369,7 +371,7 @@ export async function readHealth(
                       ? 'Pilot limited to three groups across all attempts'
                       : adaptive && saved?.collection_block_reason === 'invalid_checkpoint_time'
                         ? 'Check the invalid source timestamp'
-                        : allowanceDecision(allowance, 'collection', adaptive ? collectionHold(1, 8) : 500000),
+                        : allowanceDecision(allowance, 'collection', adaptive ? collectionHold(1, regular ? 16 : 8) : 500000),
       reviewBlock: !workerOn
         ? 'Server worker switch is off'
         : !s.enabled

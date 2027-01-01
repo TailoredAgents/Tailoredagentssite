@@ -192,7 +192,8 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
     const first=rows[0];
     if(!first)return;
     const eligibleOpening=rows.length===2 || (!prior && first.groups===1 && first.start>=singleOpeningFrom());
-    const resolved=first.holiday && eligibleOpening && !rows.some(r=>r.missing || r.warned.length) && resolvedOpening(log,rows);
+    const resolved=(first.holiday || first.cadence_minutes===25) && eligibleOpening &&
+      !rows.some(r=>r.missing || r.warned.length) && resolvedOpening(log,rows);
     if(prior || resolved){
       await insertAuditLog(db,{workspaceId:first.workspace_id,action:'intelligence.opening_review',
         targetType:'intelligence_run',targetId:first.id,metadata:{sources:rows.map(r=>r.source_id),build:first.build,
@@ -208,9 +209,13 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
     }
     for(const row of rows) {
       const evidence=filteredWindow(resolved||log,row);
-      const delay=row.holiday ? holidayDelay(row.tier,row.cadence_minutes,row.step,row.start)
+      // Only a newly dispatched regular watch can issue its next appointment.
+      // A recovered opening timeout gets an extra interval. Unresolved
+      // failures and spent owner-authorized one-offs cannot reach this path.
+      const regular=row.cadence_minutes===25;
+      const delay=regular ? (resolved ? 50 : 25) : row.holiday ? holidayDelay(row.tier,row.cadence_minutes,row.step,row.start)
         : Math.max(row.cadence_minutes,row.step===1?60:180);
-      const extra=row.holiday && +row.start+delay*60000 < Date.parse(holidayPeriod().review);
+      const extra=regular || (row.holiday && +row.start+delay*60000 < Date.parse(holidayPeriod().review));
       const reason=evidence.kind==='access'?'access':row.missing?'missing':
         !matched||evidence.kind!=='filtered'?'unproven':row.step>2&&!extra?'exhausted':'filtered';
       // Keep the hold. Only the existing dispatch lease may consume this
@@ -218,7 +223,8 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
       const result=await db.query(`UPDATE intelligence_run_sources x SET
         empty_review=$3, access_issue=($3='access'), filtered_latest=$4,
         empty_step=CASE WHEN $3='filtered' THEN $5::smallint END,
-        recovery_after=CASE WHEN $3='filtered' THEN r.created_at+
+        recovery_after=CASE WHEN $3='filtered' THEN
+          (CASE WHEN x.cadence_minutes=25 THEN date_bin(interval '5 minutes',r.created_at,timestamptz 'epoch') ELSE r.created_at END)+
           $6::integer*interval '1 minute' END
         FROM intelligence_runs r WHERE r.id=x.run_id AND x.run_id=$1 AND x.source_id=$2
           AND ${prior?"x.empty_review='unproven'":"x.empty_review IS NULL"} RETURNING x.recovery_after`,

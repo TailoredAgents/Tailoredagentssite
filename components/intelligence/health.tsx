@@ -20,9 +20,10 @@ const amount = (micros: number) => usd.format(micros / 1e6);
 
 function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['capacity']; dailyLimit: number }) {
   const { approved, hypothetical, observed, roomMicros } = data;
+  const sweeps = data.regular ? 22 : 54;
   return (
     <section className="intel-panel">
-      <h2>Adaptive collection capacity</h2>
+      <h2>{data.regular ? 'Group checks · 25-minute target, day and night' : 'Adaptive collection capacity'}</h2>
       <p>
         <strong>{amount(roomMicros)} available for collection</strong> within the remaining monthly allowance and
         today’s ${dailyLimit.toFixed(2)} limit after AI and SMS protection. The worker reserves one batch at a time. When the final
@@ -30,7 +31,7 @@ function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['c
       </p>
       <div className="intel-health-grid">
         <article>
-          <h3>Approved groups · initial sweep</h3>
+          <h3>Scheduled groups · initial sweep</h3>
           {approved.groups > 0 ? (
             <>
               <strong>
@@ -54,7 +55,7 @@ function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['c
           )}
         </article>
         <article>
-          <h3>Example · {hypothetical.groups} new fast {hypothetical.groups===1?'group':'groups'}</h3>
+          <h3>Example · {hypothetical.groups} new {data.regular ? '' : 'fast '}{hypothetical.groups===1?'group':'groups'}</h3>
           <strong>
             {hypothetical.batches} {hypothetical.batches===1?'batch':'batches'} · {amount(hypothetical.totalMicros)} in maximum holds
           </strong>
@@ -62,15 +63,16 @@ function CollectionCapacity({ data, dailyLimit }: { data: Workspace['health']['c
             The worker checks every five minutes. With one start per check, allow at least{' '}
             {(hypothetical.batches-1)*5} minutes from first to last start, plus processing time.{' '}
             {data.extraConfigured && 'Ongoing monitoring can fit one additional batch after settlement if time and budget allow. '}
-            At this depth, 54 sweeps from 9 AM to 6 PM Eastern would require {54*hypothetical.batches} starts.
+            At this depth, {sweeps} sweeps from 9 AM to 6 PM Eastern would require {sweeps*hypothetical.batches} starts.
             At the <a style={{textDecoration:"underline"}} href="https://apify.com/memo23/facebook-public-group-posts-scraper/pricing" target="_blank" rel="noopener noreferrer">listed $0.008 per start</a>,
-            that’s {amount(54*hypothetical.batches*8000)} before results, extra events and off-hours checks.
+            that’s {amount(sweeps*hypothetical.batches*8000)} before results, extra events and off-hours checks.
             Actual depth and batching change over time.
           </p>
           <details>
             <summary>Four-hour examples for 50 and 100 groups</summary>
-            <p>Three groups every ten minutes, ten hourly and the rest every three hours.
-              Assumes compatible groups at depths of 32, 16 and 32 respectively.</p>
+            {data.regular ? <p>Every 25 minutes with up to ten groups per batch and 16 posts per group.</p> :
+              <p>Three groups every ten minutes, ten hourly and the rest every three hours.
+              Assumes compatible groups at depths of 32, 16 and 32 respectively.</p>}
             {data.examples.map(plan=><p key={plan.count}>
               {plan.count} groups need {plan.starts} starts across {plan.slots} scheduled checks.
               {plan.spare<0 ? (data.extraConfigured ? ` Requires ${-plan.spare} additional batches after settlement.` : ` Short by ${-plan.spare} slots.`) : ` ${plan.spare} spare slots.`}

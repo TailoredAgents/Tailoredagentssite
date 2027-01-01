@@ -1,4 +1,4 @@
-import { adaptiveDecision, batch, collectionHold, type Tier } from './adaptive';
+import { adaptiveDecision, batch, collectionHold, regularWatch, type Tier } from './adaptive';
 import { DAILY_LIMIT, monthlyProtection, protectedRoom, type Allowance } from './allowance';
 
 type Source = { authorized: boolean; tier: string };
@@ -112,6 +112,7 @@ export function collectionCapacity(
   receipts: readonly Receipt[],
   now = new Date(),
   exampleCount = 34,
+  regular = false,
 ) {
   const dailyRoom = (allowance.dailyLimit ?? DAILY_LIMIT) - allowance.daily;
   const roomMicros = Math.max(0, Math.min(
@@ -119,13 +120,15 @@ export function collectionCapacity(
     allowance.monthlyLimit - allowance.monthly - monthlyProtection(allowance, 'collection'),
   ));
   const tiers = ['fast', 'standard', 'slow'] as const;
-  const windows = tiers.map((tier) => firstWindow(tier, now));
+  const windows = tiers.map((tier) => regular
+    ? regularWatch({first:null,checkpoint:null},now,0) : firstWindow(tier, now));
   const authorized = tiers.flatMap((tier, index) =>
     sources.filter((g) => g.authorized && g.tier === tier).map(() => windows[index]),
   );
   return {
     roomMicros,
-    examples: [50,100].map(count=>({count,...staffedDemand([
+    regular,
+    examples: [50,100].map(count=>({count,...staffedDemand(regular ? [{count,cadence:25,depth:16}] : [
       {count:3,cadence:10,depth:32},{count:10,cadence:60,depth:16},
       {count:count-13,cadence:180,depth:32},
     ],240)})),

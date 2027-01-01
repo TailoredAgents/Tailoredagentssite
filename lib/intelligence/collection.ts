@@ -71,6 +71,17 @@ async function reconcile() {
   });
 }
 
+// An exhausted read or failed actor with no trustworthy final source evidence
+// must not become a fresh paid start just because the next slot is due.
+async function holdFailedWatch(db: import('pg').PoolClient, id: string) {
+  await db.query(`WITH failed AS (
+    UPDATE intelligence_run_sources SET coverage='failed'
+    WHERE run_id=$1 AND cadence_minutes=25 RETURNING run_id,source_id
+  ) UPDATE intelligence_sources g SET coverage_hold=f.run_id FROM failed f
+    JOIN intelligence_runs r ON r.id=f.run_id
+    WHERE g.id=f.source_id AND g.workspace_id=r.workspace_id AND g.last_dispatch_at=r.created_at`,[id]);
+}
+
 async function failure(job: Job, error: unknown) {
   const start = job.status === 'starting';
   const rejection = start && error instanceof ApifyError && error.definitive;
@@ -98,6 +109,7 @@ async function failure(job: Job, error: unknown) {
       ],
     );
     if (!row.rowCount) return;
+    if (!start && !retry) await holdFailedWatch(db,job.id);
     if (rejection) {
       await db.query('UPDATE intelligence_spend SET reserved_micros=0,actual_micros=0 WHERE id=$1', [
         job.spend_id,
@@ -228,6 +240,7 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
       job.spend_id,
       cost,
     ]);
+    if (!ok || over) await holdFailedWatch(db,job.id);
     if (over) {
       await db.query(
         "UPDATE intelligence_settings SET provider_block='provider_over_cap',enabled=false WHERE workspace_id=$1",

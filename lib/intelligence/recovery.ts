@@ -35,7 +35,7 @@ export function recoverable(source: string, scheduled=false) {
           SELECT 1 FROM intelligence_run_sources parent
           WHERE parent.run_id=prior.recovery_of AND parent.source_id=prior.source_id
             AND parent.empty_review='filtered' AND NOT parent.access_issue
-            AND (parent.empty_step=1 OR (parent.empty_step=2 AND ${holidayActive('prev')}))
+            AND (parent.empty_step=1 OR (parent.empty_step=2 AND (prior.cadence_minutes=25 OR ${holidayActive('prev')})))
         ))) AND NOT EXISTS (
           SELECT 1 FROM intelligence_opportunities known WHERE known.source_id=prior.source_id
           AND known.workspace_id=prev.workspace_id AND known.time_verified

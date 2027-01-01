@@ -1,5 +1,15 @@
 # Social Opportunities pilot preparation
 
+## Regular group checks
+
+January 1, 2027. For ongoing TA monitoring with the approved expanded budget and second serial slot enabled, normal checks target every 25 minutes day and night. Existing clean longer appointments can move forward. Scheduled gap checks keep their existing cooldown until consumed. Pilots and observations retain their own schedules. No grant, historical hold or checkpoint is reset.
+
+The worker takes the oldest due groups first. Up to ten fit at depth 16, with a deeper read for clipped results. The provider reads one whole hour, the smallest supported interval. Keep two minutes of local overlap and five minutes of startup margin. Longer delays leave an explicit gap. Unchanged posts skip repeat AI review and delivery. Provider rows can still be billed repeatedly.
+
+For an exact, settled and fully attributed older-only empty result, retain the gap and issue one future appointment at the next 25-minute interval. A fully resolved named opening timeout with complete evidence gets 50 minutes. Each subsequent appointment needs its own receipt and valid approval. No new start on an uncertain charge. Denied access, missing evidence, unknown attribution and exhausted single checks remain held. Only a verified read restores coverage.
+
+In Performance & health compare next due, last attempted, last covered and actual charges. At 21 groups, three aligned starts per sweep average 7.2 starts per hour. Staggering across all five slots can use 12 per hour before any deeper reads. The worker can fit a second serial batch only after settlement and a fresh budget check. Daily and monthly ceilings remain $12 and $250. Watch monthly pace as well as today's available room.
+
 ## Resolved opening timeout
 
 January 1, 2027. Pizzeria Owners of America hit two login screens. Zoho CRM Tips & Tricks timed out twice before loading, then returned five pages containing 15 older posts. Both remain held. The previous exception required two groups in one run, which excluded the single-group Zoho receipt.

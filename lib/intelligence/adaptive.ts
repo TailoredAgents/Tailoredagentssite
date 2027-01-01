@@ -56,6 +56,22 @@ export function monitoringWindow(g: Pick<Evidence, 'first' | 'checkpoint' | 'res
   return { since, hours, gap, gapFrom: gap ? boundary : null, invalid };
 }
 
+// Memo23 accepts whole hours. Keep one hour of provider overlap, with a
+// precise local boundary and a five-minute startup margin. Longer delays
+// start a fresh interval and leave a visible gap, never a synthetic watermark.
+export function regularWatch(g: Pick<Evidence,'checkpoint'|'first'|'restart'>, now: Date, clippedDepth: number) {
+  const window = monitoringWindow(g,now);
+  if (!window.invalid && window.hours > 1) {
+    window.gap = true;
+    window.gapFrom = g.checkpoint ?? g.first ?? g.restart ?? null;
+    window.since = new Date(+now - 55 * minute);
+    window.hours = 1;
+  }
+  const nextDue = new Date(Math.floor(+now/300000)*300000 + 25*minute);
+  return { ...window, nextDue, cadence:25, reason:'Regular day and night checks',
+    depth:Math.min(100,Math.max(16,2*clippedDepth)) };
+}
+
 export function adaptiveDecision(g: Evidence, now: Date) {
   const productive = g.conversations > 0 || g.useful >= 3;
   // Price is enforced at reservation. It is not evidence of low demand.

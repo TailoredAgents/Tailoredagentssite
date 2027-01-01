@@ -6,7 +6,7 @@ import type { PoolClient } from 'pg';
 import { randomUUID } from 'node:crypto';
 import { reserve } from './service';
 import { collectionHours, collectionWindowOpen, nextCollectionAt } from './collection-policy';
-import { adaptiveDecision, slotBatch, collectionHold, coveredPace, priorityWatches, staffed } from './adaptive';
+import { adaptiveDecision, regularWatch, slotBatch, collectionHold, coveredPace, priorityWatches, staffed } from './adaptive';
 import { budgetWorkspace } from './allowance';
 import { comparisonWindow,matchingControl } from './trailing-pages';
 
@@ -61,20 +61,20 @@ const cleanWatch = `g.coverage_hold IS NULL AND g.archived_at IS NULL
 // Never move a due check later, issue a lease, or touch a receipt here.
 async function alignPriority(db:PoolClient) {
   await db.query(`WITH active AS (
-    SELECT s.workspace_id FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id
+    SELECT s.workspace_id,s.expanded_budget FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id
     WHERE s.workspace_id=$1 AND w.status='active' AND s.enabled AND s.adaptive AND NOT s.alerts_enabled
       AND s.provider_block IS NULL AND s.pilot_reviewed_at IS NOT NULL
-      AND extract(hour FROM now() AT TIME ZONE 'America/New_York') BETWEEN 9 AND 21
+      AND (s.expanded_budget OR extract(hour FROM now() AT TIME ZONE 'America/New_York') BETWEEN 9 AND 21)
       AND NOT EXISTS (SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL)
       AND NOT EXISTS (SELECT 1 FROM intelligence_runs WHERE workspace_id=$1 AND status IN ('starting','running','importing','unknown'))
     FOR UPDATE OF s SKIP LOCKED
   ) UPDATE intelligence_sources g SET next_due_at=g.last_dispatch_at+make_interval(mins=>p.minutes)
-    FROM active a, jsonb_to_recordset($2::jsonb) p(url text,tier text,minutes int)
+    FROM active a, jsonb_to_recordset(CASE WHEN a.expanded_budget THEN '[{"minutes":25}]'::jsonb ELSE $2::jsonb END) p(url text,tier text,minutes int)
     WHERE g.workspace_id=a.workspace_id AND g.enabled AND g.approval_ref IS NOT NULL
-      AND g.url=p.url AND g.tier=p.tier AND g.approved_until>now()
-      AND g.last_dispatch_at BETWEEN now()-interval '3 hours' AND now()
+      AND (a.expanded_budget OR (g.url=p.url AND g.tier=p.tier)) AND g.approved_until>now()
+      AND g.last_dispatch_at BETWEEN now()-interval '6 hours' AND now()
       AND (g.restart_since IS NULL OR g.restart_since<=g.last_dispatch_at)
-      AND g.cadence_minutes IN (60,180) AND g.next_due_at>now()
+      AND (g.cadence_minutes IN (60,180) OR (a.expanded_budget AND g.cadence_minutes IN (30,360))) AND g.next_due_at>now()
       AND g.next_due_at>g.last_dispatch_at+make_interval(mins=>p.minutes)
       AND g.next_due_at BETWEEN g.last_dispatch_at+make_interval(mins=>g.cadence_minutes)-interval '5 minutes'
         AND g.last_dispatch_at+make_interval(mins=>g.cadence_minutes)+interval '2 minutes'
@@ -107,7 +107,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     await db.query(`SELECT s.* FROM intelligence_settings s JOIN workspaces w ON w.id=s.workspace_id AND w.status='active'
  WHERE s.enabled AND s.provider_block IS NULL AND (s.adaptive OR s.next_run_at<=now())
  AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM intelligence_runs prev WHERE prev.workspace_id=s.workspace_id AND prev.id=$1))
- AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND (g.coverage_hold IS NULL OR (s.adaptive AND s.pilot_reviewed_at IS NOT NULL AND ${recoverable('g')}))
+ AND EXISTS(SELECT 1 FROM intelligence_sources g WHERE g.workspace_id=s.workspace_id AND g.enabled AND g.archived_at IS NULL AND (g.coverage_hold IS NULL OR (s.adaptive AND s.pilot_reviewed_at IS NOT NULL AND ${recoverable('g')}))
    AND g.approval_ref IS NOT NULL AND g.approved_until>now() AND (NOT s.adaptive OR g.next_due_at<=now()))
  AND NOT EXISTS(SELECT 1 FROM intelligence_runs r WHERE r.workspace_id=s.workspace_id AND r.status IN ('starting','running','importing','unknown'))
  ORDER BY s.collection_checked_at NULLS FIRST LIMIT 1 FOR UPDATE OF s SKIP LOCKED`,[after ?? null])
@@ -210,7 +210,9 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
       }
     }
   }
-  // Aggregate independently to avoid multiplying post, run and milestone counts.
+  // The ongoing TA watch uses one policy. Pilots and observations retain
+  // their approved plans. Only a clipped last read needs a deeper batch.
+  const regular = paired && s.expanded_budget && !comparisonWindow(now);
   const due = (
     await db.query(
       `WITH due AS MATERIALIZED (
@@ -218,12 +220,16 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
    ($6::boolean AND ${cleanWatch}) AS clean_watch,
    EXISTS (SELECT 1 FROM intelligence_run_sources x WHERE x.run_id=g.coverage_hold
      AND x.source_id=g.id AND x.empty_review='filtered') AS filtered_recovery
-   FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND approval_ref IS NOT NULL AND approved_until>now()
+   FROM intelligence_sources g WHERE workspace_id=$1 AND enabled AND archived_at IS NULL AND approval_ref IS NOT NULL AND approved_until>now()
    AND (coverage_hold IS NULL OR ($4 AND ${recoverable('g')}))
    AND ($5::uuid IS NULL OR NOT EXISTS(SELECT 1 FROM intelligence_run_sources prior WHERE prior.run_id=$5 AND prior.source_id=g.id))
    AND (NOT $2 OR next_due_at<=now()) ORDER BY CASE WHEN $2 THEN next_due_at END,last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,id
-   LIMIT 100 FOR UPDATE
- ) SELECT g.*,m.*,q.* FROM due g
+   LIMIT ${regular ? '$3::integer' : '100'} FOR UPDATE
+ ) ${regular ? `SELECT g.*, coalesce((SELECT r.depth FROM intelligence_run_sources x
+   JOIN intelligence_runs r ON r.id=x.run_id WHERE x.source_id=g.id AND r.workspace_id=g.workspace_id
+   AND r.created_at=g.last_dispatch_at AND x.coverage='limited' AND r.status='completed'
+   AND r.provider_status='SUCCEEDED' AND NOT x.access_issue LIMIT 1),0) AS clipped_depth
+   FROM due g` : `SELECT g.*,m.*,q.* FROM due g
  LEFT JOIN LATERAL (
    SELECT count(*) FILTER(WHERE x.coverage='covered') verified,
    count(DISTINCT (r.created_at AT TIME ZONE 'America/New_York')::date) FILTER(WHERE x.coverage='covered') covered_days,
@@ -246,8 +252,8 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
      AND o.event_at BETWEEN greatest(g.watch_opened_at,now()-interval '7 days') AND now()
      AND NOT ${requesterDeclined} AND o.qualification->'assessment'->>'postPurpose' IN ('owner_need','referral_need','partnership_request') AS qualified) signal
    WHERE o.workspace_id=g.workspace_id AND o.source_id=g.id AND greatest(o.created_at,o.event_at)>=now()-interval '7 days'
- ) q ON true ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
-      [ws, s.adaptive, s.minimum_score, !!s.adaptive && !pilot, after ?? null, !!paired],
+ ) q ON true`} ORDER BY CASE WHEN $2 THEN g.next_due_at END,g.last_dispatch_at NULLS FIRST,CASE tier WHEN 'fast' THEN 0 WHEN 'standard' THEN 1 ELSE 2 END,g.id`,
+      [ws, s.adaptive, regular ? 100 : s.minimum_score, !!s.adaptive && !pilot, after ?? null, !!paired && !regular],
     )
   ).rows;
   const boundary=new Date(now.getTime()-30*60000);
@@ -263,7 +269,10 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     checkpoint: g.checkpoint_at as Date | null,
     recoveryOf: g.coverage_hold as string | null,
     resumeFrom: (!g.last_dispatch_at && g.restart_since ? g.checkpoint_at ?? g.first_window_at : null) as Date | null,
-    ...adaptiveDecision(
+    ...(regular ? regularWatch({
+      checkpoint:g.checkpoint_at, first:g.first_window_at,
+      restart:g.coverage_hold ? boundary : g.restart_since,
+    },now,g.clipped_depth) : adaptiveDecision(
       {
         tier: g.tier,
         // Preserve requested windows, depth and source-specific cooldowns.
@@ -288,7 +297,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
         restart: g.coverage_hold ? boundary : cohort && (!g.restart_since || g.restart_since<boundary) ? boundary : g.restart_since,
       },
       now,
-    ),
+    )),
   }));
   // Recovery opens a new window. The missed interval remains measurable even
   // if the earlier scan was the first one and had no covered checkpoint.

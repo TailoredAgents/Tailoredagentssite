@@ -29,6 +29,7 @@ export async function promoteNextSlot(db:PoolClient, ws:string, signal:{run:stri
       AND s.pilot_reviewed_at IS NOT NULL AND s.provider_block IS NULL
       AND g.enabled AND g.approved_until>now() AND g.approval_ref IS NOT NULL
       AND g.coverage_hold IS NULL AND g.checkpoint_at=g.last_dispatch_at
+      AND g.cadence_minutes IS DISTINCT FROM 25
       AND g.last_dispatch_at>=g.watch_opened_at
       AND extract(hour FROM now() AT TIME ZONE 'America/New_York') BETWEEN 9 AND 21
       AND NOT EXISTS(SELECT 1 FROM intelligence_observations WHERE workspace_id=$1 AND closed_at IS NULL)

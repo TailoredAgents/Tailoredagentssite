@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Social Opportunities** — The ongoing Tailored Agents watch [targets 25 minutes day and night](SOCIAL_ROLLOUT.md#regular-group-checks). A future appointment and a verified read are separate measures. Existing permissions, unresolved holds, spending limits and private review settings remain in force. This describes the implementation. Check the live dashboard for actual timings.
+
 **January 1, 2027 · Single-group opening timeouts** — [Holiday scheduling](SOCIAL_ROLLOUT.md#resolved-opening-timeout) also recognizes a completed single-group read after two named opening timeouts. A full older-only sample can retain a slower check. Existing holds, including Zoho and Pizzeria, stay in place. This records the code change only.
 
 **December 31, 2026 · Named timeout evidence** — The first [opening review](SOCIAL_ROLLOUT.md#resolved-opening-timeout) left both groups held. The corrected rule requires both timeout URLs to match the successful read and preserves the initial decision.
