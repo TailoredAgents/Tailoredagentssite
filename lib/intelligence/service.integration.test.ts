@@ -2446,7 +2446,7 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
            expect((await permit()).status).toBe(200);
            expect((await workspace(owner)).health.authorizedGroups).toBe(1);
          });
-         it.each(['older','valid','login','unexpected comments','unknown start','wrong actor','uncertain price','notice','notice denied','notice expired','notice changed'] as const)
+         it.each(['older','valid','login','unexpected comments','unknown start','wrong actor','uncertain price','notice','notice padded','notice denied','notice expired','notice changed'] as const)
          ('uses only the exact authorized TheDoor receipt and preserves gaps on %s',async mode=>{
            expect((await permit()).status).toBe(200);
            await db.query("UPDATE intelligence_sources SET thedoor_approved_at=now()-interval '10 minutes',watch_opened_at=now()-interval '10 minutes'");
@@ -2478,14 +2478,24 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
              await runIntelligenceWorker();
              expect((await db.query('SELECT error_code FROM intelligence_runs')).rows[0].error_code).toBe('provider_log_unverified');
              expect((await state()).coverage_hold).toBeTruthy();
+             if(mode==='notice padded'||mode==='notice denied'){
+               // The earlier uncolored parser checked the same paid result but imported nothing.
+               await db.query("UPDATE intelligence_runs SET history_checked_at=now()");
+               if(mode==='notice padded')receiptLog.mockResolvedValue([
+                 '\x1b[33mACTOR: \x1b[39mPulling container image of build '+doorBuild+' from registry.',
+                 '\x1b[33mACTOR: \x1b[39mRunning in restricted permission mode set by the token. Things may break!',
+                 '[Group 1/1] Fictional (12345) fetched=12 in_timeframe=1 out_timeframe=11',
+                 '\x1b[32mINFO\x1b[39m  [Status message]: Done: 1 post from 1 link.'
+               ].map(l=>new Date().toISOString()+' '+l).join('\n'));
+             }
              if(mode==='notice expired')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 second'");
              if(mode==='notice changed')await db.query("UPDATE intelligence_sources SET url=replace(url,'12345','98765')");
            }
            await runIntelligenceWorker();await runIntelligenceWorker();
            if(mode.startsWith('notice')){
-             expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.credential_notice_review'")).rowCount).toBe(mode==='notice'?1:0);
+             expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.credential_notice_review'")).rowCount).toBe(['notice','notice padded'].includes(mode)?1:0);
              expect((await db.query("SELECT 1 FROM intelligence_spend WHERE kind='collection'")).rowCount).toBe(1);
-             expect(receiptLog.mock.calls.length).toBe(['notice','notice denied'].includes(mode)?3:2);
+             expect(receiptLog.mock.calls.length).toBe(['notice','notice padded','notice denied'].includes(mode)?3:2);
            }
            expect(fixture.start).toHaveBeenCalledTimes(1);
            expect(fixture.start).toHaveBeenCalledWith([group],expect.objectContaining({holdMicros:30500,hours:1,depth:16}));
@@ -2497,11 +2507,11 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
            }else{
              expect(run.status).toBe('completed');
              expect(Number((await db.query("SELECT actual_micros FROM intelligence_spend WHERE id=(SELECT spend_id FROM intelligence_runs)")).rows[0].actual_micros)).toBe(5000+n*1500);
-             expect((await workspace(owner)).health.schedulableGroups).toBe(['valid','older','notice'].includes(mode)?1:0);
-             expect(!!(await state()).coverage_hold).toBe(!['valid','older','notice'].includes(mode));
+             expect((await workspace(owner)).health.schedulableGroups).toBe(['valid','older','notice','notice padded'].includes(mode)?1:0);
+             expect(!!(await state()).coverage_hold).toBe(!['valid','older','notice','notice padded'].includes(mode));
              if(mode==='older')expect((await db.query('SELECT coverage FROM intelligence_run_sources')).rows[0].coverage).toBe('empty');
            }
-           if(mode==='valid'||mode==='notice'){
+           if(mode==='valid'||mode==='notice'||mode==='notice padded'){
              expect(fixture.qualify).toHaveBeenCalledTimes(1);
              expect(fixture.qualify.mock.calls[0][0]).toMatchObject({authorName:'',authorId:'',comments:[],text:raw.text});
              expect((await state()).checkpoint_at).not.toEqual(old.checkpoint_at);

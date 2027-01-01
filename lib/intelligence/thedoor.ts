@@ -60,7 +60,10 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
     if(!line.trim()||/^\d{4}-[\dT:.Z-]+$/.test(line.trim()))continue;
     const m=line.match(/^([\dT:.Z-]+)\s+(.*)$/);
     if(!m||!Number.isFinite(Date.parse(m[1]))){complete=false;continue}
-    const msg=m[2];
+    // Raw Apify logs color the ACTOR and INFO labels. Strip only SGR
+    // styling, never cursor movement, line erasure or other controls.
+    const msg=m[2].replace(new RegExp(String.fromCharCode(27)+'\\[[0-9;]{0,40}m','g'),'');
+    if(msg.includes(String.fromCharCode(27))){complete=false;continue}
     // Apify prints this platform notice for the least-privilege token.
     // Match the entire platform line, never group messages or extra text.
     if(msg==='ACTOR: Running in restricted permission mode set by the token. Things may break!'){
@@ -86,7 +89,7 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
       totals.set(id,inside);
       if(!inside&&seen>0)quiet.add(id);
     }
-    if(/INFO \[Status message\]: Done:/.test(msg))finished=true;
+    if(/^INFO[ \t]+\[Status message\]: Done:/.test(msg))finished=true;
   }
   const converted=rows.map(raw=>{
     const r=raw as Record<string,unknown>|null;

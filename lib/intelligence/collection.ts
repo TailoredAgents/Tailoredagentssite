@@ -263,14 +263,18 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
 // start, repeat a charge, or re-read data under changed permissions.
 async function reviewRestrictedNotice(){
   if(selectedScope()!==doorScope||!process.env.APIFY_API_TOKEN?.trim())return;
-  const claimed=await getDatabasePool().query<Job>(`UPDATE intelligence_runs SET history_checked_at=now()
-    WHERE id=(SELECT r.id FROM intelligence_runs r
+  // Keep the first timestamp. A review by the old plain-text parser does
+  // not consume the single format-aware review. Claim before any I/O.
+  const job=await transaction(async db=>{
+    const claimed=await db.query<Job>(`SELECT r.*,r.lease_token AS token FROM intelligence_runs r
       JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
       JOIN intelligence_settings s ON s.workspace_id=r.workspace_id
       JOIN workspaces w ON w.id=r.workspace_id AND w.status='active'
       WHERE r.created_at>now()-interval '1 hour' AND r.status='completed' AND r.start_receipt='accepted'
         AND r.provider_status='SUCCEEDED' AND r.build_ref=$1 AND r.error_code='provider_log_unverified'
-        AND r.history_checked_at IS NULL AND r.requested_since IS NOT NULL
+        AND r.requested_since IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE a.workspace_id=r.workspace_id
+          AND a.target_id=r.id::text AND a.action='intelligence.formatted_notice_check')
         AND NOT EXISTS(SELECT 1 FROM intelligence_runs pending WHERE pending.workspace_id=r.workspace_id
           AND pending.status IN ('starting','running','importing','unknown'))
         AND r.item_offset=0 AND r.imported=0 AND r.dataset_total BETWEEN 0 AND 320
@@ -283,9 +287,19 @@ async function reviewRestrictedNotice(){
             AND g.thedoor_approved_at<=r.created_at AND g.approved_until>now()
             AND g.coverage_hold=r.id AND g.last_dispatch_at=r.created_at
             AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url,'scope',$2::text)))
-      ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
-    RETURNING *,lease_token AS token`,[doorBuild,doorScope]);
-  const job=claimed.rows[0];
+      ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[doorBuild,doorScope]);
+    const run=claimed.rows[0];
+    if(!run)return;
+    // Recheck after taking the row lock in case a concurrent claimant
+    // committed between this query's snapshot and acquisition of the lock.
+    const first=await db.query(`UPDATE intelligence_runs SET history_checked_at=coalesce(history_checked_at,now())
+      WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE workspace_id=$2
+        AND target_id=$1::uuid::text AND action='intelligence.formatted_notice_check')`,[run.id,run.workspace_id]);
+    if(!first.rowCount)return;
+    await insertAuditLog(db,{workspaceId:run.workspace_id,action:'intelligence.formatted_notice_check',
+      targetType:'intelligence_run',targetId:run.id,metadata:{build:run.build_ref}});
+    return run;
+  });
   if(job && providerId(job.provider_id) && providerId(job.dataset_id)) await page(job,true);
 }
 

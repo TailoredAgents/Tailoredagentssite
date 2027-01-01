@@ -55,6 +55,16 @@ it('distinguishes Apify restricted credential mode from restricted group access'
   const attributed=doorReceipt(trace('[Group 2/2] Other (67890) '+limited),sources,[row],16);
   expect(attributed.blocked.has('second')).toBe(true);
 });
+it('accepts Apify SGR color on platform labels with padded INFO, never decorated denials',()=>{
+  const actor='\x1b[33mACTOR: \x1b[39m';
+  const log=trace('ACTOR: Running in restricted permission mode set by the token. Things may break!')
+    .replaceAll('ACTOR: ',actor).replace('INFO ','\x1b[32mINFO\x1b[39m  ');
+  const check=doorReceipt(log,sources,[row],16);
+  expect([check.complete,check.restrictedToken]).toEqual([true,true]);
+  expect(doorReceipt(log.replace('Things may break!','Things may break! \x1b[31mlogin required\x1b[0m'),sources,[row],16).complete).toBe(false);
+  expect(doorReceipt(log.replace('Done:','Not Done:'),sources,[row],16).complete).toBe(false);
+  expect(doorReceipt(log.replace('Done:','\x1b[2KDone:'),sources,[row],16).complete).toBe(false);
+});
 it('isolates explicit access warnings and refuses ambiguous warnings or incomplete receipt evidence',()=>{
   const result=doorReceipt(trace('[Group 2/2] Other (67890) login required'),sources,[row],16);
   expect(result.complete).toBe(true);
