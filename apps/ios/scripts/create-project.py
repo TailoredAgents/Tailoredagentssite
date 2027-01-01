@@ -51,7 +51,8 @@ for config in ['Debug', 'Release']:
             'SDKROOT': 'iphoneos', 'IPHONEOS_DEPLOYMENT_TARGET': '17.0', 'SWIFT_VERSION': '5.0',
             'CLANG_ENABLE_MODULES': 'YES', 'CLANG_ENABLE_OBJC_ARC': 'YES',
             'SWIFT_OPTIMIZATION_LEVEL': '-Onone' if config == 'Debug' else '-O',
-            'DEBUG_INFORMATION_FORMAT': 'dwarf', 'ENABLE_TESTABILITY': 'YES' if config == 'Debug' else 'NO',
+            'DEBUG_INFORMATION_FORMAT': 'dwarf-with-dsym' if config == 'Release' else 'dwarf',
+            'ENABLE_TESTABILITY': 'YES' if config == 'Debug' else 'NO',
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS': 'DEBUG' if config == 'Debug' else '',
             'ENABLE_USER_SCRIPT_SANDBOXING': 'YES',
         }}))

@@ -4,6 +4,8 @@ January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build 
 
 ## Release evidence
 
+- **January 1, 2027 · Internal TestFlight follow-up.** The account holder registered `com.tailoredagents.workspace` separately from Edith. The Tailored Agents record shows 1.1.0 (2) as Internal with Missing Compliance. The upload used the older companion from the Mac at `2b2c883`, before the native workspace was present locally. Apple reported missing symbols and an upcoming SDK requirement. Resolve export compliance with the owner before testing. Choose an unused build number for the native workspace.
+- **Local symbol verification.** A fresh unsigned Release archive of the updated native project had matching arm64 app and dSYM UUIDs. `xcrun dwarfdump --verify` passed. The [packaging check](../apps/ios/README.md#release-symbols) also passed locally. No replacement build was uploaded. Build 2 retains its original symbol warning.
 - [Unsigned device package](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53198385877) and [both simulator tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53198385927) passed on source `196e7a3`. The release IPA is unsigned. The simulator used fictional data and public sign-in screens. Neither result grants a signing identity or makes the archive installable.
 - The checked-in bundle is `com.tailoredagents.workspace`, version 1.1.0, build 2, minimum iOS 17. Both older local packages were unsigned too. The earlier personal installation and the reported live Apple app are separate evidence. Confirm their relationship before choosing an update path.
 - GitHub deployment 9012011222 reported success for tailored-agents-web at [aec2e3c](https://github.com/TailoredAgents/Tailoredagentssite/commit/aec2e3cc5aa084e10d021e523365bef9765538cf) at 21:00:56 UTC. That revision contains the identical mobile handler and projection from 5434c73. No new deployment is proposed.
@@ -25,6 +27,8 @@ Run `node node_modules/vitest/vitest.mjs run --no-cache lib/mobile` from the rep
 - The native sign-out calls `POST /api/auth/sign-out` with the dashboard origin. In Mail mode the route attempts grant revocation and Better Auth ends the local dashboard session. The app clears the matching dashboard cookie and native state and starts the existing push revocation path. A Mail outage can delay remote cleanup. Standalone Mail retains separate sign-in. Never capture tokens or private records in device evidence.
 
 ## Apple identity gate
+
+The earlier check below records the Admin view before registration. The later account holder upload above supersedes the missing identifier and app record findings. Recheck the signing context and build number for each subsequent upload.
 
 **January 1 read-only check.** The signed-in App Store Connect Admin had All Apps access under one provider. Its only visible record was Edith by Tailored Agents, iOS 1.0 in Prepare for Submission with active internal TestFlight builds. Its bundle differs from `com.tailoredagents.workspace`. Keep Edith and its beta groups separate. No workspace record appeared, and the new-app selector did not offer the workspace bundle. The form was canceled. This does not establish identifier availability or identify the team that signed the earlier personal installation.
 

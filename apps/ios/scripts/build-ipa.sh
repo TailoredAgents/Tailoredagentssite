@@ -10,11 +10,23 @@ xcodebuild -project "$IOS_ROOT/TailoredAgents.xcodeproj" -scheme TailoredAgents 
   -derivedDataPath "$BUILD_DIR/DerivedData" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
 
+# Check the Release symbols in CI without including them in the unsigned IPA.
+PRODUCTS="$BUILD_DIR/DerivedData/Build/Products/Release-iphoneos"
+binary_uuids() {
+  xcrun dwarfdump --uuid "$1" | awk '/^UUID:/ {print $2, $3}' | sort
+}
+app_uuids="$(binary_uuids "$PRODUCTS/TailoredAgents.app/TailoredAgents")"
+symbol_uuids="$(binary_uuids "$PRODUCTS/TailoredAgents.app.dSYM")"
+if [[ -z "$app_uuids" || "$app_uuids" != "$symbol_uuids" ]]; then
+  echo "Release app and dSYM UUIDs must match for every architecture." >&2
+  exit 1
+fi
+
 # Package only our build output. Sideloadly supplies the user's signing profile.
 PACKAGE_DIR="$(mktemp -d "$BUILD_DIR/package.XXXXXX")"
 trap 'rm -rf "$PACKAGE_DIR"' EXIT
 mkdir -p "$PACKAGE_DIR/Payload"
-ditto "$BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/TailoredAgents.app" \
+ditto "$PRODUCTS/TailoredAgents.app" \
   "$PACKAGE_DIR/Payload/TailoredAgents.app"
 ditto -c -k --norsrc --keepParent "$PACKAGE_DIR/Payload" "$BUILD_DIR/TailoredAgents.ipa"
 printf '\nReady for Sideloadly: %s\n' "$BUILD_DIR/TailoredAgents.ipa"
