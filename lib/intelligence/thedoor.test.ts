@@ -47,6 +47,14 @@ it('uses numeric terminal receipts regardless of input order and strips provider
   expect([...result.invalid]).toEqual([]);
   expect(result.rows).toEqual([{url:url+'posts/555/',inputUrl:url,facebookId:'12345',legacyId:'555',time:'2027-01-01T15:42:07.000Z',timeSource:'story',text:row.text,topComments:[]}]);
 });
+it('distinguishes Apify restricted credential mode from restricted group access',()=>{
+  const limited='ACTOR: Running in restricted permission mode set by the token. Things may break!';
+  expect(doorReceipt(trace(limited),sources,[row],16).complete).toBe(true);
+  for(const warning of [limited+' login required','ACTOR: restricted','access restricted'])
+    expect(doorReceipt(trace(warning),sources,[row],16).complete).toBe(false);
+  const attributed=doorReceipt(trace('[Group 2/2] Other (67890) '+limited),sources,[row],16);
+  expect(attributed.blocked.has('second')).toBe(true);
+});
 it('isolates explicit access warnings and refuses ambiguous warnings or incomplete receipt evidence',()=>{
   const result=doorReceipt(trace('[Group 2/2] Other (67890) login required'),sources,[row],16);
   expect(result.complete).toBe(true);

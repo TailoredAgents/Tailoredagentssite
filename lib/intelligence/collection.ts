@@ -1,8 +1,8 @@
 import 'server-only';
-import { getDatabasePool } from '@/lib/dashboard/db';
+import { getDatabasePool, insertAuditLog } from '@/lib/dashboard/db';
 import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
-import {doorBuild,doorId,doorReceipt} from './thedoor';
+import {doorBuild,doorId,doorReceipt,selectedScope} from './thedoor';
 import {doorScope} from './contract';
 import { collectionPrice } from './collection-price';
 import { withinObservation } from './observation';
@@ -259,7 +259,37 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
   });
 }
 
-async function page(job: Job) {
+// One metadata-only claim of an unimported paid receipt. Never issue a
+// start, repeat a charge, or re-read data under changed permissions.
+async function reviewRestrictedNotice(){
+  if(selectedScope()!==doorScope||!process.env.APIFY_API_TOKEN?.trim())return;
+  const claimed=await getDatabasePool().query<Job>(`UPDATE intelligence_runs SET history_checked_at=now()
+    WHERE id=(SELECT r.id FROM intelligence_runs r
+      JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
+      JOIN intelligence_settings s ON s.workspace_id=r.workspace_id
+      JOIN workspaces w ON w.id=r.workspace_id AND w.status='active'
+      WHERE r.created_at>now()-interval '1 hour' AND r.status='completed' AND r.start_receipt='accepted'
+        AND r.provider_status='SUCCEEDED' AND r.build_ref=$1 AND r.error_code='provider_log_unverified'
+        AND r.history_checked_at IS NULL AND r.requested_since IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM intelligence_runs pending WHERE pending.workspace_id=r.workspace_id
+          AND pending.status IN ('starting','running','importing','unknown'))
+        AND r.item_offset=0 AND r.imported=0 AND r.dataset_total BETWEEN 0 AND 320
+        AND sp.observation_id IS NULL AND sp.actual_micros>0 AND sp.actual_micros=sp.reserved_micros
+        AND sp.actual_micros<r.hold_micros*0.98 AND s.enabled AND s.provider_block IS NULL
+        AND jsonb_array_length(r.source_snapshot)=(SELECT count(*) FROM intelligence_run_sources x
+          JOIN intelligence_sources g ON g.id=x.source_id AND g.workspace_id=r.workspace_id
+          WHERE x.run_id=r.id AND x.coverage='uncertain' AND NOT x.access_issue AND x.returned=0
+            AND g.enabled AND g.archived_at IS NULL AND g.approval_ref IS NOT NULL
+            AND g.thedoor_approved_at<=r.created_at AND g.approved_until>now()
+            AND g.coverage_hold=r.id AND g.last_dispatch_at=r.created_at
+            AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url,'scope',$2::text)))
+      ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE OF r SKIP LOCKED)
+    RETURNING *,lease_token AS token`,[doorBuild,doorScope]);
+  const job=claimed.rows[0];
+  if(job && providerId(job.provider_id) && providerId(job.dataset_id)) await page(job,true);
+}
+
+async function page(job: Job,review=false) {
   // A page can contain data from every group. Keep the settled charge, but
   // stop before the dataset GET if even one request scope is unsupported.
   const door=isDoor(job);
@@ -311,6 +341,7 @@ async function page(job: Job) {
     log=await readRunLog(job.provider_id).catch(()=>undefined);
     if(door){
       const check=doorReceipt(log??'',job.source_snapshot,rows,job.depth);
+      if(review&&(!check.restrictedToken||!check.complete||check.blocked.size||check.invalid.size))return false;
       for(const id of check.blocked)blocked.add(id);
       if(check.complete){
         verified=true;
@@ -328,6 +359,31 @@ async function page(job: Job) {
   const more = await transaction(async (db) => {
     const settings = await lockSettings(db, job.workspace_id);
     if (!settings.enabled || !await withinObservation(db,job.spend_id)) return false;
+    if(review){
+      if(!verified||!door||settings.provider_block)return false;
+      const receipt=await db.query(`UPDATE intelligence_runs SET status='importing',error_code=NULL
+        WHERE id=$1 AND lease_token=$2 AND status='completed' AND error_code='provider_log_unverified'
+          AND item_offset=0 AND imported=0 AND NOT EXISTS(SELECT 1 FROM intelligence_runs
+            WHERE workspace_id=$3 AND status IN ('starting','running','importing','unknown')) RETURNING id`,
+        [job.id,job.token,job.workspace_id]);
+      if(!receipt.rowCount)return false;
+      // Restore the pre-import pointers only inside this transaction. Normal
+      // validation below must finish or the complete hold rolls back.
+      const restored=await db.query(`UPDATE intelligence_sources g SET coverage_hold=x.recovery_of
+        FROM intelligence_run_sources x JOIN intelligence_runs r ON r.id=x.run_id
+        WHERE r.id=$1 AND x.source_id=g.id AND g.workspace_id=r.workspace_id AND g.coverage_hold=r.id
+          AND g.last_dispatch_at=r.created_at AND g.enabled AND g.approval_ref IS NOT NULL
+          AND g.approved_until>clock_timestamp() AND g.thedoor_approved_at<=r.created_at AND g.archived_at IS NULL
+          AND NOT x.access_issue AND x.coverage='uncertain' AND x.returned=0
+          AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url,'scope',$2::text))`,
+        [job.id,doorScope]);
+      if(restored.rowCount!==job.source_snapshot.length)throw Error('receipt_scope_changed');
+      await db.query('UPDATE intelligence_run_sources SET coverage=NULL WHERE run_id=$1',[job.id]);
+      await insertAuditLog(db,{workspaceId:job.workspace_id,action:'intelligence.credential_notice_review',
+        targetType:'intelligence_run',targetId:job.id,metadata:{previous:'provider_log_unverified',coverage:'uncertain',
+          reason:'restricted_token_notice',build:job.build_ref,priorOffset:0}});
+      job.error_code=null;
+    }
     const current = (
       await db.query(
         "SELECT id FROM intelligence_runs WHERE id=$1 AND lease_token=$2 AND item_offset=$3 AND status='importing' FOR UPDATE",
@@ -652,7 +708,10 @@ async function page(job: Job) {
 export async function collect(resume?:string,pending?:(id:string)=>void,dispatch?:{
   after?:string; started:(job:Job)=>void; resumed?:(job:Job)=>void;
 }) {
-  if (!resume && !dispatch?.after) await reconcile();
+  if (!resume && !dispatch?.after) {
+    await reconcile();
+    await reviewRestrictedNotice().catch(()=>console.warn('Credential notice review unavailable. Original holds retained.'));
+  }
   let until = Date.now() + 30000;
   let recheckRunning = false;
   for (let step = 0; step < 7; step++) {

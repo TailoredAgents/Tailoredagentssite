@@ -55,12 +55,18 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
   const byGroup=new Map(sources.map(s=>[s.url.split('/')[4],s.id]));
   const totals=new Map<string,number>(),counts=new Map<string,number>();
   let complete=byGroup.size===sources.length && sources.every(s=>numericGroup(s.url));
-  let build=false,finished=false;
+  let build=false,finished=false,restrictedToken=false;
   for(const line of log.split(/\r?\n/)){
     if(!line.trim()||/^\d{4}-[\dT:.Z-]+$/.test(line.trim()))continue;
     const m=line.match(/^([\dT:.Z-]+)\s+(.*)$/);
     if(!m||!Number.isFinite(Date.parse(m[1]))){complete=false;continue}
     const msg=m[2];
+    // Apify prints this platform notice for the least-privilege token.
+    // Match the entire platform line, never group messages or extra text.
+    if(msg==='ACTOR: Running in restricted permission mode set by the token. Things may break!'){
+      restrictedToken=true;
+      continue;
+    }
     if(msg.startsWith('ACTOR: Pulling container image of build ')){
       if(build||!msg.includes('build '+doorBuild+' from registry'))complete=false;
       build=true;
@@ -119,5 +125,5 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
     if(totals.get(id)!==n||n>depth)invalid.add(id);
     if(invalid.has(id)||blocked.has(id))quiet.delete(id);
   }
-  return {complete:complete&&build&&finished,blocked,invalid,quiet,rows:converted};
+  return {complete:complete&&build&&finished,restrictedToken,blocked,invalid,quiet,rows:converted};
 }

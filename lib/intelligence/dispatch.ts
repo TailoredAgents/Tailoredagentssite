@@ -1,4 +1,4 @@
-import { recoverable } from './recovery';
+import { recoverable, rejectedAppointment } from './recovery';
 import { doorScope } from './contract';
 import { doorHold, grantCondition, selectedScope, type Target } from './thedoor';
 import { confirmedBurst } from './promote';
@@ -221,6 +221,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     await db.query(
       `WITH due AS MATERIALIZED (
    SELECT g.*,
+   CASE WHEN g.coverage_hold IS NOT NULL AND g.thedoor_approved_at IS NOT NULL THEN (${rejectedAppointment('g')}) END rejected_start,
    ($6::boolean AND ${cleanWatch}) AS clean_watch,
    EXISTS (SELECT 1 FROM intelligence_run_sources x WHERE x.run_id=g.coverage_hold
      AND x.source_id=g.id AND x.empty_review='filtered') AS filtered_recovery
@@ -271,7 +272,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     id: String(g.id),
     url: String(g.url),
     checkpoint: g.checkpoint_at as Date | null,
-    recoveryOf: g.coverage_hold as string | null,
+    recoveryOf: (g.rejected_start ?? g.coverage_hold) as string | null,
     resumeFrom: (!g.last_dispatch_at && g.restart_since ? g.checkpoint_at ?? g.first_window_at : null) as Date | null,
     ...(regular ? regularWatch({
       checkpoint:g.checkpoint_at, first:g.first_window_at,
@@ -401,7 +402,8 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
     await db.query(
       `UPDATE intelligence_sources SET last_dispatch_at=now(),cadence_minutes=$2,scan_depth=$3,
     first_window_at=coalesce(first_window_at,$4),next_due_at=$5,
-    restart_since=CASE WHEN $6 THEN $4 ELSE restart_since END WHERE id=$1`,
+    restart_since=CASE WHEN $6 THEN $4 ELSE restart_since END,
+    coverage_hold=coalesce($7::uuid,coverage_hold) WHERE id=$1`,
       [
         g.id,
         cadence,
@@ -409,6 +411,7 @@ export async function lease(db: PoolClient, resume?: string, after?: string): Pr
         s.adaptive ? g.since : null,
         s.adaptive ? g.nextDue : nextCollectionAt(now, s.interval_minutes),
         s.adaptive && g.gap,
+        g.recoveryOf,
       ],
     );
   }
