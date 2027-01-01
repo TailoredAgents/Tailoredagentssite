@@ -1,6 +1,11 @@
 name: Vision iPhone simulator
 on:
   workflow_dispatch:
+    inputs:
+      intel:
+        description: Use the standard Intel Mac pool when ARM capacity is unavailable
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -12,7 +17,7 @@ permissions:
 jobs:
   simulator:
     if: github.ref == 'refs/heads/main' && github.event.repository.private == false
-    runs-on: macos-26
+    runs-on: ${{ inputs.intel && 'macos-15-intel' || 'macos-26' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -25,7 +30,10 @@ jobs:
           devices=json.load(sys.stdin)["devices"]
           print(next(item["udid"] for runtime,items in sorted(devices.items(),reverse=True) if ".iOS-" in runtime for item in items if item["name"].startswith("iPhone")))
           ')
+          opts=(-project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents
+                -configuration Debug -destination "platform=iOS Simulator,id=$device"
+                -derivedDataPath apps/ios/build/Simulator -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO)
           xcrun simctl boot "$device"
-          xcodebuild -quiet -project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents \
-            -configuration Debug -destination "platform=iOS Simulator,id=$device" \
-            -derivedDataPath apps/ios/build/Simulator -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test
+          xcodebuild -quiet "${opts[@]}" build-for-testing
+          xcrun simctl bootstatus "$device"
+          xcodebuild -quiet "${opts[@]}" test-without-building
