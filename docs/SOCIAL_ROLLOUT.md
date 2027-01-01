@@ -2,6 +2,8 @@
 
 ## Regular group checks
 
+For a mixed result with one group returning posts, the worker can recognize a timeout followed by a connection failure and a successful second opening of the last group. All other groups must have finished before the timeout. All pages, group identities, age filters and charges must reconcile. The final push can contain fewer items than the settled total because it is the remaining buffer. Only the recovered group waits 50 minutes. Its already finished peers keep their 25-minute checks. Empty windows stay unverified. This applies only during the original import.
+
 January 1, 2027. For ongoing TA monitoring with the approved expanded budget and second serial slot enabled, normal checks target every 25 minutes day and night. Existing clean longer appointments can move forward. Scheduled gap checks keep their existing cooldown until consumed. Pilots and observations retain their own schedules. No grant, historical hold or checkpoint is reset.
 
 The worker takes the oldest due groups first. Up to ten fit at depth 16, with a deeper read for clipped results. The provider reads one whole hour, the smallest supported interval. Keep two minutes of local overlap and five minutes of startup margin. Longer delays leave an explicit gap. Unchanged posts skip repeat AI review and delivery. Provider rows can still be billed repeatedly.

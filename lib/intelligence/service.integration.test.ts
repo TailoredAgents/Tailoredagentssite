@@ -1623,6 +1623,56 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          expect(fixture.qualify).toHaveBeenCalledTimes(mode==='login'?0:1);
        } finally {vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
      });
+     it.each(['complete','different group','login','missing page','outstanding','unknown','prior','missing skip','unparsed','no checkpoint'])
+     ('regular watch keeps mixed appointments after one resolved opening (%s)',async mode=>{
+       vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
+       try {
+         await db.query("UPDATE intelligence_settings SET expanded_budget=true,budget_revision=$1",[randomUUID()]);
+         if(mode==='no checkpoint')await db.query('UPDATE intelligence_sources SET checkpoint_at=NULL WHERE id=$1',[src.id]);
+         const old=await state(),later=group.replace('12345','789123'),last=group.replace('12345','654321');
+         for(const [url,name] of [[later,'Later'],[last,'Last']])
+           await db.query("INSERT INTO intelligence_sources (id,workspace_id,url,name,enabled,tier,approval_ref,approved_until,watch_opened_at,next_due_at,checkpoint_at) VALUES($1,$2,$3,$4,true,'standard','synthetic',now()+interval '4 hours',now(),now(),now()-interval '8 hours')",[randomUUID(),ws,url,name]);
+         const stop='Hit 5 consecutive pages outside the requested window (newer than 1 hour). Stopping pagination.';
+         const open=(url:string,attempt=1)=>['Group page loaded (attempt '+attempt+'/5)','Read the group page for '+url+'.'];
+         const pages=(id:string,n:number)=>Array.from({length:n},(_,i)=>[
+           'fetching page for '+id+' with cursor: '+(i?'cursor000'+i:'null'),
+           'Page payload length: 587655 (Processing: 1) fetched in 500 ms','Page parsed into 4 lines',
+           ...(i<n-5?[]:Array(3).fill('Skipping post older than 1 hour')),
+         ]).flat();
+         const sample=(id:string)=>filteredLog(id).split('\n')[1].split(' [GROUP_FEED] ')[1];
+         // Another source returns a page while the later group is opening.
+         // Only three buffered items remain when nine total have been returned.
+         const active=pages('123456',8);
+         const lines=[...[last,later,group,otherGroup].map(url=>'Opening '+url),
+           ...open(otherGroup),...active.slice(0,1),...open(group),...pages('12345',5),stop,sample('12345'),
+           ...open(later),...active.slice(1),stop,'Waiting for final 3 items to push for group 123456...',
+           ...pages('789123',5),stop,sample('789123'),
+           'Group page request failed (Request timeout (45000 ms) exceeded. (TimeoutException(Some(45000)))); retrying '+last,
+           'Group page retry also failed (Failed to connect to the server.) for '+(mode==='different group'?group:last),
+           'Initial fetch failed (Failed to connect to the server.); retrying, attempt 2/5',
+           ...open(last,2),...pages('654321',mode==='missing page'?4:5),stop,sample('654321'),
+           ...(mode==='login'?['login wall']:mode==='unknown'?['unknown HTTP error']:[])];
+         const log=filteredLog().replace(/^\S+/,new Date(Date.now()-2000).toISOString()).replace(/^.*fetched 15 .*$/m,lines.map((l,i)=>new Date(Date.now()-1000+i).toISOString()+' [GROUP_FEED] '+l).join('\n'))
+           .replace('1/1','4/4').replace('count: 0','count: 9').replace('[MAIN] zeroReason=filtered_out','✓ 9 row(s) delivered.');
+         const data=Array.from({length:9},(_,i)=>({...returned()[1],url:otherGroup+'posts/'+(850+i)+'/'}));
+         await emptyScan(1,mode==='outstanding'?log.replace('Waiting for final 3','Waiting for final 10'):
+           mode==='missing skip'?log.replace('Skipping post older','Unclear'):mode==='unparsed'?log.replace('Page parsed','Unknown'):log,data);
+         if(mode==='prior'){
+           await db.query("UPDATE intelligence_run_sources SET recovery_after=NULL,empty_review=NULL,filtered_latest=NULL,empty_step=NULL WHERE coverage='empty'");
+           receiptLog.mockResolvedValueOnce(log);
+           await runIntelligenceWorker();
+         }
+         const h=(await (await GET(new Request('http://localhost:3100/api/intelligence'))).json()).health;
+         expect(h.latestCovered).toBe(mode==='login'?0:1);
+         expect(h.schedulableGroups).toBe(mode==='complete'?4:h.latestCovered);
+         if(mode==='complete')for(const g of h.groups.filter((item:{held:boolean})=>item.held)){
+           expect(g.emptyReview).toBe('filtered');
+           expect(Date.parse(g.recoveryAt)-Math.floor(Date.parse(g.lastAttempt)/300000)*300000).toBe((g.name==='Last'?50:25)*60000);
+         }
+         expect((await state()).checkpoint_at).toEqual(old.checkpoint_at);
+         expect(fixture.start).toHaveBeenCalledTimes(1);
+       } finally {vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','false');}
+     });
      it.each(['clean','pending','changed','unknown rejection','no target'])('regular watch isolates mixed batch evidence (%s)',async mode=>{
        vi.stubEnv('LEAD_INTELLIGENCE_SECOND_BATCH','true');
        try {

@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Recovered connection in a mixed run** — [Regular group checks](SOCIAL_ROLLOUT.md#regular-group-checks) preserve future appointments when the last group recovers a named connection failure and every page reconciles. This only applies to new imports. Past holds and missing coverage stay intact. Check live appointments separately.
+
 **January 1, 2027 · Isolating a missing public status** — During [regular group checks](SOCIAL_ROLLOUT.md#regular-group-checks), a single rejected item with a missing privacy label stays quarantined. A previously covered group with an independent, completed older-only sample can keep its next appointment. The implementation preserves gaps, prior holds and alert safeguards. This is a source change. Check the live dashboard for current appointments.
 
 **January 1, 2027 · Shared group checks** — [Regular checks](SOCIAL_ROLLOUT.md#regular-group-checks) can keep one next appointment when a previously covered group returned only older posts and the single outstanding page for a different group reconciles after a decoding retry. This applies only during a new import. Historical holds and unverified intervals remain unchanged.

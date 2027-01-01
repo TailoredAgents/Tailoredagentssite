@@ -4,6 +4,7 @@ import {filteredWindow,type WindowReceipt} from './filtered-window';
 type Source = {id:string;url:string};
 type Counts = {source_id:string;coverage:string;returned:number;quarantined?:boolean};
 const feed='[GROUP_FEED] ';
+const openTimeout=feed+'Group page request failed (Request timeout (45000 ms) exceeded. (TimeoutException(Some(45000)))); retrying ';
 const decode=feed+'Feed page request failed: Impit Body read failed: error decoding response body for url (https://www.facebook.com/api/graphql/); retrying';
 const stop=feed+'Hit 5 consecutive pages outside the requested window (newer than 1 hour). Stopping pagination.';
 const request=feed+'Feed page request failed: The internal HTTP library has thrown an error:; retrying';
@@ -42,12 +43,64 @@ function laterReload(lines:string[],target:string,url:string) {
 // A closed five-page sample may keep a future slot only when the later
 // recovery belongs to a different group and all pages reconcile.
 export function settledSibling(log:string,r:WindowReceipt & {source_snapshot:Source[]},counts:Counts[]) {
+  return reconcile(log,r,counts);
+}
+
+// One last group timed out before its first page. Require a closed batch,
+// one fully attributed nonempty source and no pending pages in its peers.
+// Never apply this exception to a historical review, warning or partial import.
+export function resolvedBatchOpening(log:string,rows:(WindowReceipt & {source_snapshot:Source[]})[],counts:Counts[]){
+  const first=rows[0];
+  if(!first || !first.total || first.groups!==rows.length+1 || !log.includes(openTimeout) ||
+     counts.some(c=>c.quarantined) || counts.filter(c=>c.coverage==='covered').length!==1)return;
+  const lines=log.trim().split(/\r?\n/),events=lines.map(l=>l.replace(/^\S+\s+/,''));
+  const i=events.findIndex(e=>e.startsWith(openTimeout));
+  if(i<0)return;
+  const url=events[i].slice(openTimeout.length),id=url.split('/')[4];
+  const trace=[openTimeout+url,feed+'Group page retry also failed (Failed to connect to the server.) for '+url,
+    feed+'Initial fetch failed (Failed to connect to the server.); retrying, attempt 2/5',
+    feed+'Group page loaded (attempt 2/5)',feed+'Read the group page for '+url+'.',
+    feed+'fetching page for '+id+' with cursor: null'];
+  if(!rows.some(r=>r.url===url) || !trace.every((s,n)=>events[i+n]===s))return;
+  const opened=new Set<string>(),read=new Set<string>();
+  let previous=0;
+  for(const [n,event] of events.entries()){
+    const time=Date.parse(lines[n].split(/\s/,1)[0]);
+    if(!Number.isFinite(time)||time<previous)return;
+    previous=time;
+    if(n>=i && n<i+3)continue;
+    if(/\b(warn(?:ing)?|failed|retrying|retry|fallback|decode|blocked|unavailable|denied|reloaded)\b/i.test(event))return;
+    if(event.startsWith(feed+'Opening ')){
+      const address=event.slice((feed+'Opening ').length);
+      if(n>=i || opened.has(address) || !first.source_snapshot.some(s=>s.url===address))return;
+      opened.add(address);
+    }else if(event.startsWith(feed+'Group page loaded')){
+      if(n!==i+3 && event!==feed+'Group page loaded (attempt 1/5)')return;
+      if(!events[n+1]?.startsWith(feed+'Read the group page for '))return;
+    }else if(event.startsWith(feed+'Read the group page for ')){
+      if(!event.endsWith('.'))return;
+      const address=event.slice((feed+'Read the group page for ').length,-1);
+      if(!opened.has(address)||read.has(address)||!events[n-1]?.startsWith(feed+'Group page loaded')||
+         // Another group's in-flight response can finish between this read
+         // and its first request. Match the unique numeric cursor, not adjacency.
+         events.indexOf(feed+'fetching page for '+address.split('/')[4]+' with cursor: null')<=n)return;
+      read.add(address);
+    }
+  }
+  if(read.size!==first.groups || events.filter(e=>e===feed+'Skipping post older than 1 hour').length!==15*first.groups)return;
+  const checked=lines.map((line,n)=>n>=i&&n<i+3?line.replace(events[n],feed+'opening reconciled'):line).join('\n');
+  if(!rows.every(r=>filteredWindow(checked,r).kind==='filtered'))return;
+  const result=reconcile(checked,first,counts,{index:i,id});
+  if(result)return {checked,url,pages:result.pages};
+}
+
+function reconcile(log:string,r:WindowReceipt & {source_snapshot:Source[]},counts:Counts[],opening?:{index:number;id:string}) {
   const urls=r.source_snapshot.map(s=>s.url);
   const isolated=counts.find(c=>c.quarantined);
   const target=r.url.split('/')[4];
   if(r.hours!==1 || r.total<1 || r.groups<2 || r.groups!==urls.length ||
      new Set(urls).size!==r.groups || urls.some(u=>!/^https:\/\/www\.facebook\.com\/groups\/[1-9]\d{4,24}\/$/.test(u)) ||
-     !urls.includes(r.url) || counts.length!==r.groups || (!isolated && !log.includes(decode)) ||
+     !urls.includes(r.url) || counts.length!==r.groups || (!opening && !isolated && !log.includes(decode)) ||
      new Set(r.source_snapshot.map(s=>s.id)).size!==r.groups || counts.reduce((n,c)=>n+c.returned,0)!==r.total)return;
   const access=inspectAccessLog(log,{source_snapshot:r.source_snapshot,build_ref:r.build,created_at:r.start},r.total);
   if(!access.complete || access.blocked.size)return;
@@ -55,7 +108,7 @@ export function settledSibling(log:string,r:WindowReceipt & {source_snapshot:Sou
   for(const s of r.source_snapshot){
     const c=counts.find(x=>x.source_id===s.id);
     if(!c)return;
-    if(s.url===r.url || (isolated && c.coverage==='empty')){
+    if(s.url===r.url || ((isolated || opening) && c.coverage==='empty')){
       if(c.coverage!=='empty'||c.returned!==0)return;
     }else if(c===isolated){
       if(c.coverage!=='invalid'||c.returned!==1)return;
@@ -70,7 +123,10 @@ export function settledSibling(log:string,r:WindowReceipt & {source_snapshot:Sou
   let payloads=0,parsed=0,stops=0,retry=-1,remaining='',last='';
   for(const [i,line] of lines.entries()){
     const text=line.replace(/^\S+\s+/,'');
-    if(text.startsWith(feed+'Processed ') && done.size!==r.groups)return;
+    if(text.startsWith(feed+'Processed ') && (done.size!==r.groups ||
+       (opening && text!==feed+'Processed '+r.groups+'/'+r.groups+' group(s).')))return;
+    if(opening && i===opening.index && (done.size!==r.groups-1 || done.has(opening.id) ||
+       requests.has(opening.id) || pages.size!==parsed || parsed!==payloads || stops!==done.size))return;
     if(text===decode){
       const pending=[...expected.keys()].filter(id=>!done.has(id));
       if(retry!==-1 || pending.length!==1 || !done.has(r.url.split('/')[4]) ||
@@ -100,7 +156,10 @@ export function settledSibling(log:string,r:WindowReceipt & {source_snapshot:Sou
       const id=sample?.[1]??pushed?.[2];
       if(!id || last!==stop || done.has(id) ||
          (sample ? expected.get(id)!==0 || requests.get(id)!==5
-           : (requests.get(id)??0)<6 || expected.get(id)!==Number(pushed?.[1])) ||
+           // "final" describes the remaining buffered items. In the mixed
+           // opening case all dataset rows belong to one covered source.
+           : (requests.get(id)??0)<6 || (opening ? expected.get(id)!==r.total || Number(pushed?.[1])>r.total
+             : expected.get(id)!==Number(pushed?.[1]))) ||
          (retry!==-1 && (remaining!==id || parsed!==pages.size)))return;
       done.add(id);
     }else if(/\b(warn(?:ing)?|denied|unavailable|private|privacy|fallback|unresolved|skipped|restriction)\b/i.test(text))return;
@@ -113,7 +172,7 @@ export function settledSibling(log:string,r:WindowReceipt & {source_snapshot:Sou
     }
     last=text;
   }
-  if((!isolated && retry<0) || done.size!==r.groups || stops!==r.groups || parsed!==pages.size || payloads!==parsed)return;
+  if((!opening && !isolated && retry<0) || done.size!==r.groups || stops!==r.groups || parsed!==pages.size || payloads!==parsed)return;
   // Recheck the entire log, including original timestamps, other errors,
   // strict age bounds and the exact dataset terminal.
   if(retry>=0)lines[retry]=lines[retry].replace(decode,feed+'reconciled sibling');

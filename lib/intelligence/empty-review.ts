@@ -4,7 +4,7 @@ import {getDatabasePool,insertAuditLog} from '@/lib/dashboard/db';
 import {lockSettings, transaction} from './service';
 import {readRunLog} from './provider';
 import {filteredWindow} from './filtered-window';
-import {settledSibling} from './settled-sibling';
+import {resolvedBatchOpening,settledSibling} from './settled-sibling';
 import {inspectAccessLog} from './access-log';
 import {holidayActive,holidayDelay,holidayPeriod} from './holiday';
 import {timingIncident,verifiedTiming} from './timing-incident';
@@ -210,6 +210,11 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
           proof:'two_named_timeouts',previous:prior?'unproven':null,coverage:'empty',decision:resolved?'filtered':'retain_hold'}});
       if(!resolved)return;
     }
+    const mixed=settled && !prior && rows.every(r=>r.cadence_minutes===25 && r.checkpoint_at && !r.missing && !r.warned.length)
+      ? resolvedBatchOpening(log,rows,settled) : undefined;
+    if(mixed)await insertAuditLog(db,{workspaceId:first.workspace_id,action:'intelligence.opening_review',
+      targetType:'intelligence_run',targetId:first.id,metadata:{sources:rows.map(r=>r.source_id),build:first.build,
+        proof:'mixed_opening',pages:mixed.pages,coverage:'empty',decision:'filtered'}});
     let matched=true;
     if(first?.warned.length && first.total>0){
       const check=inspectAccessLog(log,{created_at:first.start,build_ref:first.build,
@@ -218,7 +223,7 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
         first.warned.every((id:string)=>check.blocked.has(id));
     }
     for(const row of rows) {
-      const original=filteredWindow(resolved||log,row);
+      const original=filteredWindow(mixed?.checked||resolved||log,row);
       const isolated=settled?.some(c=>c.quarantined);
       const sibling=settled && row.cadence_minutes===25 && row.checkpoint_at &&
         !row.warned.length && !row.missing && (isolated || (rows.length===1 && original.kind==='unproven'))
@@ -228,7 +233,7 @@ async function recordEvidence(db:PoolClient,rows:Candidate[],log:string,prior:bo
       // A recovered opening timeout gets an extra interval. Unresolved
       // failures and spent owner-authorized one-offs cannot reach this path.
       const regular=row.cadence_minutes===25;
-      const delay=regular ? (resolved ? 50 : 25) : row.holiday ? holidayDelay(row.tier,row.cadence_minutes,row.step,row.start)
+      const delay=regular ? (resolved || mixed?.url===row.url ? 50 : 25) : row.holiday ? holidayDelay(row.tier,row.cadence_minutes,row.step,row.start)
         : Math.max(row.cadence_minutes,row.step===1?60:180);
       const extra=regular || (row.holiday && +row.start+delay*60000 < Date.parse(holidayPeriod().review));
       const reason=evidence.kind==='access'?'access':row.missing?'missing':
