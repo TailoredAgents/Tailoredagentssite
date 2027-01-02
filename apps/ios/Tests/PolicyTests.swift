@@ -88,6 +88,32 @@ enum PolicyTests {
         let state = try! JSONDecoder().decode(Chat.self, from: Data(json.utf8))
         draft.reconcile(state)
         precondition(draft.message.isEmpty && draft.requestId == nil && state.busy && !state.canSend)
+        // A valid dashboard sign-in is not necessarily an assistant grant.
+        func chatState(_ fields: String, turns: String = "") -> Chat {
+            let json = #"{"threads":[],"configured":true,"hasMore":false,"historyLimited":false,"turns":[\#(turns)],\#(fields)}"#
+            return try! JSONDecoder().decode(Chat.self, from: Data(json.utf8))
+        }
+        let noGrant = chatState(#""viewer":false,"connection":null,"voiceConversation":false"#)
+        precondition(noGrant.canConnect && !noGrant.canSend && !noGrant.canTalk)
+        let grant = #""viewer":false,"connection":{"paused":false,"mode":"read"}"#
+        let enabled = grant + #","voiceConversation":true"#
+        let connection = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(VisionConnectionRequest())) as! [String:Any]
+        precondition(connection.count == 3 && connection["mode"] as? String == "read" && connection["conversations"] as? Bool == false)
+        precondition(chatState(enabled).canTalk && !chatState(enabled).canConnect)
+        precondition(chatState(grant).canSend && !chatState(grant).canTalk)
+        let denied = [
+            chatState(#""viewer":true,"connection":null"#),
+            chatState(enabled.replacingOccurrences(of: "false", with: "true")),
+            chatState(enabled.replacingOccurrences(of: #""paused":false"#, with: #""paused":true"#)),
+            chatState(enabled + #","analysisContext":{"meetingId":"sample"}"#),
+            chatState(enabled + #","monthlyLimit":2,"monthlyUsed":2"#),
+        ]
+        precondition(denied.allSatisfy { !$0.canTalk && !$0.canSend && !$0.canConnect && !$0.canResume })
+        let question = chatState(enabled, turns: #"{"id":"q","user_message":"Sample","status":"waiting_input"}"#)
+        precondition(question.canResume && !question.canTalk)
+        precondition(VisionContinuation(question, thread: pushId, turn: "q", answer: " ") == nil)
+        precondition(VisionContinuation(question, thread: pushId, turn: "other", answer: "Thursday") == nil)
+        precondition(VisionContinuation(question, thread: pushId, turn: "q", answer: "Thursday")?.message == "Thursday")
         let silence = [Float](repeating: 0, count: 512)
         let pulse = (0..<512).map { Float(sin(Double($0) * 0.19) * 0.2) }
         precondition(silence.withUnsafeBufferPointer(VisionSignal.rms) == 0)

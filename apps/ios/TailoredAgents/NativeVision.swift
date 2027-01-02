@@ -73,6 +73,7 @@ struct Conversation: View {
     private var key: String { session.draftKey + id }
     @State private var following = true
     @State private var uncertainVoice = false
+    @State private var checkingAccess = false
     var body: some View {
         VStack(spacing: 0) {
             transcript
@@ -98,7 +99,12 @@ struct Conversation: View {
                     NavigationLink("New conversation") { NewConversation() }
                     NavigationLink("History, work and files") { VisionLibrary() }
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
-                    Jump(title: "Continue in full Vision", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
+                    Button("Access and allowance", systemImage: "lock.shield") {
+                        session.open("/dashboard/assistant?view=settings")
+                    }
+                    if chat?.analysisContext != nil || chat?.turns.last?.managed == true || issue != nil {
+                        Jump(title: "Workflow details on the web", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
+                    }
                 } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Conversation options")
             }
         }
@@ -130,10 +136,13 @@ struct Conversation: View {
         }
         .confirmationDialog("Submit to Vision using your current permissions and budget?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Send to Vision") { Task { await submit() } }
-        } message: { Text("Mode · \(chat?.connection?.mode.readable ?? ""). Direct mode can take actions. \(draft.fileIds.count) selected files.") }
+        } message: { Text("Mode · \(chat?.connection?.mode.readable ?? ""). \(chat?.connection?.mode == "direct" ? "Direct mode can take actions. " : "")\(draft.fileIds.count) selected files.") }
         .task {
             active = true
-            guard draft.threadId != id else { return }
+            if draft.threadId == id {
+                if !voiceOpen && chat?.canSend != true { await refresh() }
+                return
+            }
             do {
                 if !session.preview, let data = try Vault.read(key) {
                     draft = try JSONDecoder().decode(VisionDraft.self, from: data)
@@ -151,7 +160,10 @@ struct Conversation: View {
         .onChange(of: typing) { _, value in if value { speech.stop() } }
         .onChange(of: session.locked) { _, locked in if locked { silence() } }
         .onChange(of: session.tab) { _, _ in silence() }
-        .onChange(of: session.inFullView) { _, opened in if opened { silence() } }
+        .onChange(of: session.inFullView) { _, opened in
+            if opened { silence() }
+            else if active && session.tab == .vision { Task { await refresh() } }
+        }
         .onChange(of: readNew) { _, value in if !value { spoken = nil } }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in silence() }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in silence() }
@@ -197,13 +209,23 @@ struct Conversation: View {
                         }
                         if chat.busy && !chat.viewer && chat.turns.last?.managed != true && chat.analysisContext == nil {
                             Button("Stop request", systemImage: "stop.fill") { stopping = true }.frame(minHeight: 44)
-                        } else if !chat.canSend {
-                            Jump(title: "Continue in full Vision", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
+                        } else if chat.canConnect && session.person?.viewer == false {
+                            if checkingAccess {
+                                Button("Check connection") { Task { await refresh() } }.frame(minHeight: 44).disabled(loading)
+                            } else {
+                                VisionAccess(chat: chat, connect: connect, recheck: refresh).disabled(loading)
+                            }
+                        } else if let reason = chat.chatBlock {
+                            Text(reason).foregroundStyle(.secondary)
+                            if chat.canResume {
+                                VisionTaskReply(chat: chat, thread: id, update: apply).id(chat.turns.last?.id)
+                            }
+                            Button("Check again") { Task { await refresh() } }.frame(minHeight: 44).disabled(loading)
                         }
                     } else if loading {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
                     } else {
-                        Jump(title: "Continue in full Vision", path: "/vision")
+                        Button("Try again") { Task { await refresh() } }.frame(minHeight: 44)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                         .onGeometryChange(for: Bool.self) { marker in
@@ -245,7 +267,7 @@ struct Conversation: View {
             if speech.running {
                 Button("Stop speaking", systemImage: "stop.fill") { speech.stop() }.frame(minHeight: 44)
             } else if let issue = speech.issue { Text(issue).font(.footnote) }
-            if !voice.recording && chat != nil && draft.requestId == nil && !uncertainVoice {
+            if !voice.recording && chat?.canTalk == true && draft.requestId == nil && !uncertainVoice {
                 Button {
                     typing = false
                     silence()
@@ -255,6 +277,14 @@ struct Conversation: View {
                         .font(.subheadline.bold()).padding(.horizontal, 18).frame(minHeight: 44)
                         .foregroundStyle(.white).background(Ink.chatAccent, in: Capsule())
                 }.disabled(voice.requesting || loading || !voice.transcript.isEmpty || chat?.busy == true)
+            }
+            if chat?.canSend == true && chat?.canTalk == false {
+                Text("Voice isn’t enabled for this chat. You can still dictate a draft.").font(.footnote)
+                Button("Refresh voice access") { Task { await refresh() } }.frame(minHeight: 44).disabled(loading)
+            }
+            if chat?.canTalk != true, let last = chat?.turns.last, last.status == "completed",
+               last.waiting_action_id == nil, let text = last.assistant_message, !text.isEmpty && !voice.recording && !speech.running {
+                Button("Read reply", systemImage: "speaker.wave.2") { speech.read(text) }.frame(minHeight: 44)
             }
             if chat?.canSend == true && draft.requestId == nil && draft.threadId == id && !uncertainVoice {
                 if let context {
@@ -356,6 +386,33 @@ struct Conversation: View {
         draft.reconcile(value)
         saveChanges()
     }
+    private func connect() async {
+        guard !loading, !checkingAccess, session.person?.viewer == false, chat?.canConnect == true,
+              !session.locked, !session.inFullView, active else { return }
+        let epoch = session.epoch
+        loading = true
+        issue = nil
+        defer { loading = false }
+        do {
+            // A connection may have been established since the dialog was opened.
+            let query = fresh && !existing ? [] : [URLQueryItem(name: "thread", value: id)]
+            let before: Chat = try await session.get("/api/assistant/chat", query: query)
+            guard epoch == session.epoch, !session.locked, !session.inFullView, active, !Task.isCancelled else { return }
+            guard before.canConnect else { apply(before); return }
+            checkingAccess = true
+            let payload = try JSONEncoder().encode(VisionConnectionRequest())
+            _ = try await session.request("/api/assistant/chat", body: payload)
+            // Connect returns a root projection. Always reload the original conversation.
+            let after: Chat = try await session.get("/api/assistant/chat", query: query)
+            guard epoch == session.epoch, !session.locked else { return }
+            apply(after)
+            checkingAccess = false
+            if after.connection == nil { issue = "Vision is still disconnected. Check access settings." }
+        } catch {
+            issue = checkingAccess ? "Connection unconfirmed. Check its status before trying again." : error.localizedDescription
+        }
+    }
+
     private func refresh() async {
         guard !loading else { return }
         loading = true
@@ -376,6 +433,7 @@ struct Conversation: View {
             apply(value)
             checkedPending = draft.requestId != nil
             uncertainVoice = false
+            checkingAccess = false
         } catch { silence(); issue = error.localizedDescription; chat = nil }
     }
     private func submit() async {

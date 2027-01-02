@@ -96,9 +96,57 @@ struct Chat: Decodable {
     let connection: Connection?
     let configured, viewer, hasMore, historyLimited: Bool
     var busy: Bool { ["running","queued"].contains(turns.last?.status ?? "") }
-    var canSend: Bool {
-        configured && !viewer && connection?.paused == false && !busy && analysisContext == nil &&
-        turns.last?.managed != true && (turns.isEmpty || ["completed","failed","interrupted"].contains(turns.last?.status ?? ""))
+    let monthlyLimit, monthlyUsed: Double?
+    let uncapped: Bool?
+    var canSend: Bool { chatBlock == nil }
+    var canConnect: Bool { configured && !viewer && connection == nil && analysisContext == nil && turns.last?.managed != true }
+    var budgetBlocked: Bool {
+        guard uncapped != true, let limit = monthlyLimit else { return false }
+        return limit <= 0 || (monthlyUsed ?? 0) >= limit
+    }
+    var chatBlock: String? {
+        if viewer { return "Your workspace role allows viewing conversations only." }
+        if !configured { return "Chat is turned off for this workspace. Check with your administrator." }
+        if connection?.paused == true { return "Your Vision connection is paused. Check access with your administrator." }
+        if analysisContext != nil || turns.last?.managed == true { return "This conversation uses a managed workflow. Open its details from the menu." }
+        if connection == nil { return "Connect Vision on this iPhone" }
+        if budgetBlocked { return "The workspace has no remaining Vision allowance. Check with your administrator." }
+        if busy { return "Vision is working on your reply." }
+        guard let last = turns.last else { return nil }
+        switch last.status {
+        case "completed","failed","interrupted": return nil
+        case "waiting_input": return "Vision needs your answer to continue."
+        case "paused": return "This task is paused."
+        case "waiting": return "Review the pending action before continuing."
+        case "outcome_unknown": return "The outcome is uncertain. Check activity before repeating this request."
+        default: return "Check the task status in My Work."
+        }
+    }
+    var canResume: Bool {
+        !viewer && configured && connection?.paused == false && analysisContext == nil &&
+            turns.last?.managed != true && ["waiting_input","paused"].contains(turns.last?.status ?? "") && !budgetBlocked
+    }
+}
+
+// Deliberately omit every optional capability. The server grants only its
+// existing read-and-plan defaults after the signed-in employee confirms.
+struct VisionConnectionRequest: Encodable {
+    let operation = "connect"
+    let mode = "read"
+    let conversations = false
+}
+
+struct VisionContinuation: Encodable {
+    let operation = "assignment"
+    let action = "resume"
+    let id, threadId, message: String
+    init?(_ chat: Chat, thread: String, turn: String, answer: String) {
+        let clean = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard chat.canResume, chat.turns.last?.id == turn, clean.utf16.count <= 2000,
+              chat.turns.last?.status != "waiting_input" || !clean.isEmpty else { return nil }
+        id = turn
+        threadId = thread
+        message = clean
     }
 }
 struct VisionDraft: Codable {

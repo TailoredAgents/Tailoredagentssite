@@ -136,7 +136,7 @@ final class WorkspaceUITests: XCTestCase {
     func testVoiceTurnsAndInterruption() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-fictional-workspace", "-fictional-dialogue"]
+        app.launchArguments = ["-fictional-workspace", "-fictional-owner", "-fictional-connect", "-fictional-dialogue"]
         app.launch()
         func tap(_ label: String) {
             let button = app.buttons[label]
@@ -144,6 +144,12 @@ final class WorkspaceUITests: XCTestCase {
             button.tap()
         }
         tap("desk-VISION")
+        XCTAssertTrue(app.buttons["Connect Vision"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Talk to Vision"].exists)
+        XCTAssertFalse(app.buttons["Continue in full Vision"].exists)
+        tap("Connect Vision")
+        tap("Enable read-only chat")
+        XCTAssertTrue(app.staticTexts["What’s on your mind?"].waitForExistence(timeout: 10))
         tap("Talk to Vision")
         tap("Start voice")
         XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 12))
@@ -156,6 +162,16 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Unsent — Jeffrey, review Thursday at 3 Eastern."].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Jeffrey, please review the sample Tuesday at 2 Eastern. Unsent."].exists)
         XCTAssertFalse(app.staticTexts["Listening"].exists)
+        let library = app.descendants(matching: .any).matching(identifier: "vision-library").firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 8))
+        library.tap()
+        let thread = app.descendants(matching: .any).matching(identifier: "thread-00000000-0000-4000-8000-000000000001").firstMatch
+        XCTAssertTrue(thread.waitForExistence(timeout: 8))
+        thread.tap()
+        XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 8))
+        tap("Talk to Vision")
+        XCTAssertTrue(app.buttons["Start voice"].waitForExistence(timeout: 8))
+        tap("End conversation")
     }
 
     @MainActor

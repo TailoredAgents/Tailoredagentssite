@@ -9,6 +9,7 @@ struct VisionLibrary: View {
     @EnvironmentObject var session: NativeSession
     @State private var refresh = UUID()
     @State private var section = "Chats"
+    @State private var search = ""
     var body: some View {
         DeskPage(title: "Vision library") {
             Picker("Workspace", selection: $section) {
@@ -24,8 +25,14 @@ struct VisionLibrary: View {
                             VStack(alignment: .leading) {
                                 Text(notice.createdAt.when).font(.caption)
                                 Text(notice.title).font(.headline)
-                                if let url = PushPolicy.destination(notice.url) {
-                                    Button("Open in Vision") { session.close(url) }.frame(minHeight: 44)
+                                if let url = PushPolicy.destination(notice.url),
+                                   let field = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first,
+                                   let id = field.value {
+                                    if field.name == "action" { ReviewLink(id: id) }
+                                    if field.name == "thread" {
+                                        NavigationLink("Open conversation") { Conversation(id: id, title: notice.title) }
+                                            .frame(minHeight: 44)
+                                    }
                                 }
                             }.panel()
                         }
@@ -36,9 +43,11 @@ struct VisionLibrary: View {
                         Label("New conversation", systemImage: "square.and.pencil").frame(minHeight: 44)
                     }
                     Resource(path: "/api/assistant/chat", fallback: "/vision") { (chat: Chat) in
-                        if chat.connection == nil { Jump(title: "Check Vision connection", path: "/vision") }
-                        if chat.threads.isEmpty { Text("No conversations yet") }
-                        ForEach(chat.threads) { thread in
+                        TextField("Search conversations", text: $search)
+                            .textFieldStyle(.roundedBorder).frame(minHeight: 44)
+                        let matches = chat.threads.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }
+                        if matches.isEmpty { Text(search.isEmpty ? "No conversations yet" : "No matching conversations in recent history.") }
+                        ForEach(matches) { thread in
                             NavigationLink { Conversation(id: thread.id, title: thread.title) } label: {
                                 Label(thread.title, systemImage: "bubble.left").panel()
                             }.accessibilityIdentifier("thread-" + thread.id)
@@ -47,7 +56,10 @@ struct VisionLibrary: View {
                     }
                 }
             }.id(refresh)
-            Jump(title: "Full Vision workspace", path: "/vision")
+            Menu {
+                Button("Access and allowance") { session.open("/dashboard/assistant?view=settings") }
+                Button("Advanced tools on the web") { session.open("/vision") }
+            } label: { Label("More options", systemImage: "ellipsis").frame(minHeight: 44) }
         }.tint(Ink.teal).toolbar {
             Button("Refresh", systemImage: "arrow.clockwise") { refresh = UUID() }
         }
@@ -139,7 +151,7 @@ struct ReviewLink: View {
                         }.panel().textSelection(.enabled)
                     }
                     Text("Confirm the current version, recipients and attachments in Vision before approving.")
-                    Jump(title: "Check current review", path: "/vision?action=" + id)
+                    Jump(title: "Review options on the web", path: "/vision?action=" + id)
                 }
             }
         } label: { Label("Review draft", systemImage: "doc.text").frame(minHeight: 44) }.tint(Ink.amber)

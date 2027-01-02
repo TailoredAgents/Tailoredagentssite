@@ -226,7 +226,7 @@ struct DirectoryPage: View {
                     if signOutIssue { Text("Sign-out unconfirmed. Check your dashboard account.").foregroundStyle(Ink.amber) }
                 }
                 Jump(title: "Dashboard account", path: "/dashboard")
-                Button("Open full Vision") { session.close(nil) }.frame(minHeight: 44)
+                Button("Advanced Vision tools on the web") { session.close(nil) }.frame(minHeight: 44)
             }
         }.searchable(text: $search, prompt: "Find a workspace")
     }

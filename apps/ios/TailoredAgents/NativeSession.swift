@@ -77,6 +77,9 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     private var validating = false
     private var credential: Data?
     private var mock = false
+    #if DEBUG
+    private var fixtureConnected = false
+    #endif
     var preview: Bool { mock }
     var draftKey: String { "draft/\(person?.workspace ?? "")/\(person?.id ?? "")/" }
 
@@ -114,6 +117,9 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     }
 
     func invalidate() {
+        #if DEBUG
+        fixtureConnected = false
+        #endif
         let hadIdentity = person != nil
         epoch = UUID()
         person = nil
@@ -218,6 +224,20 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         guard let url = parts.url else { throw DeskError.denied }
         #if DEBUG
         if mock {
+            if url.path == "/api/assistant/chat", ProcessInfo.processInfo.arguments.contains("-fictional-connect") {
+                if let body {
+                    let object = try JSONSerialization.jsonObject(with: body) as? [String:Any]
+                    guard !fixtureConnected, object?.count == 3,
+                          object?["operation"] as? String == "connect", object?["mode"] as? String == "read",
+                          object?["conversations"] as? Bool == false else { throw DeskError.denied }
+                    fixtureConnected = true
+                }
+                var result = try JSONSerialization.jsonObject(with: Fixtures.response(url)) as! [String:Any]
+                result["voiceConversation"] = fixtureConnected
+                if fixtureConnected { result["connection"] = ["mode":"read","paused":false] as [String:Any] }
+                else { result.removeValue(forKey: "connection") }
+                return try JSONSerialization.data(withJSONObject: result)
+            }
             guard body == nil else { throw DeskError.denied }
             return try Fixtures.response(url)
         }

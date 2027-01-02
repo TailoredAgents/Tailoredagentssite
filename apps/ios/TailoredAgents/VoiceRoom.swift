@@ -53,7 +53,7 @@ struct VoiceRoom: View {
         if !notice.isEmpty { return notice }
         if phase == .idle || (!started && phase == .paused) {
             return available ? "Your iPhone listens between replies. A pause sends your words as text to this chat using your Vision budget. No audio is uploaded. Voice can’t take actions." :
-                "Voice conversation isn’t available here. You can still use text chat."
+                chat?.chatBlock ?? (session.preview ? "Tap Read reply to hear Vision." : "Voice access changed. Return to chat and refresh.")
         }
         return [userLine, reply].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
