@@ -80,8 +80,13 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     private var mock = false
     #if DEBUG
     private var fixtureConnected = false
+    private var fixtureDecision: String?
     #endif
     var preview: Bool { mock }
+    // Shared by all entry points in this sign-in. Never retry a decision after a lost response.
+    private var reviewSubmissions = Set<String>()
+    func beginReview(_ id: String) -> Bool { reviewSubmissions.insert(id).inserted }
+    func submittedReview(_ id: String) -> Bool { reviewSubmissions.contains(id) }
     var draftKey: String { "draft/\(person?.workspace ?? "")/\(person?.id ?? "")/" }
 
     override init() {
@@ -120,7 +125,9 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     func invalidate() {
         #if DEBUG
         fixtureConnected = false
+        fixtureDecision = nil
         #endif
+        reviewSubmissions.removeAll()
         let hadIdentity = person != nil
         epoch = UUID()
         person = nil
@@ -225,6 +232,26 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         guard let url = parts.url else { throw DeskError.denied }
         #if DEBUG
         if mock {
+            if ProcessInfo.processInfo.arguments.contains("-fictional-review") {
+                if url.path == "/api/assistant/work", body == nil {
+                    return Data(#"{"work":[{"id":"sample","threadId":"00000000-0000-4000-8000-000000000001","title":"Review sample email","status":"waiting","reviewUrl":"/dashboard/assistant?action=\#(ReviewSample.id)"}],"notifications":[]}"#.utf8)
+                }
+                if url.path == "/api/assistant/reviews" {
+                    if let body {
+                        let fields = try JSONDecoder().decode([String:String].self, from: body)
+                        guard fixtureDecision == nil, fields.count == 3, fields["id"] == ReviewSample.id,
+                              fields["inputHash"] == ReviewSample.version, let op = fields["operation"],
+                              ["approve","reject"].contains(op) else { throw DeskError.denied }
+                        fixtureDecision = op
+                        if ProcessInfo.processInfo.arguments.contains("-fictional-lost-response") { throw DeskError.uncertain }
+                    } else if query.first?.value != ReviewSample.id { throw DeskError.denied }
+                    var json = ReviewSample.json
+                    if let fixtureDecision {
+                        json = json.replacingOccurrences(of: "awaiting_approval", with: fixtureDecision == "approve" ? "succeeded" : "cancelled")
+                    }
+                    return Data(json.utf8)
+                }
+            }
             if url.path == "/api/assistant/chat", ProcessInfo.processInfo.arguments.contains("-fictional-connect") {
                 if let body {
                     let object = try JSONSerialization.jsonObject(with: body) as? [String:Any]

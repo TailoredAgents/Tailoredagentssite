@@ -226,6 +226,42 @@
 			<key>fileRef</key>
 			<string>6B66989DB62CDFB14B1066F9</string>
 		</dict>
+		<key>EDE32C101A32EC0BF0DF0888</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>ReviewContract.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>2A9AE2A2E2F4CDB3DAC61E97</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>EDE32C101A32EC0BF0DF0888</string>
+		</dict>
+		<key>6B8E40ACAA93D8F3B2ECD2B6</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>VisionReview.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>981DCBA57966039176FA7DF8</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>6B8E40ACAA93D8F3B2ECD2B6</string>
+		</dict>
 		<key>C6FEED723A46D1EE61248FFC</key>
 		<dict>
 			<key>isa</key>
@@ -446,6 +482,8 @@
 				<string>6E8AA0F92B575B20E905AEDF</string>
 				<string>D7981D26254B243551B85977</string>
 				<string>6B66989DB62CDFB14B1066F9</string>
+				<string>EDE32C101A32EC0BF0DF0888</string>
+				<string>6B8E40ACAA93D8F3B2ECD2B6</string>
 				<string>C6FEED723A46D1EE61248FFC</string>
 				<string>2657221D3003B9E9508347D1</string>
 				<string>2C5CC42A798A5EDF7DCDB185</string>
@@ -524,6 +562,8 @@
 				<string>FBCE977DA55D988EE125D8B3</string>
 				<string>280FAA02504F50F63B75998B</string>
 				<string>45655B49128989D76C66806B</string>
+				<string>2A9AE2A2E2F4CDB3DAC61E97</string>
+				<string>981DCBA57966039176FA7DF8</string>
 				<string>B744079DA79AA5D6F32719DA</string>
 				<string>439FE67D268B3C37C02F4780</string>
 				<string>E0CDDF47121E06D4EA8EDBE2</string>

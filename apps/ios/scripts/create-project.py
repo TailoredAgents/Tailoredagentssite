@@ -18,7 +18,7 @@ sources, resources, children = [], [], []
 for filename in ['AppDelegate.swift', 'AppPolicy.swift', 'WorkspaceController.swift',
                  'WebScreenController.swift', 'AttachmentStore.swift', 'PushCoordinator.swift',
                  'NativeContracts.swift', 'NativeSession.swift', 'NativeWorkspace.swift', 'NativeVision.swift',
-                 'VisionAccess.swift', 'VisionLibrary.swift', 'VoiceRoom.swift', 'VisionSignal.swift', 'VisionVoice.swift', 'VisionArtwork.swift',
+                 'VisionAccess.swift', 'VisionLibrary.swift', 'ReviewContract.swift', 'VisionReview.swift', 'VoiceRoom.swift', 'VisionSignal.swift', 'VisionVoice.swift', 'VisionArtwork.swift',
                  'NativeFiles.swift', 'NativeDictation.swift', 'NativeDesks.swift', 'Fixtures.swift', 'Push.entitlements', 'Info.plist', 'Assets.xcassets']:
     file_type = 'sourcecode.swift' if filename.endswith('.swift') else (
         'folder.assetcatalog' if filename.endswith('.xcassets') else 'text.plist.xml')

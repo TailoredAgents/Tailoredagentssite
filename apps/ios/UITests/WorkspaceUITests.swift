@@ -200,6 +200,57 @@ final class WorkspaceUITests: XCTestCase {
     }
 
     @MainActor
+    func testReviewLostResponseAndRejection() {
+        continueAfterFailure = false
+        for lost in [true, false] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-fictional-workspace", "-fictional-review"] + (lost ? ["-fictional-lost-response"] : [])
+            app.launch()
+            func reveal(_ item: XCUIElement) {
+                for _ in 0..<6 {
+                    if item.exists && item.isHittable { return }
+                    app.swipeUp()
+                }
+                XCTFail("Review control unavailable")
+            }
+            func tap(_ title: String) {
+                let button = app.buttons[title]
+                XCTAssertTrue(button.waitForExistence(timeout: 10), title)
+                button.tap()
+            }
+            tap("desk-VISION")
+            let library = app.descendants(matching: .any).matching(identifier: "vision-library").firstMatch
+            XCTAssertTrue(library.waitForExistence(timeout: 10))
+            library.tap()
+            tap("My Work")
+            tap("Review draft")
+            XCTAssertTrue(app.staticTexts["Needs your review"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["sales@example.test"].exists)
+            XCTAssertTrue(app.staticTexts["guest@example.test"].exists)
+            XCTAssertTrue(app.staticTexts["archive@example.test"].exists)
+            let consent = app.switches["review-consent"]
+            reveal(consent)
+            let approve = app.buttons["Approve and send email"]
+            XCTAssertFalse(approve.isEnabled)
+            consent.tap()
+            let button = lost ? approve : app.buttons["Reject proposal"]
+            reveal(button)
+            XCTAssertTrue(button.isEnabled)
+            button.tap()
+            tap(lost ? "Send email" : "Cancel proposal")
+            if lost {
+                XCTAssertTrue(app.staticTexts["Couldn’t confirm the result. Refresh this proposal. Do not resend."].waitForExistence(timeout: 10))
+                XCTAssertFalse(approve.exists)
+                reveal(app.buttons["Refresh review"])
+                tap("Refresh review")
+            }
+            XCTAssertTrue(app.staticTexts[lost ? "Delivery unconfirmed" : "Proposal cancelled"].waitForExistence(timeout: 10))
+            XCTAssertFalse(approve.exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testOwnerExitAndMemberRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -176,17 +176,6 @@ struct VisionDraft: Codable {
         }
     }
 }
-struct Review: Decodable {
-    struct Envelope: Decodable {
-        struct File: Decodable { let id, hash: String }
-        let to, subject, text, mailboxId, replyMode: String?
-        let cc, bcc: [String]?
-        let attachments: [File]?
-    }
-    let id, tool, status, inputHash: String
-    let stale, canApprove: Bool
-    let input: Envelope?
-}
 struct Documents: Decodable {
     struct File: Decodable, Identifiable { let id, name, status, url: String }
     let items: [File]

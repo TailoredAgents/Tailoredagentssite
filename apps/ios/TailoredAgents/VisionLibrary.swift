@@ -132,28 +132,7 @@ struct ReviewLink: View {
     let id: String
     var body: some View {
         NavigationLink {
-            DeskPage(title: "Review") {
-                Resource(path: "/api/assistant/reviews", query: [.init(name: "id", value: id)], fallback: "/vision") { (review: Review) in
-                    Text(review.tool.readable).font(.headline)
-                    Text(review.stale ? "Out of date" : review.status.readable).foregroundStyle(Ink.amber)
-                    if let input = review.input, let to = input.to, let subject = input.subject, let body = input.text {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Mailbox · " + (input.mailboxId ?? "Check sender in Vision"))
-                            Text("To · " + to)
-                            Text("Cc · " + (input.cc ?? []).joined(separator: ", "))
-                            Text("Bcc · " + (input.bcc ?? []).joined(separator: ", "))
-                            Text(subject).font(.headline)
-                            Text(verbatim: body)
-                            ForEach(input.attachments ?? [], id: \.id) { file in
-                                Text("Attachment · \(file.id)\n\(file.hash)").font(.caption.monospaced())
-                            }
-                            Text("Version · " + review.inputHash).font(.caption.monospaced())
-                        }.panel().textSelection(.enabled)
-                    }
-                    Text("Confirm the current version, recipients and attachments in Vision before approving.")
-                    Jump(title: "Review options on the web", path: "/vision?action=" + id)
-                }
-            }
+            VisionReview(id: id)
         } label: { Label("Review draft", systemImage: "doc.text").frame(minHeight: 44) }.tint(Ink.amber)
     }
 }
