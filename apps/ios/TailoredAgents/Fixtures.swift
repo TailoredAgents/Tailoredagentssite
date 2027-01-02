@@ -38,18 +38,25 @@ struct FixtureDialogue {
     private var thread: String?
     private var rows: [[String:String]] = []
     private var queued = false
-    mutating func response(body: Data?, thread query: String?) throws -> Data? {
+    mutating func response(body: Data?, thread query: String?, agent: Bool = false) throws -> Data? {
         if let body {
             let fields = try JSONDecoder().decode([String:String].self, from: body)
-            guard fields.count == 4, fields["operation"] == "voice", !queued, rows.count < 2,
+            guard fields.count == 4, fields["operation"] == (agent ? "voiceAgent" : "voice"), !queued,
+                  rows.count < (agent ? 1 : 2),
                   let chatID = fields["threadId"], UUID(uuidString: chatID) != nil, thread == nil || thread == chatID,
                   let id = fields["requestId"], UUID(uuidString: id) != nil, !rows.contains(where: { $0["id"] == id }),
-                  let words = fields["message"], rows.isEmpty ? words.contains("Jeffrey") : words.contains("Thursday")
+                  let words = fields["message"], agent ? words.contains("sample email") :
+                    (rows.isEmpty ? words.contains("Jeffrey") : words.contains("Thursday"))
             else { throw DeskError.denied }
             thread = chatID
-            queued = rows.isEmpty
-            rows.append(["id": id, "user_message": words, "status": queued ? "queued" : "completed",
-                         "assistant_message": queued ? "" : "Unsent — Jeffrey, review Thursday at 3 Eastern."])
+            if agent {
+                rows.append(["id": id, "user_message": words, "status": "waiting",
+                             "waiting_action_id": ReviewSample.id, "assistant_message": "Please review the email."])
+            } else {
+                queued = rows.isEmpty
+                rows.append(["id": id, "user_message": words, "status": queued ? "queued" : "completed",
+                             "assistant_message": queued ? "" : "Unsent — Jeffrey, review Thursday at 3 Eastern."])
+            }
         } else {
             guard let query, query == thread else { return nil }
             if queued {
@@ -61,7 +68,7 @@ struct FixtureDialogue {
         guard let thread else { throw DeskError.denied }
         let result: [String:Any] = ["threads":[["id":thread,"title":"Sample"]], "configured":true,
             "viewer":false, "voiceConversation":true, "hasMore":false, "historyLimited":false,
-            "connection":["paused":false,"mode":"read"] as [String:Any], "turns":rows]
+            "voiceAgent":agent, "connection":["paused":false,"mode":agent ? "direct" : "read"] as [String:Any], "turns":rows]
         return try JSONSerialization.data(withJSONObject: result)
     }
 }

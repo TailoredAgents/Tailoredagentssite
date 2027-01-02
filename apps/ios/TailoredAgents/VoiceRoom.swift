@@ -40,6 +40,11 @@ struct VoiceRoom: View {
         #endif
         return !session.preview
     }
+    private var scopeHint: String {
+        chat?.voiceAgent == true
+            ? "Vision can look up work you can access. Review any proposed changes on screen."
+            : "Voice can discuss this chat. Use text chat to request work."
+    }
     private var hint: String {
         switch phase {
         case .listening: "A pause sends text to this chat. No audio is uploaded."
@@ -54,7 +59,7 @@ struct VoiceRoom: View {
         if let error = speech.issue, !speech.running && loop == nil { return error }
         if !notice.isEmpty { return notice }
         if phase == .idle || (!started && phase == .paused) {
-            return available ? "Your iPhone listens between replies. A pause sends your words as text to this chat using your Vision budget. No audio is uploaded. Voice can’t take actions." :
+            return available ? scopeHint :
                 chat?.chatBlock ?? (session.preview ? "Tap Read reply to hear Vision." : "Voice access changed. Return to chat and refresh.")
         }
         return [userLine, reply].filter { !$0.isEmpty }.joined(separator: "\n\n")
@@ -118,7 +123,7 @@ struct VoiceRoom: View {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
         } message: {
-            Text("Your iPhone sends text to this chat using your Vision allowance. Audio stays on the phone. Pause stops listening and playback. Tap the ring to interrupt a reply.")
+            Text(scopeHint + " Your iPhone sends text to this chat using your Vision allowance. Audio stays on the phone. Pause stops listening and playback. Tap the ring to interrupt a reply.")
         }
         .onChange(of: session.epoch) { _, _ in end() }
         .onChange(of: session.tab) { _, _ in end() }
@@ -288,7 +293,8 @@ struct VoiceRoom: View {
         if session.preview {
             guard sample < 2 else { notice = "Sample complete"; return nil }
             stage = .listening
-            let line = sample == 0 ? "I’m preparing a handoff for Jeffrey. Give me one plain-English sentence confirming review the sample Tuesday at 2 Eastern and leave it unsent" : "Move it to Thursday at 3 and shorten it"
+            let line = chat?.voiceAgent == true ? "Prepare the sample email for review" :
+                (sample == 0 ? "I’m preparing a handoff for Jeffrey. Give me one plain-English sentence confirming review the sample Tuesday at 2 Eastern and leave it unsent" : "Move it to Thursday at 3 and shorten it")
             userLine = line
             _ = gate.observe(line, level: 0.4, elapsed: 0)
             try await Task.sleep(for: .milliseconds(1200))

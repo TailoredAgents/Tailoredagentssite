@@ -302,8 +302,9 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
                 }
             }
             if url.path == "/api/assistant/chat", ProcessInfo.processInfo.arguments.contains("-fictional-connect") {
-                if fixtureConnected, ProcessInfo.processInfo.arguments.contains("-fictional-dialogue"),
-                   let result = try dialogue.response(body: body, thread: query.first(where: { $0.name == "thread" })?.value) {
+                let agent = ProcessInfo.processInfo.arguments.contains("-fictional-agent-review")
+                if agent || fixtureConnected, ProcessInfo.processInfo.arguments.contains("-fictional-dialogue"),
+                   let result = try dialogue.response(body: body, thread: query.first(where: { $0.name == "thread" })?.value, agent: agent) {
                     return result
                 }
                 if let body {
@@ -316,8 +317,9 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
                     }
                 }
                 var result = try JSONSerialization.jsonObject(with: Fixtures.response(url)) as! [String:Any]
-                result["voiceConversation"] = fixtureConnected
-                if fixtureConnected { result["connection"] = ["mode":"read","paused":false] as [String:Any] }
+                result["voiceConversation"] = agent || fixtureConnected
+                result["voiceAgent"] = agent
+                if agent || fixtureConnected { result["connection"] = ["mode":agent ? "direct" : "read","paused":false] as [String:Any] }
                 else { result.removeValue(forKey: "connection") }
                 return try JSONSerialization.data(withJSONObject: result)
             }

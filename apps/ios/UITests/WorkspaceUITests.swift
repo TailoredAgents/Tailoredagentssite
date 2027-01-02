@@ -214,6 +214,30 @@ final class WorkspaceUITests: XCTestCase {
     }
 
     @MainActor
+    func testVoiceAgentReturnsToExactReview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace", "-fictional-review", "-fictional-agent-review",
+                               "-fictional-connect", "-fictional-dialogue"]
+        app.launch()
+        func tap(_ label: String) {
+            let button = app.buttons[label]
+            XCTAssertTrue(button.waitForExistence(timeout: 12), label)
+            button.tap()
+        }
+        tap("desk-VISION")
+        tap("Talk to Vision")
+        XCTAssertTrue(app.staticTexts["This needs your review. Return to chat to check the details."].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Speaking"].exists)
+        XCTAssertFalse(app.buttons["Resume"].exists)
+        tap("Back to chat")
+        tap("Review draft")
+        XCTAssertTrue(app.staticTexts["Needs your review"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["guest@example.test"].exists)
+        XCTAssertFalse(app.staticTexts["Listening"].exists)
+    }
+
+    @MainActor
     func testVoiceTurnsAndInterruption() {
         continueAfterFailure = false
         let app = XCUIApplication()
