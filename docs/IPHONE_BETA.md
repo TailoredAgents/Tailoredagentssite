@@ -4,7 +4,9 @@ January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build 
 
 ## Build 7 · One Vision workspace
 
-The signed release record below is for build 6. The build 7 candidate is [58c73fe](https://github.com/TailoredAgents/Tailoredagentssite/commit/58c73fe). Do not archive the earlier icon-only or unguarded connection candidates. The Home Screen uses the blue mark from the approved TA logo. The internal portrait stays in the center dock only.
+**Internal TestFlight delivery · January 1, 2027.** Apple processed 1.1.0 (7) from [58c73fe](https://github.com/TailoredAgents/Tailoredagentssite/commit/58c73fe) as Ready to Test. After assignment and a refresh, the existing two-person Tailored Agents Internal group showed build 7 as Testing alongside builds 6 and 3. Update in TestFlight and check for the blue TA Home Screen icon. The internal portrait stays in the center dock only. Installation and live phone acceptance for build 7 remain open.
+
+The Release archive used Xcode 26.3 and `TA_INTERNAL`. Local policies, signature, team, bundle, version, opaque icon, entitlements and matching dSYM checks passed. The upload used TestFlight Internal Only. Provisioning profiles stayed unchanged and push stayed disabled. Apple warned that uploads starting April 2027 require the iOS 27 SDK or later.
 
 **Release dependency.** Confirm that the existing chat route supports `connectIfMissing` before signing. Older servers reject the operation. Never substitute the settings operation `connect`, which can replace background access. A successful read-only setup adds only the existing operations, personal, memory and routines read scopes. It does not authorize messaging, changes, meeting access or background work. A conflict triggers a read of the same conversation. If access remains unavailable, check the existing connection and pending work before changing anything.
 
@@ -39,7 +41,7 @@ At 9:58 PM Eastern, the normal 9:55 and 9:56 CRM imports had completed. All 52 s
 3. Confirm text entry and **Talk to Vision** in both a new and an existing ordinary chat. Check on-device permission prompts, ring response, pause, interruption, screen lock, sign-out and relaunch. Use the scripted fictional conversation for turn tests. Avoid live model calls or external sends during verification.
 4. Switch from fictional owner to member and viewer. Verify no prior previews, protected drafts, audio or restricted modules appear. Check large type, VoiceOver, Mail return and recovery from a dropped response. Verify a paused task and a clarification against fictional work before accepting resumption on a phone.
 
-After verifying that 7 is still unused and no archive exists at the chosen path, use the same approved signing route as build 6. Run on the authorized Mac at 58c73fe. Server revision f2a469e has the identical iOS tree. Verify the private portrait in the installed build and keep the neutral V in public releases.
+**Archive record.** Build 7 is taken. The command below records the internal archive at 58c73fe with local signing settings. Server revisions f2a469e and b0dcf20 have the identical iOS tree and both web deployments reported success. The chat route supports `connectIfMissing` in both revisions. Use a fresh number and archive path for each future upload. Keep the neutral V in public releases.
 
 ```sh
 xcodebuild -project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents \
