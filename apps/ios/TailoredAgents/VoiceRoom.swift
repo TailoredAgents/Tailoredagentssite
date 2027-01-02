@@ -86,14 +86,15 @@ struct VoiceRoom: View {
                     Text("VISION").tracking(5).font(.system(size: 15, weight: .semibold, design: .rounded))
                 }.padding(.horizontal, 22)
                 Spacer(minLength: 0)
-                Button { interact() } label: {
-                    VoiceRing(meter: stage == .listening ? mic.meter : speech.meter, phase: phase)
-                        .frame(width: diameter, height: diameter)
-                        .contentShape(Circle())
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(speech.running ? (loop == nil ? "Stop speaking" : "Interrupt") : "Resume")
-                    .disabled(!speech.running && (phase != .paused || !available || !started))
-                    .accessibilityHidden(!speech.running && (phase != .paused || !available || !started))
+                let ring = VoiceRing(meter: stage == .listening ? mic.meter : speech.meter, phase: phase)
+                    .frame(width: diameter, height: diameter).contentShape(Circle())
+                if speech.running || (phase == .paused && available && started) {
+                    Button { interact() } label: { ring }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(speech.running ? (loop == nil ? "Stop speaking" : "Interrupt") : "Resume listening")
+                } else {
+                    ring.accessibilityHidden(true)
+                }
                 Text(phase.rawValue).font(.system(.title, design: .rounded, weight: .semibold))
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -294,6 +295,12 @@ struct VoiceRoom: View {
         if session.preview {
             guard sample < 2 else { notice = "Sample complete"; return nil }
             stage = .listening
+            // A reopened history fixture waits for Pause without inventing
+            // a third turn on the earlier conversation.
+            if chat?.turns.last?.id == "one" {
+                try await Task.sleep(for: .seconds(12))
+                return nil
+            }
             let line = chat?.voiceAgent == true ? "Prepare the sample email for review" :
                 (sample == 0 ? "I’m preparing a handoff for Jeffrey. Give me one plain-English sentence confirming review the sample Tuesday at 2 Eastern and leave it unsent" : "Move it to Thursday at 3 and shorten it")
             userLine = line

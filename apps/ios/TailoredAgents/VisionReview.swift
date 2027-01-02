@@ -158,8 +158,16 @@ struct VisionReview: View {
                 if issue == nil { Text("Decision unconfirmed. Refresh to check the outcome. Don’t submit it again.").foregroundStyle(Ink.amber) }
             } else if value.available(id), actor?.eligible == true, canSubmit {
                 VStack(alignment: .leading, spacing: 14) {
-                    Toggle("I reviewed the sender, recipients, message and files.", isOn: $checked)
-                        .accessibilityIdentifier("review-consent")
+                    Button { checked.toggle() } label: {
+                        Label("I reviewed the sender, recipients, message and files.",
+                              systemImage: checked ? "checkmark.square.fill" : "square")
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(checked ? "Checked" : "Unchecked")
+                    .accessibilityIdentifier("review-consent")
                     Button("Approve and send email") { question = .approve }
                         .buttonStyle(.borderedProminent).controlSize(.large).disabled(!checked)
                     Button("Reject proposal", role: .destructive) { question = .reject }

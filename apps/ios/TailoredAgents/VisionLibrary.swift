@@ -2,7 +2,7 @@ import SwiftUI
 import AVFAudio
 
 struct VisionPage: View {
-    var body: some View { NewConversation() }
+    var body: some View { NewConversation(root: true) }
 }
 
 struct VisionLibrary: View {

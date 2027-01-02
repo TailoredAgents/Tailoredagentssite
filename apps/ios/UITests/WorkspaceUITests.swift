@@ -219,11 +219,12 @@ final class WorkspaceUITests: XCTestCase {
     @MainActor
     private func checkVoiceHeader(_ app: XCUIApplication) {
         let calls = app.buttons.matching(identifier: "Talk to Vision")
-        let button = app.navigationBars.buttons["Talk to Vision"]
+        let button = calls.firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 8))
         XCTAssertEqual(calls.count, 1)
         XCTAssertTrue(button.isHittable)
-        XCTAssertGreaterThan(button.frame.midX, app.frame.midX)
+        XCTAssertGreaterThan(button.frame.midX, app.frame.maxX - 90)
+        XCTAssertLessThan(button.frame.midY, app.frame.minY + 130)
         XCTAssertGreaterThanOrEqual(button.frame.width, 44)
         XCTAssertGreaterThanOrEqual(button.frame.height, 44)
         XCTAssertFalse(app.staticTexts["Listening"].exists)
@@ -246,6 +247,7 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["This needs your review. Return to chat to check the details."].waitForExistence(timeout: 12))
         XCTAssertFalse(app.staticTexts["Speaking"].exists)
         XCTAssertFalse(app.buttons["Resume"].exists)
+        XCTAssertFalse(app.buttons["Resume listening"].exists)
         tap("Back to chat")
         let review = app.descendants(matching: .any).matching(identifier: "chat-review-00000000-0000-4000-8000-000000000007").firstMatch
         XCTAssertTrue(review.waitForExistence(timeout: 12))
@@ -365,14 +367,15 @@ final class WorkspaceUITests: XCTestCase {
             XCTAssertTrue(app.staticTexts["sales@example.test"].exists)
             XCTAssertTrue(app.staticTexts["guest@example.test"].exists)
             XCTAssertTrue(app.staticTexts["archive@example.test"].exists)
-            let consent = app.switches["review-consent"].firstMatch
+            let consent = app.buttons["review-consent"]
             reveal(consent)
             let approve = app.buttons["Approve and send email"]
             XCTAssertFalse(approve.isEnabled)
             consent.tap()
             let button = lost ? approve : app.buttons["Reject proposal"]
             reveal(button)
-            XCTAssertTrue(button.isEnabled)
+            let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: button)
+            XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
             button.tap()
             tap(lost ? "Send email" : "Cancel proposal")
             if lost {

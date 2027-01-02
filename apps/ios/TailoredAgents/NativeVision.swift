@@ -31,12 +31,13 @@ private extension View {
 }
 
 struct NewConversation: View {
+    var root = false
     var context: Agenda.Entry?
     @EnvironmentObject var session: NativeSession
     @State private var id: String?
     var body: some View {
         Group {
-            if let id { Conversation(id: id, title: "New conversation", fresh: true, context: context) }
+            if let id { Conversation(id: id, title: "New conversation", fresh: true, context: context, root: root) }
             else { ProgressView() }
         }.task {
             guard id == nil else { return }
@@ -53,6 +54,8 @@ struct Conversation: View {
     let title: String
     var fresh = false
     var context: Agenda.Entry?
+    var root = false
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var session: NativeSession
     @State private var voiceOpen = false
     @State private var voiceIntent = UUID()
@@ -76,55 +79,69 @@ struct Conversation: View {
     @State private var following = true
     @State private var uncertainVoice = false
     @State private var checkingAccess = false
+    // A standard compact toolbar on iOS 26 reports a 36-point control.
+    // Reserve a full 44-point hit area independent of the symbol size.
+    private var header: some View {
+        HStack(spacing: 2) {
+            if root {
+                NavigationLink { VisionLibrary() } label: {
+                    Image(systemName: "sidebar.left").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("History, work and files").accessibilityIdentifier("vision-library")
+            } else {
+                Button { dismiss() } label: {
+                    Image(systemName: "chevron.backward").font(.headline)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }.accessibilityLabel("Back")
+            }
+            Text(verbatim: fresh ? "Vision" : title)
+                .font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                Button { readNew.toggle(); if !readNew { speech.stop() } } label: {
+                    Label(readNew ? "Mute spoken replies" : "Speak new replies",
+                          systemImage: readNew ? "speaker.wave.2.fill" : "speaker.slash")
+                }
+                NavigationLink("New conversation") { NewConversation() }
+                NavigationLink("History, work and files") { VisionLibrary() }
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
+                Button("Access and allowance", systemImage: "lock.shield") {
+                    session.open("/dashboard/assistant?view=settings")
+                }
+                if chat?.analysisContext != nil || chat?.turns.last?.managed == true || issue != nil {
+                    Jump(title: "Workflow details on the web", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
+                }
+            } label: {
+                Image(systemName: "person.crop.circle").font(.system(size: 21))
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Conversation options")
+            if let chat, chat.canTalk || (chat.canConnect && !chat.budgetBlocked && session.person?.viewer == false) {
+                Button {
+                    if chat.canTalk { openVoice() }
+                    else { setup = .voice }
+                } label: {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 18)).foregroundStyle(Ink.teal)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Talk to Vision")
+                .accessibilityHint("Starts listening. A pause sends text to this chat using your Vision allowance.")
+                .disabled(voice.recording || voice.requesting || loading || checkingAccess || !voice.transcript.isEmpty ||
+                          chat.busy || uncertainVoice || draft.requestId != nil || draft.threadId != id)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 12).padding(.vertical, 4)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            header
             transcript
             composer
         }
         .background(Color(uiColor: .systemBackground))
-        .navigationTitle(fresh ? "Vision" : title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if fresh {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { VisionLibrary() } label: {
-                        Image(systemName: "sidebar.left").frame(width: 44, height: 44)
-                    }
-                        .accessibilityLabel("History, work and files").accessibilityIdentifier("vision-library")
-                }
-            }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Menu {
-                    Button { readNew.toggle(); if !readNew { speech.stop() } } label: {
-                        Label(readNew ? "Mute spoken replies" : "Speak new replies",
-                              systemImage: readNew ? "speaker.wave.2.fill" : "speaker.slash")
-                    }
-                    NavigationLink("New conversation") { NewConversation() }
-                    NavigationLink("History, work and files") { VisionLibrary() }
-                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
-                    Button("Access and allowance", systemImage: "lock.shield") {
-                        session.open("/dashboard/assistant?view=settings")
-                    }
-                    if chat?.analysisContext != nil || chat?.turns.last?.managed == true || issue != nil {
-                        Jump(title: "Workflow details on the web", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
-                    }
-                } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Conversation options")
-                if let chat, chat.canTalk || (chat.canConnect && !chat.budgetBlocked && session.person?.viewer == false) {
-                    Button {
-                        if chat.canTalk { openVoice() }
-                        else { setup = .voice }
-                    } label: {
-                        Image(systemName: "phone.fill")
-                            .font(.system(size: 18)).foregroundStyle(Ink.teal)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Talk to Vision")
-                    .accessibilityHint("Starts listening. A pause sends text to this chat using your Vision allowance.")
-                    .disabled(voice.recording || voice.requesting || loading || checkingAccess || !voice.transcript.isEmpty ||
-                              chat.busy || uncertainVoice || draft.requestId != nil || draft.threadId != id)
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .alert("Use Vision on this iPhone?", isPresented: Binding(
             get: { setup != nil }, set: { if !$0 { setup = nil } }
         ), presenting: setup) { choice in
