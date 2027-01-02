@@ -52,6 +52,7 @@ const knownAlias=new Map([
   ['682391005183010','LawnCareandLandscapingBusiness'],
   ['609879185205181','athenssmallbiz'],
   ['653609307153887','warnerrobins'],
+  ['377050122475767','AtlantaWEP'],
 ]);
 
 // One settled Georgia receipt. These identities must match both the saved

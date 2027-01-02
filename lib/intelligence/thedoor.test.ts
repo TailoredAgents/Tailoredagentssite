@@ -13,15 +13,18 @@ const window={since,hours:1,depth:16,holdMicros:doorHold(2,16)};
 const row={group_url:url,post_url:url+'permalink/555/',post_id:'555',text:'How can we automate quotes?',
   creation_timestamp:1798818127000,creation_time:'Fri, 01 Jan 2027 15:42:07 GMT',user_name:'Test',user_url:'profile',
   topComment:null,media:[{uri:'secret'}]};
-it('accepts only the verified Warner Robins permalink for its numeric group and exact post',()=>{
-  const gid='653609307153887',group='https://www.facebook.com/groups/'+gid+'/';
-  const data={...row,group_url:group,post_url:'https://www.facebook.com/groups/warnerrobins/permalink/555/'};
+it.each([
+  ['653609307153887','warnerrobins','AtlantaWEP'],
+  ['377050122475767','AtlantaWEP','warnerrobins'],
+])('accepts only the verified permalink for group %s (%s) and exact post',(gid,alias,wrongAlias)=>{
+  const group='https://www.facebook.com/groups/'+gid+'/';
+  const data={...row,group_url:group,post_url:'https://www.facebook.com/groups/'+alias+'/permalink/555/'};
   const log=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
     '[Group 1/1] Synthetic ('+gid+') fetched=12 in_timeframe=1 out_timeframe=11',
     'INFO [Status message]: Done: 1 post from 1 link.'].map(l=>startedAt+' '+l).join('\n');
   const check=(r:unknown,receipt=log)=>doorReceipt(receipt,[{id:'primary',url:group}],[r],16);
   expect(check(data).rows[0]).toMatchObject({url:group+'posts/555/',legacyId:'555',facebookId:gid});
-  for(const post_url of [data.post_url.replace('warnerrobins','warnerrobins2'),
+  for(const post_url of [data.post_url.replace(alias,alias+'2'),data.post_url.replace(alias,wrongAlias),
     data.post_url.replace('555','556'),data.post_url+'?comment_id=12'])
     expect(check({...data,post_url}).invalid.has('primary')).toBe(true);
   expect(check({...data,group_url:other}).complete).toBe(false);
