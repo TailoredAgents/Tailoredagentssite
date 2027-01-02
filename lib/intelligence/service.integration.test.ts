@@ -1481,6 +1481,115 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.start).not.toHaveBeenCalled();
    });
 
+   it.each(['forward','approved','changed grant','private sibling','login','wrong post','wrong source','blank','changed counts','reassigned','unpaid','after opening','expired','incomplete'] as const)
+   ('Charleston six-row isolation (%s)',async mode=>{
+     const revision=await expand();
+     vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','thedoor');
+     const gid='521960291577669',known=aliasCases.aliasIncident(gid)!;
+     const start=Date.now(),until=new Date(start+24*3600000).toISOString();
+     // Same time offsets as 09:20:28 publication, 09:26 opening, 09:30 dispatch.
+     const t=Math.floor(start/1000)*1000-572000;
+     const groups=Object.keys(known.counts!).map(id=>({name:'Fixture '+id,
+       url:'https://www.facebook.com/groups/'+id+'/',tier:'standard',previous:null}));
+     const request=(body:unknown)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+       headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify(body)}));
+     const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
+     const id='fixtureCharleston1',defaultDatasetId='syntheticDataset1',post='11223344';
+     const incident=vi.spyOn(aliasCases,'aliasIncident');
+     try{
+       const add=await request({operation:'authorizeGroups',groups,scope:doorScope,revision,reference:'Fictional group rights',
+         publicAndAuthorized:true,approvePaidCollection:true,verifiedDistinct:true,until});
+       expect(add.status).toBe(200);
+       const url='https://www.facebook.com/groups/'+gid+'/';
+       const source=(await db.query('SELECT id FROM intelligence_sources WHERE url=$1',[url])).rows[0].id;
+       await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '20 minutes',thedoor_approved_at=now()-interval '20 minutes' WHERE thedoor_approved_at IS NOT NULL AND id<>$1",[source]);
+       await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '4 minutes' WHERE id=$1",[source]);
+       const receipt={id,defaultDatasetId,actId:doorId,buildId:doorBuild,status:'SUCCEEDED',
+         startedAt:new Date(start-58000).toISOString(),finishedAt:new Date(start-40000).toISOString(),
+         usageTotalUsd:.014,chargedEventCounts:{'apify-actor-start':1,result:6},
+         eventUsage:{'apify-actor-start':{eventTotalUsd:.005},result:{eventTotalUsd:.009}}};
+       const link='https://www.facebook.com/groups/'+known.alias+'/permalink/'+post+'/';
+       const item={group_url:url,group_id:gid,post_id:post,text:'Fictional earlier business need',
+         post_url:mode==='forward'?link:link.replace(known.alias,'unknown'),creation_time:new Date(t).toUTCString(),creation_timestamp:t};
+       function sibling(groupId:string,n:number,blank=false){
+         const group_url='https://www.facebook.com/groups/'+groupId+'/';
+         return {...item,group_url,group_id:groupId,post_id:String(n),post_url:group_url+'posts/'+n+'/',text:blank?'':'Fictional opportunity '+n};
+       }
+       const builder='755309385792411',junk='1139245375947974';
+       const rows=[sibling(builder,900,true),sibling(builder,901),sibling(builder,902),
+         sibling('571469132654516',903),sibling(junk,904,true),item];
+       const peer=(await db.query('SELECT id,url FROM intelligence_sources WHERE url=$1',[rows[0].group_url])).rows[0];
+       for(const row of rows.slice(1,3))await importPost(ws,peer,{...raw,inputUrl:peer.url,url:row.post_url,
+         time:new Date(t).toISOString(),timeSource:'story',text:row.text});
+       await db.query("UPDATE intelligence_opportunities SET status='dismissed',qualification_status='completed'");
+       const log=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+         ...Object.entries(known.counts!).map(([key,n],i)=>'[Group '+(i+1)+'/9] Fixture ('+key+') fetched=12 in_timeframe='+n+' out_timeframe='+(12-n)),
+         'INFO [Status message]: Done: 6 posts from 4 of 9 links.'].map(l=>new Date().toISOString()+' '+l).join('\n');
+       receiptLog.mockResolvedValue(log);
+       fixture.start.mockResolvedValue(receipt);
+       fixture.apify.mockImplementation(async(path:string)=>{
+         if(path==='actor-runs/'+id)return {data:receipt};
+         if(path==='datasets/'+defaultDatasetId)return {data:{id:defaultDatasetId,actRunId:id,itemCount:6}};
+         if(path.startsWith('datasets/'+defaultDatasetId+'/items?'))return dataset(rows);
+         throw Error('unexpected read');
+       });
+       await runIntelligenceWorker();await runIntelligenceWorker();
+       const snapshot=async()=> (await db.query('SELECT id,coverage_hold,checkpoint_at,next_due_at FROM intelligence_sources WHERE thedoor_approved_at IS NOT NULL ORDER BY id')).rows;
+       const x=(await db.query('SELECT * FROM intelligence_run_sources WHERE source_id=$1',[source])).rows[0];
+       expect(x).toMatchObject({coverage:mode==='forward'?'uncertain':'invalid',returned:1,new_posts:0,duplicate_posts:0,covered_at:null});
+       expect((await workspace(owner)).health).toMatchObject({schedulableGroups:mode==='forward'?8:7,latestCovered:1});
+       expect((await db.query('SELECT 1 FROM intelligence_opportunities')).rowCount).toBe(3);
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       const handoffs=async()=> (await db.query("SELECT o.canonical_post_id FROM intelligence_grok_handoffs h JOIN intelligence_opportunities o ON o.id=h.opportunity_id")).rows;
+       expect(await handoffs()).toEqual([{canonical_post_id:'903'}]);
+       expect((await snapshot()).find(g=>g.id===source).checkpoint_at).toBeNull();
+       if(mode==='forward'){
+         expect((await snapshot()).find(g=>g.id===source).next_due_at.getTime()).toBeGreaterThan(start);
+         return;
+       }
+       await db.query(`UPDATE intelligence_sources SET last_dispatch_at=last_dispatch_at-interval '2 hours',
+         next_due_at=next_due_at-interval '2 hours',thedoor_approved_at=thedoor_approved_at-interval '2 hours',
+         watch_opened_at=watch_opened_at-interval '2 hours' WHERE thedoor_approved_at IS NOT NULL;
+         UPDATE audit_logs SET created_at=created_at-interval '2 hours';
+         UPDATE intelligence_runs SET created_at=created_at-interval '2 hours';
+         UPDATE intelligence_run_sources SET since_at=since_at-interval '2 hours'`);
+       item.post_url=link;
+       for(const row of rows){row.creation_timestamp-=7200000;row.creation_time=new Date(row.creation_timestamp).toUTCString()}
+       incident.mockReturnValue({...known,expiry:until,run:sha(id),row:sha([id,gid,known.alias,post,item.creation_timestamp].join('|'))});
+       if(mode==='expired')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+       if(mode==='changed grant')await db.query("UPDATE intelligence_sources SET approval_ref='changed'");
+       if(mode==='after opening')await db.query("UPDATE intelligence_sources SET watch_opened_at=now()-interval '3 hours'");
+       if(mode==='private sibling')Object.assign(rows[0],{visibility:'private'});
+       if(mode==='unpaid')await db.query("UPDATE intelligence_spend SET actual_micros=NULL WHERE kind='collection'");
+       if(mode==='wrong post')item.post_id='19999';
+       if(mode==='wrong source')item.group_id=builder;
+       if(mode==='blank')item.text=' ';
+       if(mode==='login')receiptLog.mockResolvedValue(log+'\n'+new Date().toISOString()+' login required');
+       if(mode==='incomplete')rows.pop();
+       if(mode==='changed counts')rows[0]=item;
+       if(mode==='reassigned')rows[0]=sibling('111111111111111',900,true);
+       const cmd={operation:'reviewAlias',source,revision};
+       const before=await snapshot();
+       const preview=await request(cmd);
+       expect(await snapshot()).toEqual(before);
+       if(mode!=='approved'){expect(preview.status).toBe(409);return}
+       expect(preview.status).toBe(200);
+       const {reviewKey}=await preview.json();
+       const submit=()=>request({...cmd,approval:{reviewKey,approvePaidCollection:true}});
+       expect((await Promise.all([submit(),submit()])).map(r=>r.status).sort()).toEqual([200,409]);
+       const after=await snapshot();
+       expect(after.filter(g=>g.id!==source)).toEqual(before.filter(g=>g.id!==source));
+       expect(after.find(g=>g.id===source)).toMatchObject({checkpoint_at:null,coverage_hold:null});
+       expect(+after.find(g=>g.id===source).next_due_at).toBeGreaterThanOrEqual(start+3600000);
+       expect((await db.query('SELECT coverage FROM intelligence_run_sources WHERE source_id=$1',[source])).rows[0].coverage).toBe('invalid');
+       expect((await workspace(owner)).health).toMatchObject({schedulableGroups:8,latestCovered:1});
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).toHaveBeenCalledTimes(1);
+       expect(fixture.sms).not.toHaveBeenCalled();
+       expect((await db.query('SELECT 1 FROM intelligence_opportunities')).rowCount).toBe(3);
+       expect(await handoffs()).toEqual([{canonical_post_id:'903'}]);
+     }finally{incident.mockRestore();vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','')}
+   });
    it.each(['Warner','Atlanta','unpaid','expired','grant changed','revoked','blank','access','private','different post',
      'alias typo','incomplete','other run','wrong dataset','wrong owner','changed after review','budget','wrong preview'] as const)
    ('TheDoor exact alias appointment (%s)',async mode=>{

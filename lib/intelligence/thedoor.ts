@@ -47,12 +47,14 @@ export function doorRequest(targets:Target[],window:AdaptiveCollection){
 
 // Require both the numeric group URL and exact post ID. These slugs were
 // independently matched to public headers and retained numeric receipts.
+export const charlestonId='521960291577669';
 const knownAlias=new Map([
   ['1374768984707436','hvacbusinessownersnetwork'],
   ['682391005183010','LawnCareandLandscapingBusiness'],
   ['609879185205181','athenssmallbiz'],
   ['653609307153887','warnerrobins'],
   ['377050122475767','AtlantaWEP'],
+  [charlestonId,'charlestonbusinessnetwork'],
 ]);
 
 // One settled Georgia receipt. These identities must match both the saved
@@ -149,7 +151,8 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
        [r.privacy,r.groupPrivacy,r.group_privacy,r.visibility].some(p=>p!=null&&!['PUBLIC','Public group','public'].includes(String(p)))||
        r.is_private===true||r.is_public===false)blocked.add(id);
     const bad={inputUrl:url,error:'invalid_provider_row'};
-    if(r.error||r.errorMessage||r.statusMessage||r.ok===false||r._sample||r._uncharged||
+    if((gid===charlestonId && String(r.group_id)!==gid)||
+       r.error||r.errorMessage||r.statusMessage||r.ok===false||r._sample||r._uncharged||
        [r.topComment,r.comments,r.replies,r.topComments].some(c=>c!=null&&!(Array.isArray(c)&&!c.length))){
       invalid.add(id);return bad;
     }

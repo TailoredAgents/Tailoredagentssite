@@ -16,9 +16,10 @@ const row={group_url:url,post_url:url+'permalink/555/',post_id:'555',text:'How c
 it.each([
   ['653609307153887','warnerrobins','AtlantaWEP'],
   ['377050122475767','AtlantaWEP','warnerrobins'],
+  ['521960291577669','charlestonbusinessnetwork','AtlantaWEP'],
 ])('accepts only the verified permalink for group %s (%s) and exact post',(gid,alias,wrongAlias)=>{
   const group='https://www.facebook.com/groups/'+gid+'/';
-  const data={...row,group_url:group,post_url:'https://www.facebook.com/groups/'+alias+'/permalink/555/'};
+  const data={...row,group_url:group,group_id:gid,post_url:'https://www.facebook.com/groups/'+alias+'/permalink/555/'};
   const log=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
     '[Group 1/1] Synthetic ('+gid+') fetched=12 in_timeframe=1 out_timeframe=11',
     'INFO [Status message]: Done: 1 post from 1 link.'].map(l=>startedAt+' '+l).join('\n');
@@ -28,6 +29,9 @@ it.each([
     data.post_url.replace('555','556'),data.post_url+'?comment_id=12'])
     expect(check({...data,post_url}).invalid.has('primary')).toBe(true);
   expect(check({...data,group_url:other}).complete).toBe(false);
+  if(gid==='521960291577669'){
+    for(const group_id of [undefined,'521960291577668'])expect(check({...data,group_id}).invalid.has('primary')).toBe(true);
+  }
   expect(check({...data,visibility:'private'}).blocked.has('primary')).toBe(true);
   expect(check(data,log.replace('fetched=12','login required')).blocked.has('primary')).toBe(true);
 });

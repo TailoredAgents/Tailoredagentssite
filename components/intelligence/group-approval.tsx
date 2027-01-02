@@ -21,10 +21,10 @@ function preview(text:string,sources:Workspace['sources']) {
 function AliasReview({data,busy,action}:Props){
   const [preview,setPreview]=useState<{id:string;key:string}|null>(null);
   const candidates=data.sources.filter(g=>g.authorized&&g.enabled&&g.coverageHeld&&
-    /^https:\/\/www\.facebook\.com\/groups\/(653609307153887|377050122475767)\/$/.test(g.url));
+    /^https:\/\/www\.facebook\.com\/groups\/(653609307153887|377050122475767|521960291577669)\/$/.test(g.url));
   if(!candidates.length)return null;
   return <details className="intel-post">
-    <summary>Review the two January 2 group link fixes</summary>
+    <summary>Review January 2 group link fixes</summary>
     <p>Check the original receipt without starting collection. Only a verified link mismatch can qualify. Previous gaps stay open.</p>
     {candidates.map(g=>{
       const request={operation:'reviewAlias',source:g.id,revision:data.settings.budget_revision};

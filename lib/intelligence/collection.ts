@@ -2,7 +2,7 @@ import 'server-only';
 import { getDatabasePool, insertAuditLog } from '@/lib/dashboard/db';
 import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
-import {doorBuild,doorId,doorReceipt,mixedTextIncident,privateLinkIncident,selectedScope} from './thedoor';
+import {charlestonId,doorBuild,doorId,doorReceipt,mixedTextIncident,privateLinkIncident,selectedScope} from './thedoor';
 import {doorScope} from './contract';
 import { collectionPrice } from './collection-price';
 import { withinObservation } from './observation';
@@ -595,6 +595,7 @@ async function page(job: Job,review=false) {
       access: blocked.has(source.id) || !!boundaries.get(source.id)?.access_issue,
       photos: [] as string[],
       beforeOpen: 0,
+      excludedBeforeOpen: 0,
       outside: 0,
       control: settings.previous_pair && !settings.pilot_reviewed_at ? settings.cohort_controls?.[source.id] : null,
       matched: false,
@@ -704,6 +705,17 @@ async function page(job: Job,review=false) {
           'SELECT 1 FROM intelligence_opportunities WHERE workspace_id=$1 AND source_id=$2 AND canonical_post_id=$3',
           [job.workspace_id,source.id,canonicalPostId(p.url)])).rowCount) { c.invalid++; continue; }
       }
+      // Charleston's approved scope excludes unseen pre-opening history.
+      // Preserve edits and refusals on known posts and other groups' policies.
+      const opening=boundaries.get(source.id)?.watch_opened_at;
+      if (door && raw.facebookId===charlestonId && independent && settings.pilot_reviewed_at &&
+          opening && p.timeVerified && p.postedAt &&
+          Date.parse(p.postedAt)<opening.getTime() && !(await db.query(
+            'SELECT 1 FROM intelligence_opportunities WHERE workspace_id=$1 AND canonical_post_id=$2',
+            [job.workspace_id,canonicalPostId(p.url)])).rowCount) {
+        c.excludedBeforeOpen++;
+        continue;
+      }
       if (await importPost(job.workspace_id, source, raw, db, job.created_at)) {
         c.added++;
         const opened=boundaries.get(source.id)?.watch_opened_at;
@@ -732,14 +744,19 @@ async function page(job: Job,review=false) {
     let warning = orphan ? 'unattributed_rows' : partial ? 'collection_coverage_uncertain' : null;
     let settled: Parameters<typeof applyEmptyEvidence>[3];
     if (done) {
+      // TheDoor verifies the entire dataset in one page. A fully attributed
+      // pre-opening sample keeps the normal appointment without coverage.
+      const olderOnly=counters.filter(c=>c.excludedBeforeOpen>0 && c.excludedBeforeOpen===c.returned &&
+        !c.access && !c.uncertain && !c.control && c.returned<job.depth).map(c=>c.source.id);
+      for(const id of olderOnly)quiet.add(id);
       const receipts = await db.query(
         `UPDATE intelligence_run_sources SET coverage=CASE
      WHEN skipped>0 OR NOT(source_id=ANY($2::uuid[])) THEN 'paused'
      WHEN access_issue OR rejected>0 THEN 'invalid' WHEN returned>=$3 THEN 'limited'
-     WHEN $4 OR control_matched IS FALSE OR coverage='uncertain' THEN 'uncertain'
+     WHEN $4 OR control_matched IS FALSE OR coverage='uncertain' OR source_id=ANY($5::uuid[]) THEN 'uncertain'
      WHEN returned=0 THEN 'empty' WHEN returned=outside_textless THEN 'uncertain' ELSE 'covered' END
      WHERE run_id=$1 RETURNING source_id,coverage,returned`,
-        [job.id, [...authorized], job.depth, partial],
+        [job.id, [...authorized], job.depth, partial,olderOnly],
       );
       const covered = receipts.rows.filter((r) => r.coverage === 'covered').map((r) => r.source_id);
       if(independent && !partial && (covered.length===sources.length-1 ||
@@ -782,12 +799,13 @@ async function page(job: Job,review=false) {
       if(door && !partial && !job.error_code && quiet.size){
         const ok=await db.query(`SELECT x.source_id FROM intelligence_run_sources x
           JOIN intelligence_sources g ON g.id=x.source_id
-          WHERE x.run_id=$1 AND x.source_id=ANY($2::uuid[]) AND x.coverage='empty'
+          WHERE x.run_id=$1 AND x.source_id=ANY($2::uuid[]) AND (x.coverage='empty'
+            OR (x.coverage='uncertain' AND x.source_id=ANY($4::uuid[])))
           AND x.cadence_minutes=25 AND ((g.coverage_hold IS NULL AND x.recovery_of IS NULL)
             OR (x.recovery_of=g.coverage_hold AND g.thedoor_approved_at IS NOT NULL))
           AND NOT EXISTS(SELECT 1 FROM intelligence_opportunities o WHERE o.source_id=g.id
             AND o.workspace_id=g.workspace_id AND o.time_verified AND o.posted_at BETWEEN x.since_at AND $3)`,
-            [job.id,[...quiet],job.created_at]);
+            [job.id,[...quiet],job.created_at,olderOnly]);
         continuing.push(...ok.rows.map(r=>r.source_id));
       }
       // Isolate bad receipts without changing grants or erasing prior watermarks.
