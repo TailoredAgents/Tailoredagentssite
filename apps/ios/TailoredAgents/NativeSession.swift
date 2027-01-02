@@ -82,6 +82,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     private var fixtureConnected = false
     private var fixtureDecision: String?
     private var fixtureAnswer: String?
+    private var fixtureMeetingRead = false
     #endif
     var preview: Bool { mock }
     // Shared by all entry points in this sign-in. Never retry a decision after a lost response.
@@ -128,6 +129,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         fixtureConnected = false
         fixtureDecision = nil
         fixtureAnswer = nil
+        fixtureMeetingRead = false
         #endif
         reviewSubmissions.removeAll()
         let hadIdentity = person != nil
@@ -234,6 +236,16 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         guard let url = parts.url else { throw DeskError.denied }
         #if DEBUG
         if mock {
+            if url.path == "/api/meetings", body == nil,
+               ProcessInfo.processInfo.arguments.contains("-fictional-meetings") {
+                let sample = "00000000-0000-4000-8000-000000000071"
+                if let id = parts.queryItems?.first(where: { $0.name == "id" })?.value {
+                    guard id == sample, !fixtureMeetingRead else { throw DeskError.denied }
+                    fixtureMeetingRead = true
+                    return Data(#"{"id":"\#(sample)","workspace_id":"demo","owner_user_id":"owner","owner_name":"Taylor","visibility":"team","title":"Sample intake","created_at":"2027-01-01T12:00:00Z","expires_at":"2099-01-01T00:00:00Z","status":"review","review_notes":"Check sample timing.","error_code":"partial_transcript","findings":{"summary":"Discussed timing.","findings":[{"category":"commitment","detail":"Review on Tuesday","basis":"stated","evidence":"Tuesday works for me."}]}}"#.utf8)
+                }
+                return Data(#"{"items":[{"id":"\#(sample)","title":"Sample intake","created_at":"2027-01-01T12:00:00Z","status":"review","error_code":"partial_transcript"}],"hasMore":false,"page":1}"#.utf8)
+            }
             if ProcessInfo.processInfo.arguments.contains("-fictional-requests") {
                 let sampleID = "00000000-0000-4000-8000-000000000010"
                 if url.path == "/api/assistant/work", body == nil {

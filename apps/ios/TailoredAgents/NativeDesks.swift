@@ -238,6 +238,7 @@ struct ModulePage: View {
     @State private var search = ""
     @State private var day = Date()
     @State private var span = "week"
+    @State private var meeting: UUID?
     private var path: String { slug == "agreements" ? "/dashboard/finance/agreements" : "/dashboard/" + slug }
     private var dateKey: String {
         let formatter = DateFormatter()
@@ -249,16 +250,7 @@ struct ModulePage: View {
     var body: some View {
         DeskPage(title: title) {
             if slug == "meetings" {
-                Resource(path: "/api/meetings", query: [.init(name: "q", value: String(search.prefix(120)))], fallback: "/dashboard/meetings") { (data: MeetingList) in
-                    if data.items.isEmpty { Text("No matching meetings") }
-                    ForEach(data.items) { meeting in
-                        VStack(alignment: .leading) {
-                            Text(meeting.title).font(.headline)
-                            Text(meeting.status.readable + " · " + meeting.created_at.when)
-                            Jump(title: "Notes and recording review", path: "/dashboard/meetings/" + meeting.id)
-                        }.panel()
-                    }
-                }
+                MeetingDirectory(search: search, selection: $meeting)
             } else {
                 if slug == "calendar" {
                     DatePicker("Eastern date", selection: $day, displayedComponents: .date)
@@ -273,5 +265,6 @@ struct ModulePage: View {
             }
             Jump(title: "Full " + title, path: path)
         }.searchable(text: $search)
+        .navigationDestination(item: $meeting) { id in MeetingDetail(id: id) }
     }
 }

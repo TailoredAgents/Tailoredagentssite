@@ -19,7 +19,7 @@ for filename in ['AppDelegate.swift', 'AppPolicy.swift', 'WorkspaceController.sw
                  'WebScreenController.swift', 'AttachmentStore.swift', 'PushCoordinator.swift',
                  'NativeContracts.swift', 'NativeSession.swift', 'NativeWorkspace.swift', 'NativeVision.swift',
                  'VisionAccess.swift', 'VisionLibrary.swift', 'ReviewContract.swift', 'VisionReview.swift', 'TeamContracts.swift', 'TeamWork.swift', 'PrivateRequests.swift', 'VoiceRoom.swift', 'VisionSignal.swift', 'VisionVoice.swift', 'VisionArtwork.swift',
-                 'NativeFiles.swift', 'NativeDictation.swift', 'NativeDesks.swift', 'Fixtures.swift', 'Push.entitlements', 'Info.plist', 'Assets.xcassets']:
+                 'NativeFiles.swift', 'NativeDictation.swift', 'NativeDesks.swift', 'NativeMeetings.swift', 'Fixtures.swift', 'Push.entitlements', 'Info.plist', 'Assets.xcassets']:
     file_type = 'sourcecode.swift' if filename.endswith('.swift') else (
         'folder.assetcatalog' if filename.endswith('.xcassets') else 'text.plist.xml')
     ref = add(filename, {'isa': 'PBXFileReference', 'lastKnownFileType': file_type,

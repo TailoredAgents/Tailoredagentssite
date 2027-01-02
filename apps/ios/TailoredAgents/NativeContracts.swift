@@ -234,6 +234,57 @@ struct SocialFeed: Decodable {
     }
 }
 struct MeetingList: Decodable {
-    struct Meeting: Decodable, Identifiable { let id, title, status, created_at: String }
+    struct Meeting: Decodable, Identifiable {
+        let id: UUID
+        let title, status, created_at: String
+        let error_code: String?
+    }
     let items: [Meeting]
+    let hasMore: Bool
+    let page: Int
+}
+
+struct MeetingNotes: Decodable {
+    struct Analysis: Decodable {
+        struct Finding: Decodable {
+            let category, detail, evidence, basis: String
+            var label: String {
+                switch basis {
+                case "stated": evidence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Unverified" : "Stated"
+                case "suggestion": "Suggestion"
+                default: "Unverified"
+                }
+            }
+        }
+        let summary: String
+        let findings: [Finding]
+    }
+    let id: UUID
+    let workspace_id, owner_user_id, owner_name, visibility: String
+    let title, created_at, expires_at, status, review_notes: String
+    let error_code: String?
+    let findings: Analysis?
+
+    // The authenticated GET checks active membership and visibility. Check the returned
+    // identity and lifetime again before showing anything, including the title.
+    var expiry: Date? {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: expires_at) ?? ISO8601DateFormatter().date(from: expires_at)
+    }
+    func visible(requested: UUID, user: String, workspace: String, now: Date = Date()) -> Bool {
+        guard id == requested, workspace_id == workspace, !workspace.isEmpty, !user.isEmpty,
+              let expiry, expiry > now, status != "deleting", status != "deleted" else { return false }
+        return visibility == "team" || (visibility == "private" && owner_user_id == user)
+    }
+
+    static func caution(_ error: String?) -> String? {
+        switch error {
+        case nil: nil
+        case "partial_transcript": "Partial transcript. Findings cover only the speech that was recognized."
+        case "no_speech": "No speech was recognized. Review the recording before relying on these notes."
+        case "empty_audio": "Transcription needs review."
+        default: "Processing needs review. Check the meeting in the dashboard for details."
+        }
+    }
 }

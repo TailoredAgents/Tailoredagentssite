@@ -442,6 +442,24 @@
 			<key>fileRef</key>
 			<string>21361330423B76F7C777DBDE</string>
 		</dict>
+		<key>B8C41940E8F5F879EF39A226</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>NativeMeetings.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>A6C79878F3F74DC96146C568</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>B8C41940E8F5F879EF39A226</string>
+		</dict>
 		<key>E1AA44D6D7E3EABF9F01ACBB</key>
 		<dict>
 			<key>isa</key>
@@ -548,6 +566,7 @@
 				<string>88A8701101B26C6A9F57F73D</string>
 				<string>C6650571ACADCCCCE628CD81</string>
 				<string>21361330423B76F7C777DBDE</string>
+				<string>B8C41940E8F5F879EF39A226</string>
 				<string>E1AA44D6D7E3EABF9F01ACBB</string>
 				<string>3D87A60C828193504A9ADAAA</string>
 				<string>9AC3B5AD93CBC0305C62F78F</string>
@@ -631,6 +650,7 @@
 				<string>172AEC5CDA87D7A331D183D1</string>
 				<string>B7859B88F9CDD6FA233A7322</string>
 				<string>09007AAD85FB924FBC3E1D9C</string>
+				<string>A6C79878F3F74DC96146C568</string>
 				<string>86B95FF4CB79A098E0798DA4</string>
 			</array>
 			<key>runOnlyForDeploymentPostprocessing</key>

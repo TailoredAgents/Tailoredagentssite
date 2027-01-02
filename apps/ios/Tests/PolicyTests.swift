@@ -2,7 +2,33 @@ import Foundation
 
 @main
 enum PolicyTests {
+    static func meetingChecks() {
+        let id = UUID()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let source = #"{"id":"\#(id)","title":"Demo","workspace_id":"alpha","visibility":"private","owner_user_id":"one","owner_name":"Sample","created_at":"2027-01-01T12:00:00Z","expires_at":"2030-01-01T00:00:00.000Z","status":"review","review_notes":"Check dates","error_code":"partial_transcript","findings":{"summary":"Draft","findings":[{"category":"commitment","detail":"A","basis":"stated","evidence":"Quote"},{"category":"tool","detail":"B","basis":"suggestion","evidence":""},{"category":"person","detail":"C","basis":"stated","evidence":" "}]}}"#
+        func decode(_ text: String) -> MeetingNotes {
+            try! JSONDecoder().decode(MeetingNotes.self, from: Data(text.utf8))
+        }
+        let item = decode(source)
+        precondition(item.visible(requested: id, user: "one", workspace: "alpha", now: now))
+        precondition(!item.visible(requested: id, user: "two", workspace: "alpha", now: now))
+        precondition(!item.visible(requested: id, user: "one", workspace: "beta", now: now))
+        precondition(!item.visible(requested: UUID(), user: "one", workspace: "alpha", now: now))
+        precondition(!item.visible(requested: id, user: "one", workspace: "alpha", now: item.expiry!))
+        for (key, value) in [("private","other"), ("review\"","deleted\""), ("2030-01-01","bad")] {
+            let invalid = decode(source.replacingOccurrences(of: key, with: value))
+            precondition(!invalid.visible(requested: id, user: "one", workspace: "alpha", now: now))
+        }
+        let team = decode(source.replacingOccurrences(of: "private", with: "team"))
+        precondition(team.visible(requested: id, user: "two", workspace: "alpha", now: now))
+        precondition(!team.visible(requested: id, user: "two", workspace: "beta", now: now))
+        precondition(item.findings?.findings.map(\.label) == ["Stated","Suggestion","Unverified"])
+        precondition(MeetingNotes.caution(item.error_code)?.contains("Partial transcript") == true)
+        precondition(MeetingNotes.caution("no_speech") != nil && MeetingNotes.caution(nil) == nil)
+        print("Meeting visibility, expiration and evidence checks passed.")
+    }
     static func main() {
+        meetingChecks()
         ReviewTests.run()
         TeamTests.run()
         precondition(AppTab.allCases.first == .dashboard && AppTab.dashboard.rawValue == 0)

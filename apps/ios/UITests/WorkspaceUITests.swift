@@ -41,6 +41,32 @@ final class WorkspaceUITests: XCTestCase {
     }
 
     @MainActor
+    func testMeetingNotesAndRevokedAccess() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace", "-fictional-meetings"]
+        app.launch()
+        for identifier in ["desk-More", "module-meetings", "meeting-00000000-0000-4000-8000-000000000071"] {
+            let control = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 12), identifier)
+            control.tap()
+        }
+        XCTAssertTrue(app.staticTexts["Check sample timing."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Shared with team"].exists)
+        XCTAssertTrue(app.staticTexts["Partial transcript. Findings cover only the speech that was recognized."].exists)
+        let evidence = app.descendants(matching: .any).matching(identifier: "meeting-evidence-0").firstMatch
+        for _ in 0..<3 where !evidence.exists || !evidence.isHittable { app.swipeUp() }
+        XCTAssertTrue(evidence.exists && evidence.isHittable)
+        evidence.tap()
+        XCTAssertTrue(app.staticTexts["Tuesday works for me."].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Refresh meeting"].tap()
+        XCTAssertTrue(app.staticTexts["Meeting unavailable. Refresh to check access and retention."].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Check sample timing."].exists)
+        XCTAssertFalse(app.staticTexts["Tuesday works for me."].exists)
+        XCTAssertFalse(app.webViews.firstMatch.exists && app.webViews.firstMatch.isHittable)
+    }
+
+    @MainActor
     func testNativeWorkspaceLaunch() throws {
         continueAfterFailure = false
         let app = XCUIApplication()

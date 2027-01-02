@@ -25,7 +25,8 @@ enum Fixtures {
                 #"{"configured":true,"viewer":false,"voiceConversation":true,"connection":{"mode":"review","paused":false},"threads":[{"id":"00000000-0000-4000-8000-000000000001","title":"Meeting brief"}],"turns":[{"id":"one","user_message":"Prepare my agenda","assistant_message":"Discuss intake.","status":"completed"}],"hasMore":false,"historyLimited":false}"#
         case "/api/intelligence":
             json = #"{"count":1,"settings":{"minimum_score":80},"items":[{"id":"post","source_name":"Example Group","original_text":"Can someone help with intake?","qualification_status":"completed","status":"new","contact_blocked":false,"qualification":{"category":"ai_automation","title":"Intake automation","evidence":"help with intake"},"score":85,"receipts":[]}]}"#
-        case "/api/assistant/documents", "/api/meetings": json = #"{"items":[]}"#
+        case "/api/assistant/documents": json = #"{"items":[]}"#
+        case "/api/meetings": json = #"{"items":[],"page":1,"hasMore":false}"#
         default: throw DeskError.denied
         }
         return Data(json.utf8)
