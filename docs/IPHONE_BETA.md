@@ -2,11 +2,43 @@
 
 January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build guide](../apps/ios/README.md)
 
+## Build 5 · Vision voice and internal artwork
+
+Use build 5 for a combined beta. Build 4 remains a separate navigation-only option at [6270dd8](https://github.com/TailoredAgents/Tailoredagentssite/commit/6270dd8) with [device build](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53219872469) and [three simulator checks](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53219872421) passed. Both builds need owner signing before installation. The illustration is compiled only in Debug or with `TA_INTERNAL`. Default Release retains the plain V. The ring and audio controls work with either design.
+
+**Verified source [3be6183](https://github.com/TailoredAgents/Tailoredagentssite/commit/3be6183).** The [device build and policy checks](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53223519277) passed. Inspection confirmed 1.1.0 (5), the workspace bundle, voice playback and the absence of a provisioning profile, signature and debug test controls. [Four simulator checks](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53223519282) passed on iPhone 17 Pro, iOS 26.5. They exercised native launch, navigation geometry, Mail return and form retention, role-based screens, background restoration, sign-out, speech interruption, system speech mixer output and fallback for missing audio. The public sign-in tests did not submit credentials. The signed-in navigation tests used fictional identities. The system speech check measured the mixer signal, without judging how it sounds. The synthetic two-turn policy check did not invoke a live assistant.
+
+### On the signing Mac
+
+After authorization, check the current train for an unused build number. With the existing signing identity, team and provisioning settings for `com.tailoredagents.workspace`, use the signed Release archive process that worked for build 3. Add `TA_INTERNAL_FLAGS=TA_INTERNAL` to the **internal** archive command for 1.1.0 (5). Pass this as an Xcode build setting. Run the following from the repository root with the existing local signing configuration.
+
+```sh
+xcodebuild -project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath "$HOME/Library/Developer/Xcode/Archives/TailoredAgents-1.1.0-5.xcarchive" \
+  TA_INTERNAL_FLAGS=TA_INTERNAL archive
+```
+
+Supply the Mac’s existing approved signing settings locally. Stop if unavailable or the archive path is already occupied. Do not enable provisioning updates. Inspect build settings for `TA_INTERNAL`, confirm the correct bundle, team, signature, UUIDs, entitlements and unused version. Follow the authorized internal distribution steps below for **build 5**. Use TestFlight Internal Only with the existing TA group, never Edith. Leave the flag unset in any public configuration.
+
+### On the phone
+
+1. Repeat the navigation and privacy checks below for build 5. Verify the center portrait has a visible forehead gem and the accessible Vision label. Open Vision and tap the larger artwork for a new conversation, or use the waveform in an existing chat.
+2. Use fictional data only. Read an existing completed reply with **Read reply**. Listen for pauses. The ring should contract through silence, expand with sound and settle at completion. Tap the ring or **Stop speaking** to interrupt. No microphone permission is needed for playback. Repeat with Reduce Motion, VoiceOver, the keyboard up, a headset disconnect, app switch, lock and sign-out. No previous audio should resume.
+3. Tap the microphone explicitly. Review the on-device transcript, add it to the draft or discard it. Check a denied permission and a failed audio route leave typing and reading available. Do not send a live request for testing. Test a two-turn exchange only against a separately authorized isolated fixture. With **Read new replies aloud** enabled, only the current request’s completed response may play. Verify stopping playback leaves the thread intact. Stopping a pending server request requires confirmation and cannot undo an action already underway.
+4. Release excludes debug accounts and test samples. Simulator tests use a local amplitude-modulated signal for interruption and a fictional sentence for the device voice check. Hardware audio, the installed voice, successful real login, live model quality and production response time require separate observation.
+
+### Voice boundary
+
+Vision uses the existing on-device dictation tap, the same conversation IDs and explicit send confirmation. System speech buffers feed an in-memory player and an [output tap](https://developer.apple.com/documentation/avfaudio/avaudionode/). Input and playback levels use separate short-lived RMS envelopes with fast attack and slower release. Listening and speaking have measured energy. Thinking is state-driven. Reduce Motion freezes the ring. No audio upload, persistent audio or new model route was added.
+
+EDITH’s continuous live conversation uses a separate real-time audio transport. Vision’s existing chat endpoint accepts text and returns turn state. For lower latency, a separately reviewed server change could stream updates for the caller’s own authorized turn with cancellation and reconnect by request ID. Keep the current session, grant checks and budgets. Continuous duplex voice would also need an approved audio transport and explicit consent. No such service is activated by this work.
+
 ## Build 4 handoff
 
 Austin reported a physical installation after his internal invitation on January 1. The installed app opened the Vision and Mail tab bar, consistent with the older shell. The exact installed build was not read from the phone. The corrected build requires a new signed archive.
 
-1. Use the verified source below on the authorized Mac. Check the current TestFlight train before archiving, and stop if 1.1.0 (4) has already been used. Open `apps/ios/TailoredAgents.xcodeproj`, scheme `TailoredAgents`, Release, Any iOS Device. Use the existing team for `com.tailoredagents.workspace`, Apple ID `6855269916`. Leave Edith, credentials, capabilities and push untouched.
+1. Use source `6270dd8` only for the navigation-only build on the authorized Mac. Check the current TestFlight train before archiving, and stop if 1.1.0 (4) has already been used. Open `apps/ios/TailoredAgents.xcodeproj`, scheme `TailoredAgents`, Release, Any iOS Device. Use the existing team for `com.tailoredagents.workspace`, Apple ID `6855269916`. Leave Edith, credentials, capabilities and push untouched.
 2. Verify the signature, version, provisioning, dSYM UUIDs and SDK on the new archive. With separate upload authorization, choose **TestFlight Internal Only** in Organizer. After processing and compliance checks, verify build 4 is available to Austin’s existing group. No new invitations or public submission are needed for this check.
 3. Save unsent work before updating. Confirm **Tailored Agents 1.1.0 (4)** in TestFlight. Stop if the phone would remove an existing installation. Build 3 retains the old launch experience.
 
