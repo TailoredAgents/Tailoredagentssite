@@ -62,7 +62,7 @@ for config in ['Debug', 'Release']:
             'PRODUCT_NAME': '$(TARGET_NAME)', 'PRODUCT_BUNDLE_IDENTIFIER': 'com.tailoredagents.workspace',
             'INFOPLIST_FILE': 'TailoredAgents/Info.plist', 'GENERATE_INFOPLIST_FILE': 'NO',
             'ASSETCATALOG_COMPILER_APPICON_NAME': 'AppIcon', 'CODE_SIGN_STYLE': 'Automatic',
-            'CURRENT_PROJECT_VERSION': '6', 'MARKETING_VERSION': '1.1.0',
+            'CURRENT_PROJECT_VERSION': '7', 'MARKETING_VERSION': '1.1.0',
             'TA_APNS_ENVIRONMENT': 'disabled',
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS': '$(inherited) $(TA_INTERNAL_FLAGS)',
             'TARGETED_DEVICE_FAMILY': '1', 'SUPPORTED_PLATFORMS': 'iphoneos iphonesimulator',

@@ -592,7 +592,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>6</string>
+				<string>7</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
@@ -665,7 +665,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>6</string>
+				<string>7</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
