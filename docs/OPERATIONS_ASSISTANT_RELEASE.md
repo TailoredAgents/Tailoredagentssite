@@ -2,6 +2,14 @@
 
 November 10, 2026. Recommendations 1–5 are implemented in the repository and locally verified. Production activation is partial: independent sign-out-surviving access and enhanced email require the separately deployed Mail service. Native push requires Apple enrollment/signing/device acceptance. Do not mark those gates complete based on the website deploy.
 
+## January 1, 2027 · iPhone conversation capability
+
+The iPhone client requires an explicit start and sends one transcript at a time to the existing authenticated chat route. Voice uses the same thread history, grant, shared chat rate limit, model ledger and allowance. Audio stays on the phone. The server accepts no attachments or action options on a voice turn, omits tools and refuses unexpected function output. The reply is saved in chat. Action requests require a separate regular chat submission. No new grant, migration, provider, model or budget is required.
+
+Deploy the chat handler and runner together. Older clients ignore the optional capability and clients on an older server keep typing, dictation and read-aloud. Keep the same request identifier when checking a lost response. An interrupted request may already have reached the provider. Preserve receipts. For rollback, withdraw the capability first and let the existing worker settle in-flight turns.
+
+The local mobile suite covers a fictional authenticated two-turn correction with simulated storage, grant and provider responses. Check the [iPhone acceptance list](IPHONE_BETA.md) separately for signed-device audio, role isolation and latency. No live conversation or model acceptance follows from the fixture.
+
 ## Shipped code
 
 | Area | Commit | Evidence and current limit |

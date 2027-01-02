@@ -11,6 +11,7 @@ import type {Principal} from './oauth';
 import {AssistantError} from './config';
 import {routinePolicy} from './routine-policy';
 import {asAssistant} from './access';
+import {answerVoiceTurn} from './voice-conversation';
 import {beginChatTurn,chatHistory,assertTurnActive,finishChatTurn,recordChatActivity} from './chat-store';
 import {requestChatResponse,type ChatResponse} from './chat-provider';
 import {nativeModelTools,researchModelTool,discoverNativeTools,invokeNativeTool} from './chat-tools';
@@ -34,7 +35,7 @@ Use document tools for employee uploads and generated work. Read cited chunks be
 Use published company knowledge for company policies, service descriptions and procedures. Search and read the relevant source version; cite its URL and review date. Current approved guidance takes precedence over old conversational recollections. Flag stale or conflicting guidance and ask for confirmation. Drafts are not published facts; only the employee can publish. Current private notes supersede older remembered preferences; forgotten notes must not be restored from history without an explicit employee request.
 For an independent review, comparison or draft, use consult_specialist when requested or when a substantive decision warrants a second opinion. Skip it for everyday replies. A specialist is a separate AI with only the supplied brief, never a human teammate. Minimize the evidence, check its findings yourself, disclose uncertainty, and never report a review without its result.
 Use only available tools. External app control requires a configured connection; public web access is not account access. Do not claim calendar notifications were sent without receipts. Explain blockers. Use concise paragraphs and bullets, with real source links. You cannot change your own permissions or allowance. Start with Sol low. Before substantial planning or analysis, use adjust_reasoning to select Sol medium or high; lower it for routine steps. Astra is only for exceptional analytical complexity unresolved after a Sol high attempt. Missing information, permission errors, and failed tools are not reasons to escalate. Keep the conversation natural: briefly explain meaningful progress, not internal budgets or implementation details.`;
-export type ChatEngine={input:unknown[];instructions:string;step:number;profile?:ModelProfile;routeChanges?:number;response?:ChatResponse;sources?:{title:string;url:string}[];waitingCallId?:string;memoryStamp?:string};
+export type ChatEngine={voiceOnly?:boolean;input:unknown[];instructions:string;step:number;profile?:ModelProfile;routeChanges?:number;response?:ChatResponse;sources?:{title:string;url:string}[];waitingCallId?:string;memoryStamp?:string};
 function responseSources(response:ChatResponse){
  return response.output.filter(o=>o.type==='message').flatMap(o=>o.content??[]).flatMap(c=>Array.isArray(c.annotations)?c.annotations:[]).flatMap((a:Record<string,unknown>)=>{
   if(a.type!=='url_citation'||typeof a.url!=='string')return [];
@@ -44,6 +45,11 @@ function responseSources(response:ChatResponse){
 export async function advanceVisionTurn(vision:VisionSession,p:Principal,threadId:string,id:string,token:string,state:ChatEngine|null){
  try{
   await assertTurnActive(p,id);
+  // Voice checkpoints carry the normal step ceiling so older workers stop before tool selection.
+  if(state?.voiceOnly) {
+   await answerVoiceTurn(p,threadId,id);
+   return;
+  }
   if(!state)state={input:await chatHistory(p,threadId),step:0,instructions:CHAT_INSTRUCTIONS};
   const currentMemories=p.scopes.includes('memory:read')?await searchMemories(p):{items:[]};
   const personal=p.scopes.includes('memory:read')?await replyStyle(p.context):null;

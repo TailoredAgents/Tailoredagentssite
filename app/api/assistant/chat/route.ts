@@ -63,6 +63,12 @@ export async function POST(request:Request){return endpoint(async()=>{
   if(await submitBrief(await nativePrincipal(context,sessionId),{threadId,requestId,leadId,sources,message,replaces}))
    after(()=>runBrief(requestId));
  }
+ if(v.operation==='voice'){
+  await cardRateLimit('assistant:chat',context.user.id,6,60);
+  const p=await nativePrincipal(context,sessionId);
+  if(await beginChatTurn(p,v.threadId,v.requestId,v.message,undefined,[],true,undefined,undefined,true))
+   after(()=>runAssistantWorker(v.requestId,1).then(()=>undefined));
+ }
  if(v.operation==='send'){
   await cardRateLimit('assistant:chat',context.user.id,6,60);
   const p=await nativePrincipal(context,sessionId);
