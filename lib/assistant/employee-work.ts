@@ -68,7 +68,8 @@ async function snapshot(p:Principal,turnId:string|undefined,view:View){
   JOIN assistant_chat_threads h ON h.id=t.thread_id
   WHERE h.workspace_id=$1 AND h.user_id=$2 AND t.grant_id=$3 AND t.id=$4
    AND t.routine_id IS NULL AND t.routine_run_key IS NULL AND t.status IN ('running','queued')
-   AND NOT coalesce(t.engine_state ?| array['brief','voiceOnly'],false)`,params)).rowCount)
+   AND NOT coalesce(t.engine_state ? 'brief',false)
+   AND (NOT coalesce(t.engine_state ? 'voiceOnly',false) OR t.engine_state->>'voiceAgent'='true')`,params)).rowCount)
   throw new AssistantError('private_work','Open your own Vision chat to check work.',403);
 
  const recent=view==='recent';
@@ -90,7 +91,8 @@ async function snapshot(p:Principal,turnId:string|undefined,view:View){
     (x.id=t.waiting_action_id) DESC,x.created_at DESC,x.id LIMIT 1
   ) a ON true
   WHERE h.workspace_id=$1 AND h.user_id=$2 AND t.grant_id=$3 AND t.id<>$4
-   AND t.routine_id IS NULL AND t.routine_run_key IS NULL AND NOT coalesce(t.engine_state ?| array['brief','voiceOnly'],false)
+   AND t.routine_id IS NULL AND t.routine_run_key IS NULL AND NOT coalesce(t.engine_state ? 'brief',false)
+   AND (NOT coalesce(t.engine_state ? 'voiceOnly',false) OR t.engine_state->>'voiceAgent'='true')
    AND (CASE WHEN $5 THEN t.finished_at>=now()-interval '7 days'
      AND (t.status IN ('failed','interrupted') OR (t.status='completed' AND (a.id IS NOT NULL OR t.work_plan<>'[]'::jsonb)))
     ELSE t.status IN ('outcome_unknown','blocked','waiting_input','waiting','paused','queued','running') END)

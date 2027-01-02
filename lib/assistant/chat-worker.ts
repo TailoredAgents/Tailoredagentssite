@@ -19,11 +19,11 @@ export async function advanceReviewedWork(c:DashboardContext,actionId:string){
  for(const row of rows)await runAssistantWorker(row.id,30);
 }
 export async function enqueueDueRoutine(){return enqueueRoutineWork();}
-export async function runAssistantWorker(turnId?:string,limit=1){
+export async function runAssistantWorker(turnId?:string,limit=1,interactiveVoice=false){
  if(!turnId)await processDocuments(1);
  if(process.env.ASSISTANT_CHAT_ENABLED==='false'||process.env.OPERATIONS_ASSISTANT_ENABLED==='false')return {checked:0,failed:0,more:false};
  if(!turnId)await checkBookingWatches().catch(()=>console.error('appointment_watch_check_unavailable'));
- await wakeReviewedAssignments();
+ if(!interactiveVoice)await wakeReviewedAssignments();
  if(!turnId)for(let i=0;i<5;i++)if(!await enqueueDueRoutine())break;
  let checked=0,failed=0;const until=Date.now()+145000;
  // Leave room for a full 60-second provider request within the worker deadline.
@@ -43,6 +43,8 @@ export async function runAssistantWorker(turnId?:string,limit=1){
   if(['failed','outcome_unknown'].includes(status))failed++;
  }
  }finally{vision.close();}
+ // A targeted voice request must not wait on unrelated notification queues.
+ if(interactiveVoice)return {checked,failed,more:false};
  const more=!!(await getDatabasePool().query("SELECT id FROM assistant_responses_turns WHERE status IN ('queued','running') AND (lease_until IS NULL OR lease_until<now()) LIMIT 1")).rowCount;
  const notifications=await runBookingNotificationWorker();
  const employeeNotifications=await runEmployeeNotificationWorker();

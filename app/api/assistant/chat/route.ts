@@ -64,6 +64,19 @@ export async function POST(request:Request){return endpoint(async()=>{
   if(await submitBrief(await nativePrincipal(context,sessionId),{threadId,requestId,leadId,sources,message,replaces}))
    after(()=>runBrief(requestId));
  }
+ if(v.operation==='voiceAgent'){
+  await cardRateLimit('assistant:chat',context.user.id,6,60);
+  const p=await nativePrincipal(context,sessionId);
+  if(await beginChatTurn(p,v.threadId,v.requestId,v.message,undefined,[],true,undefined,undefined,'agent')){
+   // Start before assembling the dashboard. Reuse the same promise after a bounded
+   // wait so a slow turn continues without a second claim, action or provider call.
+   const work=runAssistantWorker(v.requestId,30,true).then(()=>undefined);
+   after(()=>work);
+   let timer:ReturnType<typeof setTimeout>|undefined;
+   try{await Promise.race([work,new Promise<void>(resolve=>{timer=setTimeout(resolve,8000);})]);}
+   finally{clearTimeout(timer);}
+  }
+ }
  if(v.operation==='voice'){
   await cardRateLimit('assistant:chat',context.user.id,6,60);
   const p=await nativePrincipal(context,sessionId);

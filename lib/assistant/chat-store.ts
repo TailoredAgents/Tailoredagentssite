@@ -22,6 +22,11 @@ import {briefsEnabled,briefHistory} from './lead-brief';
 import {workCostSchema,WORK_MAX_STEPS} from './assignment-contract';
 
 export const NATIVE_CLIENT='ta_native_dashboard';
+function voiceAgentAvailable(p:Principal|null){
+ return !!p&&p.context.role!=='viewer'&&!p.writesPaused&&p.scopes.includes('operations:read')&&
+  process.env.ASSISTANT_VOICE_AGENT_ENABLED==='true'&&!!process.env.OPENAI_API_KEY?.trim()&&
+  process.env.ASSISTANT_CHAT_ENABLED!=='false'&&process.env.OPERATIONS_ASSISTANT_ENABLED!=='false';
+}
 const owner=(c:DashboardContext)=>[c.workspace.id,c.user.id];
 const unavailable=()=>new AssistantError('not_found','This conversation is unavailable.',404);
 export async function nativePrincipal(c:DashboardContext,sessionId:string):Promise<Principal>{
@@ -110,16 +115,18 @@ export async function chatState(c:DashboardContext,sessionId:string,threadId?:st
  const analysisContext=pilot&&process.env.TA_AGENT_ANALYSIS_ENABLED==='true'?{redirect:redirect||undefined,reviewReplies:pilot.reviewReplies,prospects:pilot.prospects,style:pilot.style,followUp:pilot.followUp,privateWork:pilot.privateWork,meetingId:pilot.id,parent:last?.id??null}:undefined;
  const briefs=threadId&&connection?await briefHistory(connection,threadId):[];
  const handoffs=threadId&&connection?await teamHistory(connection,threadId):[];
- return {voiceConversation:!!connection&&!connection.writesPaused&&c.role!=='viewer'&&!analysisContext&&!last?.managed,handoffs,teamEnabled:teamEnabled(),briefs,briefsEnabled:briefsEnabled(),analysisContext,responsibility,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
+ const voiceConversation=!!connection&&!connection.writesPaused&&c.role!=='viewer'&&!analysisContext&&!last?.managed;
+ return {voiceConversation,voiceAgent:voiceConversation&&voiceAgentAvailable(connection),handoffs,teamEnabled:teamEnabled(),briefs,briefsEnabled:briefsEnabled(),analysisContext,responsibility,meetingPilot:!threadId&&!analysisContext?pilot:undefined,uncapped:settings.rows[0]?.uncapped??false,modelUsage,numbers,memories:memories.items,routines:routines.items,notifications:notifications.items,threads:threads.rows.slice(0,100),hasMore:threads.rows.length>100,turns:turns.slice(0,100).reverse(),historyLimited:turns.length>100,
   backgroundAvailable:process.env.ASSISTANT_BACKGROUND_ENABLED==='true',dictationAvailable:process.env.ASSISTANT_DICTATION_ENABLED!=='false',
   connection:connection?{background:connection.authority==='background',expiresAt:connection.expiresAt.toISOString(),mode:connection.directActions?'direct':connection.scopes.includes('operations:write')?'review':'read',paused:connection.writesPaused,conversations:connection.scopes.includes('conversations:read'),meetings:connection.scopes.includes('meetings:read'),research:connection.scopes.includes('research:use'),sms:connection.scopes.includes('conversations:send'),email:connection.scopes.includes('mail:send'),calls:connection.scopes.includes('voice:send'),routines:connection.scopes.includes('routines:write'),notificationNumberId}:null,
   configured:(!!analysisContext||!!last?.managed||!!process.env.OPENAI_API_KEY?.trim())&&process.env.ASSISTANT_CHAT_ENABLED!=='false'&&process.env.OPERATIONS_ASSISTANT_ENABLED!=='false',
   monthlyLimit:Number(settings.rows[0]?.monthly_limit_micros??0)/1000000,monthlyUsed:Number(settings.rows[0]?.used??0)/1000000,canManageBudget:['owner','admin'].includes(c.role),viewer:c.role==='viewer'};
 }
-export async function beginChatTurn(p:Principal,threadId:string,id:string,message:string,maxCostDollars=1,fileIds:string[]=[],budgetManaged=false,meetingId?:string,analysis?:{parent:string|null;wake?:Wake;redirect?:boolean},voiceOnly=false){
+export async function beginChatTurn(p:Principal,threadId:string,id:string,message:string,maxCostDollars=1,fileIds:string[]=[],budgetManaged=false,meetingId?:string,analysis?:{parent:string|null;wake?:Wake;redirect?:boolean},voiceOnly:boolean|'agent'=false){
  workCostSchema.parse(maxCostDollars);
  return asAssistant(p,[],false,async fresh=>{
-  if(voiceOnly&&(fresh.writesPaused||fresh.context.role==='viewer'||fileIds.length||meetingId||analysis||!budgetManaged))
+  if(voiceOnly&&(fresh.writesPaused||fresh.context.role==='viewer'||fileIds.length||meetingId||analysis||!budgetManaged||
+   (voiceOnly==='agent'&&!voiceAgentAvailable(fresh))))
    throw new AssistantError('voice_unavailable','Voice conversation is unavailable for this account.',403);
   const db=await getDatabasePool().connect();
   try{
@@ -129,7 +136,7 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
    if(!thread||(await db.query('SELECT 1 FROM assistant_lead_briefs WHERE id=$1',[id])).rowCount)throw unavailable();
    if((await db.query('SELECT 1 FROM assistant_chat_turns t WHERE thread_id=$1 AND NOT EXISTS (SELECT 1 FROM assistant_owned_turns o WHERE o.id=t.id) LIMIT 1',[threadId])).rowCount)throw unavailable();
    const existing=(await db.query('SELECT thread_id,user_message,max_cost_micros,file_ids,budget_managed,engine_state FROM assistant_owned_turns WHERE id=$1',[id])).rows[0];
-   if(existing){if((existing.engine_state&&!!existing.engine_state.voiceOnly!==voiceOnly)||existing.engine_state?.parent!==analysis?.parent||existing.engine_state?.meetingId!==meetingId||existing.budget_managed!==budgetManaged||JSON.stringify(existing.file_ids)!==JSON.stringify(fileIds)||existing.thread_id!==threadId||existing.user_message!==message||Number(existing.max_cost_micros)!==Math.round(maxCostDollars*1000000))throw new AssistantError('conflict','This request identifier already belongs to another message.',409);await db.query('COMMIT');return false;}
+   if(existing){if((existing.engine_state&&(!!existing.engine_state.voiceOnly!==!!voiceOnly||!!existing.engine_state.voiceAgent!==(voiceOnly==='agent')))||existing.engine_state?.parent!==analysis?.parent||existing.engine_state?.meetingId!==meetingId||existing.budget_managed!==budgetManaged||JSON.stringify(existing.file_ids)!==JSON.stringify(fileIds)||existing.thread_id!==threadId||existing.user_message!==message||Number(existing.max_cost_micros)!==Math.round(maxCostDollars*1000000))throw new AssistantError('conflict','This request identifier already belongs to another message.',409);await db.query('COMMIT');return false;}
    if(thread.runtime_route!==(meetingId?runtimeName:'responses'))throw new AssistantError('new_thread','Start a new chat for another question.',409);
    if(analysis?.redirect){
     if(!meetingId||!analysis.parent||analysis.wake)throw unavailable();
@@ -151,7 +158,7 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
     throw new AssistantError('new_thread','Start a new chat for another question.',409);
    if(meetingId&&(fileIds.length||maxCostDollars!==1))throw new AssistantError('pilot_input','Ask one meeting question without attachments or custom limits.');
    await validateDocumentAttachments(fresh.context,fileIds,db);
-   await db.query("INSERT INTO assistant_chat_turns(id,thread_id,grant_id,user_message,status,max_cost_micros,file_ids,budget_managed,engine_state) VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8)",[id,threadId,p.grantId,message,Math.round(maxCostDollars*1000000),fileIds,budgetManaged,voiceOnly?{voiceOnly:true,step:WORK_MAX_STEPS,input:[],instructions:''}:meetingId?{runtime:runtimeName,meetingId,brief,parent:analysis?.parent}:null]);
+   await db.query("INSERT INTO assistant_chat_turns(id,thread_id,grant_id,user_message,status,max_cost_micros,file_ids,budget_managed,engine_state) VALUES($1,$2,$3,$4,'queued',$5,$6,$7,$8)",[id,threadId,p.grantId,message,Math.round(maxCostDollars*1000000),fileIds,budgetManaged,voiceOnly?{voiceOnly:true,...(voiceOnly==='agent'?{voiceAgent:true}:{}),step:WORK_MAX_STEPS,input:[],instructions:''}:meetingId?{runtime:runtimeName,meetingId,brief,parent:analysis?.parent}:null]);
    if(brief?.followUp)await registerCheck(db,fresh,threadId,id,brief.followUp);
    if(meetingId)await enqueueMeeting(db,fresh,id,meetingId,brief);
    if(fileIds.length)await db.query('INSERT INTO assistant_document_uses(document_id,turn_id) SELECT unnest($1::uuid[]),$2',[fileIds,id]);
@@ -161,11 +168,13 @@ export async function beginChatTurn(p:Principal,threadId:string,id:string,messag
  });
 }
 export async function assertTurnActive(p:Principal,id:string){
- await asAssistant(p,[],false,async()=>{
+ await asAssistant(p,[],false,async fresh=>{
   if(process.env.ASSISTANT_CHAT_ENABLED==='false')throw new AssistantError('paused','Dashboard chat is paused.',503);
   const lease=chatLease.getStore();
-  const r=await getDatabasePool().query(`SELECT t.id FROM assistant_owned_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE t.id=$1 AND t.grant_id=$2 AND c.workspace_id=$3 AND c.user_id=$4 AND t.status IN ('queued','running') AND (t.routine_id IS NULL OR EXISTS(SELECT 1 FROM assistant_routines r WHERE r.id=t.routine_id AND r.enabled AND r.grant_id=t.grant_id)) AND ($5::uuid IS NULL OR (t.lease_token=$5 AND t.lease_until>now()))`,[id,p.grantId,...owner(p.context),lease?.turnId===id?lease.token:null]);
+  const r=await getDatabasePool().query(`SELECT t.id,t.engine_state->>'voiceAgent' AS spoken FROM assistant_owned_turns t JOIN assistant_chat_threads c ON c.id=t.thread_id WHERE t.id=$1 AND t.grant_id=$2 AND c.workspace_id=$3 AND c.user_id=$4 AND t.status IN ('queued','running') AND (t.routine_id IS NULL OR EXISTS(SELECT 1 FROM assistant_routines r WHERE r.id=t.routine_id AND r.enabled AND r.grant_id=t.grant_id)) AND ($5::uuid IS NULL OR (t.lease_token=$5 AND t.lease_until>now()))`,[id,p.grantId,...owner(p.context),lease?.turnId===id?lease.token:null]);
   if(!r.rowCount)throw new AssistantError('stopped','This reply stopped. Check its activity before repeating work.',409);
+  if(r.rows[0]?.spoken==='true'&&!voiceAgentAvailable(fresh))
+   throw new AssistantError('voice_unavailable','Voice access changed. Refresh Vision.',403);
   await validateTurnDocumentAccess(p.context,id);
   await validateTurnKnowledgeAccess(p.context,id);
   await validateRoutineWork(p,id);

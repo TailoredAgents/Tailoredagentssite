@@ -192,6 +192,44 @@ test("initial phone access is authenticated, create-only and cannot request opti
   expect(voice.schedule).toHaveLength(0);
 });
 
+test("voiceAgent starts the scoped worker before the initial chat response and never changes access",async()=>{
+  vi.stubEnv("ASSISTANT_VOICE_AGENT_ENABLED","true");
+  vi.stubEnv("OPENAI_API_KEY","synthetic-never-sent");
+  const cookie=await login("member"),thread=crypto.randomUUID(),requestId=crypto.randomUUID();
+  const ask=(extra:Record<string,unknown>={},session=cookie)=>{
+    fixtures.headers=new Headers({cookie:session});
+    return submitChat(post("/api/assistant/chat",{operation:"voiceAgent",requestId,threadId:thread,message:"What are you working on?",...extra},session));
+  };
+  let saved:Record<string,unknown>|undefined,done=false;
+  voice.connect.mockClear();
+  voice.principal.mockImplementation((context:Principal["context"])=>({context,grantId:"fictional",scopes:["operations:read"],writesPaused:false}));
+  voice.db.mockImplementation((sql:string,values:unknown[]=[])=>{
+    if(sql.includes("SELECT runtime_route"))return {rows:[{runtime_route:"responses"}]};
+    if(sql.includes("SELECT thread_id,user_message"))return {rows:saved?[saved]:[]};
+    if(sql.includes("INSERT INTO assistant_chat_turns")){
+      const [id,thread_id,,user_message,max_cost_micros,file_ids,budget_managed,engine_state]=values;
+      expect(engine_state).toMatchObject({voiceAgent:true,voiceOnly:true,step:WORK_MAX_STEPS});
+      saved={id,thread_id,user_message,max_cost_micros,file_ids,budget_managed,engine_state};
+    }
+    return {rows:[],rowCount:0};
+  });
+  voice.worker.mockReset().mockImplementation(async(id:string,limit:number,interactive:boolean)=>{
+    expect([id,limit,interactive]).toEqual([requestId,30,true]);done=true;
+  });
+  voice.state.mockImplementation(()=>({turns:[{id:requestId,status:done?"completed":"queued"}]}));
+  expect((await ask({},"")).status).toBe(401);
+  expect((await ask({directActions:true})).status).toBe(400);
+  expect((await ask({grantId:"other"})).status).toBe(400);
+  expect(voice.worker).not.toHaveBeenCalled();
+  expect(await (await ask()).json()).toMatchObject({turns:[{id:requestId,status:"completed"}]});
+  await voice.schedule.shift()!();
+  expect((await ask()).status).toBe(200);
+  expect((await ask({message:"A changed request"})).status).toBe(409);
+  expect(voice.worker).toHaveBeenCalledTimes(1);
+  expect(voice.connect).not.toHaveBeenCalled();
+  active.clear();
+});
+
 test("voice uses one authenticated thread, without exposing any tools or crossing accounts", async () => {
   const thread = crypto.randomUUID();
   const ids = [crypto.randomUUID(), crypto.randomUUID()];

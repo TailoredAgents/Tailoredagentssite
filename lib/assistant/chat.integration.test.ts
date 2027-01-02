@@ -195,6 +195,58 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   expect((await chatState(member,session,target)).turns[0].assistant_message).toContain('on this connection (0)');
   expect(fetch).toHaveBeenCalledTimes(1);
  });
+ it('Voice agent uses scoped OpenClaw tools, conversation history and exact review even for direct grants',async()=>{
+  vi.stubEnv('ASSISTANT_VOICE_AGENT_ENABLED','true');
+  await saveChatBudget(owner,25);
+  const p=await connection('direct'),thread=randomUUID(),first=randomUUID(),second=randomUUID();
+  const model=[call('use_business_tool',{name:'get_my_work',arguments:'{}'}),answer('No work is waiting.'),
+    call('use_business_tool',{name:'save_goal',arguments:'{"title":"Fictional planning day"}'}),answer('Saved after your review.')];
+  const provider=vi.fn().mockImplementation(async()=>Response.json(model.shift()));vi.stubGlobal('fetch',provider);
+  const start=(id:string,message:string)=>beginChatTurn(p,thread,id,message,undefined,[],true,undefined,undefined,'agent');
+  await start(first,'Do I have anything waiting in my other chats?');
+  await runAssistantWorker(first,30,true);
+  const one=(await chatState(owner,'chat-session',thread)).turns[0];
+  expect(one.status,one.assistant_message).toBe('completed');
+  const payload=(i:number)=>JSON.parse(provider.mock.calls[i][1].body);
+  expect(payload(0).tools.map((t:{name:string})=>t.name)).toEqual(['find_business_tools','use_business_tool','update_work_plan','request_employee_input']);
+  expect(payload(0).instructions).toContain('Spoken assent is never approval');
+  expect(JSON.stringify(payload(1).input)).toContain('assignments');
+  const request='Then save a goal for my fictional planning day.';
+  await start(second,request);await runAssistantWorker(second,30,true);
+  expect(JSON.stringify(payload(2).input)).toContain('No work is waiting.');
+  const latest=(await chatState(owner,'chat-session',thread)).turns.at(-1)!;
+  expect(latest.status,latest.assistant_message).toBe('waiting');expect(latest.waiting_action_id).toBeTruthy();
+  const check=randomUUID();
+  await runChatTurn(p,check,randomUUID(),'Show my open assignments');
+  expect((await chatState(owner,'chat-session',check)).turns[0].assistant_message).toContain('?action='+latest.waiting_action_id);
+  expect((await listGoals(owner)).total).toBe(0);
+  expect(await start(second,request)).toBe(false);
+  await expect(beginChatTurn(p,thread,second,request,undefined,[],true,undefined,undefined,true)).rejects.toThrow();
+  await expect(reviewAction(other,latest.waiting_action_id!,'approve')).rejects.toThrow();
+  await reviewAction(owner,latest.waiting_action_id!,'approve');await runAssistantWorker(second,10);
+  expect((await listGoals(owner)).total).toBe(1);expect(provider).toHaveBeenCalledTimes(4);
+  expect((await chatState(owner,'chat-session',thread)).turns.at(-1)?.status).toBe('completed');
+ });
+ it('Voice agent remains read-only without write scopes and stops when revoked',async()=>{
+  await saveChatBudget(owner,25);
+  const p=await connection('read',false),thread=randomUUID(),id=randomUUID();
+  vi.stubEnv('ASSISTANT_VOICE_AGENT_ENABLED','false');
+  expect((await chatState(owner,'chat-session')).voiceAgent).toBe(false);
+  await expect(beginChatTurn(p,thread,id,'Show my Vision priorities',undefined,[],true,undefined,undefined,'agent')).rejects.toThrow();
+  vi.stubEnv('ASSISTANT_VOICE_AGENT_ENABLED','true');
+  expect(await chatState(owner,'chat-session')).toMatchObject({voiceConversation:true,voiceAgent:true,connection:{mode:'read'}});
+  await beginChatTurn(p,thread,id,'Show my Vision priorities',undefined,[],true,undefined,undefined,'agent');
+  await runAssistantWorker(id,5,true);expect(fetch).not.toHaveBeenCalled();
+  expect((await chatState(owner,'chat-session',thread)).turns.at(-1)?.assistant_message).toContain('Open Vision work');
+  const next=randomUUID();
+  await beginChatTurn(p,thread,next,'Save this goal',undefined,[],true,undefined,undefined,'agent');
+  await expect(invokeNativeTool(p,next,'save_goal','{"title":"Not allowed"}')).rejects.toThrow();
+  await manageConnection(owner,p.grantId,'revoke');
+  await runAssistantWorker(next,5,true);
+  expect(fetch).not.toHaveBeenCalled();expect((await listGoals(owner)).total).toBe(0);
+  expect((await pool.query('SELECT 1 FROM assistant_actions')).rowCount).toBe(0);
+  vi.stubEnv('ASSISTANT_VOICE_AGENT_ENABLED','false');
+ });
  it("Vision Outreach reconciles manual wrap-ups, a taken slot and a confirmation across both surfaces",async()=>{
   const number="+12125550170",account="AC"+"8".repeat(32),line=randomUUID(),sender=randomUUID();
   for(const [key,value] of Object.entries({TWILIO_ACCOUNT_SID:account,TWILIO_AUTH_TOKEN:"synthetic-token-".repeat(3),TWILIO_API_KEY_SID:"SK"+"8".repeat(32),TWILIO_API_KEY_SECRET:"synthetic-key-".repeat(3),TWILIO_PHONE_NUMBER:number,TWILIO_VOICE_ENABLED:"true",TWILIO_VOICE_APP_SID:"AP"+"8".repeat(32),TWILIO_SMS_ENABLED:"true"}))vi.stubEnv(key,value);

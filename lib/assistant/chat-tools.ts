@@ -55,9 +55,13 @@ export async function invokeNativeTool(p:Principal,turnId:string,name:string,arg
    return {data,observedAt:new Date().toISOString(),limits:'limits' in tool?tool.limits:''};
   }
   // Same parsed change in one turn always returns the same receipt, even if the model repeats it.
+  // Resolve modality from the durable turn, never from model arguments or the mode in a prompt.
+  const turn=await getDatabasePool().query(`SELECT engine_state->>'voiceOnly' AS spoken
+   FROM assistant_responses_turns WHERE id=$1 AND grant_id=$2 AND status IN ('queued','running')`,[turnId,fresh.grantId]);
+  if(!turn.rowCount)throw new AssistantError('stopped','This assignment stopped.',409);
   const key=`chat_${turnId}_${hash(canonical({name,input})).slice(0,40)}`;
   const receipt=name==='request_relationship_handoff'?await prepareFromTurn(fresh,turnId,input):
-   await (fresh.directActions&&!tool.reviewRequired&&name!=='update_relationship_handoff'?executeAction:prepareAction)(fresh,name,input,key);
+   await (turn.rows[0].spoken!=='true'&&fresh.directActions&&!tool.reviewRequired&&name!=='update_relationship_handoff'?executeAction:prepareAction)(fresh,name,input,key);
   await recordChatActivity(turnId,{label:'title' in tool?tool.title:name,status:receipt.status,reviewUrl:receipt.reviewUrl});
   if(['failed','running','outcome_unknown','cancelled'].includes(receipt.status))throw new AssistantError('action_stopped','This action did not confirm completion. Check its receipt before repeating work.',409);
   return receipt;
