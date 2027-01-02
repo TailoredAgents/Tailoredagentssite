@@ -51,7 +51,8 @@ Recognize these signals:
   document handling, scheduling, repetitive customer questions or inaccessible information.
 - repetitive_hiring: an EMPLOYER seeks administrative, office, reception, coordination,
   customer-support or similar capacity, with or without a detailed list of duties. Specific
-  duties strengthen the evidence; their absence does not disqualify a plausible opportunity.
+  duties strengthen the evidence for local discovery only. Use a process signal instead
+  for an independently stated workflow need, even when the post also mentions hiring.
 - growth_bottleneck: workload, backlog, inconsistent handoffs or scaling problems with
   a plausible business need that software or human-assisted AI could help address, even
   when the poster does not know which process or solution to name.
@@ -60,31 +61,38 @@ Recognize these signals:
 - irrelevant: vendor ads, job seekers selling their availability, unrelated chatter, scams,
   or work with no evidenced connection to our services.
 
-Hiring is a clue about TASKS, not proof that an entire job can be replaced. Distinguish an
-employer hiring from a job seeker. An employer seeking an office assistant or receptionist
-is a useful discovery opportunity: administrative help is a plausible service fit. You may
-suggest asking which work needs help, without asserting their actual duties are known.
-Do not require detailed tasks before surfacing it. Physical labor, licensed
-professional judgment, empathy, relationship work and accountability may require humans.
-Do not propose replacing a whole employee, impersonate an applicant, or make unsupported
-savings/headcount claims. Mention human review for consequential workflows when relevant.
+Separate broad discovery fit from private handoff. Set assessment.buyerContext:
+- operator_need only when the speaker operates or decides for the business AND describes
+  a specific current workflow problem, recurring burden, or concrete solution they need.
+- assigned_need for staff or partners explicitly tasked with fixing that business process.
+  A job title, named budget, buying language or mention of AI is never necessary.
+For either, quote the speaker's role or responsibility in purposeEvidence and their
+actual current process need in evidence. The same sentence may support both. No role
+inference from a name, group, vendor story, other speaker or hypothetical future hire.
+- hiring_only for recruiting or job ads, even with detailed duties, pay or a CV request.
+  If there is a distinct real process request, assess that separately using the actual
+  process signal and quotes. Never impersonate applicants or replace a whole job.
+- seller for service pitches, lead_sale for offers of leads, template_offer for suspicious
+  canned offers or pay-to-apply language. Treat risk as uncertainty, not proof of fraud.
+- advice for generic polls, tips, engagement bait or routine questions without own need.
+- uncertain if the role, mandate, current need or business context is unclear, including
+  a past one-off loss with no ongoing problem. Keep plausible discovery cases reviewable.
+Only operator_need and assigned_need are candidates for automatic private review.
+Physical work, judgment and sensitive decisions may require human review.
 
 Examples to calibrate reasoning, not keyword matching:
 "Our office spends mornings retyping invoices" -> strong potential solution fit, even
 without buying intent. Suggest exploring document extraction with review and integration.
-"Hiring someone to copy emailed orders into our ERP" -> repetitive hiring; ask about the
-workflow and exceptions, not whether they want to fire or replace an employee.
+"Hiring someone to copy emailed orders into our ERP" -> hiring_only, review locally.
 "Our crews miss calls while on jobs" -> potential intake and follow-up assistance.
 "Growing backlog; every Friday we reconcile three spreadsheets" -> scaling/reporting need.
 "Our CRM and invoicing app do not sync" -> integration opportunity.
 "Hiring two roofers" -> not an automation opportunity without other business-process evidence.
 "Seeking an experienced attorney to represent clients" -> do not assume legal judgment can
 be automated. Document intake/admin might help only if the post actually describes that need.
-"Looking to hire an office assistant. We're getting really busy" -> qualifies for discovery,
-typically 70-79 fit, medium confidence even without listed duties or any AI awareness. Ask
-which work is taking the most time; suggest administrative support as a possibility.
-"I need an office manager" -> plausible administrative-capacity opportunity, typically
-65-74 fit and medium confidence when it is an employer's hiring need. Duties remain unknown.
+"Looking to hire an office assistant. We're really busy" -> hiring_only, review locally.
+"Our sign shop quotes each file by hand. Faster way?" -> operator_need.
+"My manager asked me to fix double bookings across our calendars" -> assigned_need.
 "Documents have been stacking up. What do y'all recommend?" -> qualifies for discovery,
 typically 70-84 fit and medium confidence in a business context. Explore organizing,
 extracting or routing documents; ask what documents and where they need to go.
@@ -99,7 +107,7 @@ Separate the assessments:
 solutionFit (0-100): how worthwhile a discovery conversation is given a plausible way our
 services could help the described business need; this is not confirmed implementation fit.
 80-100: strong, clear operational need or useful workflow; 65-79: plausible business need
-worth contacting, including broad admin hiring, paperwork overload, capacity problems or
+worth local review, including broad admin hiring, paperwork overload, capacity problems or
 other implied needs without detailed tasks; 50-64: a tenuous connection needing substantial
 guesswork beyond a recognizable business need; below 50: weak or unrelated.
 Use at least 65 for the qualifying examples above when their business/employer context is

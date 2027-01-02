@@ -5,6 +5,33 @@ const base={title:'Invoice workflow',score:10,category:'ai_automation',reason:'A
 const a={postPurpose:'owner_need',purposeEvidence:p.text,signal:'operational_pain',solutionFit:92,buyingIntent:0,confidence:'high',problem:'Repeated invoice entry.',possibleHelp:'Document extraction with review may reduce retyping.',discoveryQuestion:'Which system receives these invoices?',sourceCommentId:null};
 describe('opportunity assessment validation and priority (synthetic outputs, not a live model evaluation)',()=>{
  it.each([
+  ['We are hiring a receptionist.', 'hiring_only'],
+  ['Our team is hiring. Send your résumé to apply.', 'hiring_only'],
+  ['We sell booked roofing leads. Our crews are busy.', 'lead_sale'],
+  ['We offer digital marketing packages. Our office saves time.', 'seller'],
+  ['Our team works from home. Comment INFO for details.', 'template_offer'],
+  ['Which tools do you all recommend?', 'advice'],
+  ['We provide plumbing services. Our office misses calls every morning.', 'operator_need'],
+  ['Our CRM loses quotes. How do you all handle this?', 'operator_need'],
+  ['Our sales leads keep falling through the cracks.', 'operator_need'],
+ ] as const)('checks the whole selected message without changing its score: %s',(text,context)=>{
+   const quote=text.split('.')[0];
+   const q=qualification({...base,evidence:quote,assessment:{...a,purposeEvidence:quote,buyerContext:'operator_need'}},{...p,text},true);
+   expect(q).toMatchObject({score:92,evidence:quote,assessment:{buyerContext:context}});
+ });
+ it('never borrows seller cues from a parent when the selected speaker is a buyer',()=>{
+   const comment=p.comments[0];
+   const q=qualification({...base,evidence:comment.text,assessment:{...a,sourceCommentId:comment.id,purposeEvidence:comment.text,buyerContext:'assigned_need'}},
+     {...p,text:'Book a free demo. DM me for prices.'},true);
+   expect(q.assessment?.buyerContext).toBe('assigned_need');
+ });
+ it('leaves unverified responsibility local and cannot invent a second speaker quote',()=>{
+   const input={...base,assessment:{...a,buyerContext:'operator_need',purposeEvidence:' '}};
+   expect(qualification(input,p,true).assessment?.buyerContext).toBe('uncertain');
+   expect(()=>qualification({...input,assessment:{...input.assessment,purposeEvidence:p.comments[0].text}},p,true)).toThrow('purpose_evidence');
+   expect(qualification({...base,assessment:a},p).assessment?.buyerContext).toBeUndefined();
+ });
+ it.each([
    ['Which clearinghouse do you use to submit claims?',68,'direct_request'],
    ['We are hiring an experienced full-time administrator.',68,'repetitive_hiring'],
    ['Our staff are missing handoffs, but this may be an accountability issue.',52,'operational_pain'],

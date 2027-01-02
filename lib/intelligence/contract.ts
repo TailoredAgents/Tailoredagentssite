@@ -98,7 +98,9 @@ export function normalizePost(raw:unknown,sourceUrl:string):Post{
 export const signalLabels={direct_request:'Direct request',operational_pain:'Operational problem',repetitive_hiring:'Repetitive hiring duties',growth_bottleneck:'Growth bottleneck',integration_gap:'Disconnected systems',partnership:'Partnership potential',irrelevant:'Not relevant'} as const;
 export const postPurposes=['owner_need','referral_need','partnership_request','vendor_promotion','general_discussion','unclear'] as const;
 const purposeFields={postPurpose:z.enum(postPurposes),purposeEvidence:z.string().min(1).max(800)};
+export const buyerContexts=['operator_need','assigned_need','hiring_only','seller','lead_sale','template_offer','advice','uncertain'] as const;
 export const assessmentSchema=z.object({
+ buyerContext:z.enum(buyerContexts).optional(),
  postPurpose:purposeFields.postPurpose.optional(),purposeEvidence:purposeFields.purposeEvidence.optional(),
  signal:z.enum(['direct_request','operational_pain','repetitive_hiring','growth_bottleneck','integration_gap','partnership','irrelevant']),
  solutionFit:z.number().int().min(0).max(100),buyingIntent:z.number().int().min(0).max(100),confidence:z.enum(['low','medium','high']),
@@ -107,6 +109,25 @@ export const assessmentSchema=z.object({
 // Existing saved assessments remain readable. New provider replies require the expanded contract.
 export const qualificationSchema=z.object({title:z.string().min(1).max(120),score:z.number().int().min(0).max(100),category:z.enum(['ai_automation','software_integration','website','partnership','irrelevant']),reason:z.string().max(1200),evidence:z.string().max(800),budget:z.string().max(160),suggestedComment:z.string().max(400),uncertainties:z.array(z.string().max(300)).max(6),assessment:assessmentSchema.optional()}).strict();
 export type Qualification=z.infer<typeof qualificationSchema>;
+// For private routing only. Keep the underlying opportunity, score and draft.
+// The model judges meaning. Clear contrary cues in the selected speaker's
+// text still count even if a high-fit snippet omitted the offer or application.
+function buyerContext(a:z.infer<typeof assessmentSchema>,evidence:string,text:string){
+ const context=a.buyerContext;
+ if(context!=='operator_need'&&context!=='assigned_need')return context;
+ if(!a.purposeEvidence?.trim()||!evidence.trim()||!a.problem.trim()||
+    a.confidence==='low'||a.signal==='irrelevant')return 'uncertain';
+ const body=text.normalize('NFKC').replace(/[‘’]/g,"'").replace(/\s+/g,' ').trim();
+ if(/\b(?:leads? for sale|(?:we|i) (?:sell|supply|offer) (?:\w+ ){0,3}leads?|buy (?:our|my) leads?)\b/i.test(body))return 'lead_sale';
+ if(/\b(?:guaranteed (?:income|earnings)|pay (?:an? )?(?:registration|upfront) fee to (?:start|apply)|comment ['"]?(?:yes|info|interested)['"]? (?:for|to))\b/i.test(body))return 'template_offer';
+ if(/\b(?:book (?:a |your )?(?:free )?(?:demo|discovery call)|(?:dm|message) (?:me|us) for (?:prices?|pricing|rates|a quote)|(?:we|i) (?:offer|provide) (?:digital marketing|lead generation|seo) (?:packages|services))\b/i.test(body))return 'seller';
+ // A short single vacancy with no separate process request is review-only
+ // even if the model called it a direct request. A mixed post may still qualify.
+ const vacancy=/^(?:(?:we(?:'re| are)|i(?:'m| am)) )?(?:hiring|looking to hire|seeking) (?:\w+[- ]+){0,6}(?:assistant|receptionist|administrator|bookkeeper|coordinator|office manager)[.!]*$/i.test(body);
+ if(vacancy||a.signal==='repetitive_hiring'||/\b(?:apply (?:now|here|today)|(?:submit|email|send|attach|forward) (?:\w+ ){0,3}(?:cv|résumé|resume)|job opening|now hiring)(?![\p{L}\p{N}])/iu.test(body))return 'hiring_only';
+ if(/^(?:what|which|how) [^.!?]{0,100}\b(?:everyone|you (?:guys|all)|y'all)\b[^.!?]{0,55}[?!.]*$/i.test(body))return 'advice';
+ return context;
+}
 export function qualification(value:unknown,p:Post,requireAssessment=false){
  const q=(requireAssessment?qualificationSchema.extend({assessment:assessmentSchema.extend(purposeFields)}):qualificationSchema).parse(value),a=q.assessment;
  const source=a?.sourceCommentId?p.comments.find(c=>c.id===a.sourceCommentId):null;
@@ -129,6 +150,7 @@ export function qualification(value:unknown,p:Post,requireAssessment=false){
   if(a.postPurpose==='vendor_promotion'){q.category='irrelevant';a.signal='irrelevant';}
   if((q.category==='irrelevant')!==(a.signal==='irrelevant'))throw Error('qualification_signal');
   if(q.category!=='irrelevant'&&(!a.possibleHelp.trim()||!a.discoveryQuestion.trim()))throw Error('qualification_hypothesis');
+  if(a.buyerContext)a.buyerContext=buyerContext(a,q.evidence,source?.text??p.text);
   // Latent problems can rank highly without purchase intent. Weak evidence stays below default SMS priority.
   q.score=q.category==='irrelevant'?0:Math.min(a.solutionFit,a.confidence==='low'?59:a.confidence==='medium'?89:100,a.postPurpose==='general_discussion'||a.postPurpose==='unclear'?69:100);
   if(q.category==='irrelevant'){a.solutionFit=0;a.buyingIntent=0;q.suggestedComment='';}

@@ -1,6 +1,6 @@
 # Current project direction and documentation map
 
-**January 2, 2027 · Social Opportunities** — The Warner Robins and Atlanta Wedding permalink fixes are live. [Owner receipt review](SOCIAL_ROLLOUT.md#january-2-group-link-review) is live for those two groups. Both previews matched. A local Charleston update checks the separate mixed receipt and excludes Charleston’s unseen pre-opening posts on regular TheDoor checks. No live restoration or paid approval is implied.
+**January 2, 2027 · Social Opportunities** — The [group link review](SOCIAL_ROLLOUT.md#january-2-group-link-review) is live on c789454. Warner Robins, Atlanta Wedding and Charleston received future appointments after individual saved receipt checks and explicit approval. These schedules do not establish coverage. A [local buyer review change](SOCIAL_ROLLOUT.md#private-buyer-review) separates discovery scores from automatic Grok eligibility. No live routing change yet.
 
 **January 1, 2027 · Talk to Vision** — [Voice path and Build 8 contract](VISION_VOICE.md) covers the local opt-in backend, scoped OpenClaw tools, reviewed changes and device acceptance still needed. Existing phone voice behavior stays available.
 

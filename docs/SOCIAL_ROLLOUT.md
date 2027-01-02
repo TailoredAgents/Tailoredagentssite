@@ -2,11 +2,19 @@
 
 ## January 2 group link review
 
-The first two production previews matched Warner Robins Small Business Owners Network and Atlanta Wedding & Event Professionals on January 2. A local update adds Charleston, SC Business Network Connect to **Public groups → Review January 2 group link fixes**. Deployment and paid approval remain separate. **Check saved receipt** reads the existing dataset and log. It starts no collection and saves nothing. Only the pinned original receipts with unchanged grants through January 31, verified numeric group, permalink, post identity and publication time can pass. Leave any failed check held.
+The first two production previews matched Warner Robins Small Business Owners Network and Atlanta Wedding & Event Professionals on January 2. Release c789454 added Charleston, SC Business Network Connect to **Public groups → Review January 2 group link fixes**. Deployment and paid approval remain separate. **Check saved receipt** reads the existing dataset and log. It starts no collection and saves nothing. Only the pinned original receipts with unchanged grants through January 31, verified numeric group, permalink, post identity and publication time can pass. Leave any failed check held.
 
 Charleston requires the original nine-source, six-result receipt, all group counts reconciled, one matching Charleston row before activation, no access errors and the exact settled charge. No sibling is rescheduled by this action. For Charleston only, unseen pre-opening posts are excluded before import. An independently verified sample consisting only of these posts can keep its next scheduled check with coverage uncertain and no checkpoint advance. Existing posts still undergo edit and refusal checks. Blank-only sources remain held.
 
 After explicit paid approval, **Schedule future checks** repeats validation under the current limits and records the owner decision. The original failure and checkpoint stay unchanged. The first appointment is one hour ahead so TheDoor’s whole-hour lookback excludes the previous window. The next regular worker slot may add up to five minutes plus queue time. The new schedule then targets 25 minutes. Check the next appointment separately from coverage in Performance & health. A repeated submission cannot schedule a second appointment.
+
+## Private buyer review
+
+Local only, pending a separate release. For new reviews, the same model call identifies whether the selected speaker runs the process or was tasked with finding a solution. Their own words must support both responsibility and a specific current business need. No title, AI keyword or stated buying intent is required. A score of 75 alone is insufficient.
+
+Hiring-only posts, seller pitches, lead sales, possible template offers, general advice and uncertain cases stay in the CRM for review. These are routing judgments, not fraud findings. Clear application and promotion language can block an otherwise high score. A mixed post asking for a separate operational fix can qualify. The system checks the selected speaker's text only. Staff should verify the original before treating anyone as a buyer.
+
+Automatic TA handoff requires that evidence at staging and dispatch. An earlier assessment with no buyer context cannot automatically send. No history is rescored, requeued or deleted. Manual pilots, current source terms, opt-outs, freshness limits, SMS controls, deduplication and spending limits still apply. Grok acceptance is separate from confirmed delivery.
 
 ## Collection permissions
 

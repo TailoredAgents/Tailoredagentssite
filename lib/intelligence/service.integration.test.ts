@@ -41,7 +41,7 @@ const url=process.env.TEST_INTELLIGENCE_DATABASE_URL,ws='00000000-0000-4000-8000
 function context(id:string,workspaceId=ws,role:DashboardContext['role']='owner'):DashboardContext{return {user:{id,name:id,email:id+'@example.test'},workspace:{id:workspaceId,slug:'test',name:'Synthetic'},role};}
 const owner=context('intel-owner'),member=context('intel-member',ws,'member'),viewer=context('intel-viewer',ws,'viewer'),other=context('intel-other',ws2);
 const group='https://www.facebook.com/groups/12345/',raw={inputUrl:group,groupPrivacy:'Public group',url:group+'posts/777/',text:'Need invoice automation.',user:{id:'42',name:'Synthetic owner'},time:null,topComments:[]};
-const q={title:'Invoice automation',score:92,category:'ai_automation',reason:'Asked for help.',evidence:raw.text,budget:'Unknown',suggestedComment:'Which invoice system do you use?',uncertainties:['Scope unknown'],assessment:{postPurpose:'owner_need',purposeEvidence:raw.text,signal:'operational_pain',solutionFit:92,buyingIntent:0,confidence:'high',problem:'Invoice entry takes staff time.',possibleHelp:'Explore document extraction with human review.',discoveryQuestion:'Which invoice system is used?',sourceCommentId:null}};
+const q={title:'Invoice automation',score:92,category:'ai_automation',reason:'Asked for help.',evidence:raw.text,budget:'Unknown',suggestedComment:'Which invoice system do you use?',uncertainties:['Scope unknown'],assessment:{buyerContext:'operator_need',postPurpose:'owner_need',purposeEvidence:raw.text,signal:'operational_pain',solutionFit:92,buyingIntent:0,confidence:'high',problem:'Invoice entry takes staff time.',possibleHelp:'Explore document extraction with human review.',discoveryQuestion:'Which invoice system is used?',sourceCommentId:null}};
 describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
  let db:ReturnType<typeof getDatabasePool>,src:{id:string;url:string};
  beforeAll(async()=>{const u=new URL(url!);if(!['localhost','127.0.0.1'].includes(u.hostname)||u.pathname!=='/ta_intelligence_test'||u.search||u.hash)throw Error('Only local ta_intelligence_test is allowed.');vi.stubEnv('DATABASE_URL',url!);vi.stubEnv('BETTER_AUTH_URL','http://localhost:3100');vi.stubEnv('BETTER_AUTH_SECRET','synthetic-secret-'.repeat(4));vi.stubEnv('NODE_ENV','test');db=getDatabasePool();await db.query('CREATE TABLE IF NOT EXISTS schema_migrations(filename text PRIMARY KEY)');for(const f of (await readdir('db/migrations')).filter(f=>f.endsWith('.sql')).sort()){if((await db.query('SELECT 1 FROM schema_migrations WHERE filename=$1',[f])).rowCount)continue;await db.query(await readFile('db/migrations/'+f,'utf8'));await db.query('INSERT INTO schema_migrations(filename) VALUES($1)',[f]);}},30000);
@@ -445,6 +445,56 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
       await db.query("UPDATE intelligence_grok_connections SET activated_at=now()-interval '4 hours',summary_window_started_at=now()-interval '3 hours'");
     }
     const ready=async()=>(await workspace(owner)).health.grok.ready;
+    it.each([
+      ['We are hiring an experienced full-time administrator.', 'operator_need', 'direct_request', false],
+      ['Our shop needs more leads. We sell exclusive leads.', 'lead_sale', 'operational_pain', false],
+      ['We offer discounted packages for growing teams.', 'seller', 'operational_pain', false],
+      ['Big payouts every week. Message for details.', 'template_offer', 'direct_request', false],
+      ['Here are my tips for keeping the office organized.', 'advice', 'direct_request', false],
+      ['Hiring inventory administrators. Track stock, send your CV.', 'operator_need', 'repetitive_hiring', false],
+      ['Our company is hiring a receptionist. Apply now!', 'operator_need', 'direct_request', false],
+      ['We sell exclusive leads to crews. DM for pricing.', 'operator_need', 'operational_pain', false],
+      ['I help owners stop missing calls. Book a free demo.', 'operator_need', 'direct_request', false],
+      ['Guaranteed earnings from home. Pay a registration fee to start.', 'operator_need', 'direct_request', false],
+      ['What CRM does everyone use?', 'operator_need', 'direct_request', false],
+      ['A platform discount cost us money on a single booking.', 'uncertain', 'operational_pain', false],
+      ['Calendars show blocked dates. Any ideas?', 'uncertain', 'integration_gap', false],
+      ['My print shop quotes each file separately. Is there a faster way?', 'operator_need', 'direct_request', true],
+      ['My boss asked me to fix our booking sync. We keep losing availability.', 'assigned_need', 'integration_gap', true],
+      ['Our crews are missing calls while on jobs.', 'operator_need', 'operational_pain', true],
+      ['We are hiring, but our dispatchers still lose work orders. Can anyone connect our systems?', 'operator_need', 'integration_gap', true],
+    ] as const)('keeps private routing separate from discovery for %s',async(text,buyerContext,signal,allowed)=>{
+      await ongoing();
+      const body={...story(),time:ago(12),text};
+      await importPost(ws,src,body);
+      fixture.qualify.mockImplementationOnce(async p=>({qualification:qualification({...q,evidence:text,
+        assessment:{...q.assessment,purposeEvidence:text,buyerContext,signal,solutionFit:92,buyingIntent:0}},p,true),costMicros:800}));
+      await runIntelligenceWorker();
+      const item=(await workspace(owner)).items[0];
+      expect(item).toMatchObject({score:92,qualification_status:'completed',draft:q.suggestedComment,qualification:{evidence:text}});
+      expect(['operator_need','assigned_need'].includes(item.qualification?.assessment?.buyerContext??'')).toBe(allowed);
+      expect((await db.query('SELECT sum(actual_micros)::int AS cost FROM intelligence_spend')).rows[0].cost).toBe(800);
+      expect(await runGrokDelivery()).toBe(false);
+      expect(await prepareGrokHandoffs(db)).toBe(0);
+      expect(fixture.qualify).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(Number(allowed));
+      expect(fixture.start).not.toHaveBeenCalled();
+      expect(fixture.sms).not.toHaveBeenCalled();
+      expect((await db.query('SELECT * FROM intelligence_grok_handoffs')).rowCount).toBe(Number(allowed));
+      expect((await db.query('SELECT * FROM intelligence_grok_attempts WHERE handoff_id IS NOT NULL')).rowCount).toBe(Number(allowed));
+      expect((await db.query('SELECT original_text FROM intelligence_opportunities')).rows[0].original_text).toBe(text);
+    });
+    it.each([12,65])('requires the same buyer evidence at stage and send at %i minutes',async minutes=>{
+      await ongoing();
+      await fresh('6117',false,minutes*60000);
+      expect(await ready()).toBe(1);
+      await db.query("UPDATE intelligence_opportunities SET qualification=qualification #- '{assessment,buyerContext}'");
+      expect(await ready()).toBe(0);
+      expect(await runGrokDelivery()).toBe(false);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(fixture.qualify).not.toHaveBeenCalled();
+      expect((await db.query('SELECT * FROM intelligence_grok_handoffs')).rowCount).toBe(1);
+    });
     it.each([[29.9,75,true],[30.1,75,true],[119.9,75,true],[120.1,99,false],[55,74,false]] as const)(
       'reviews a verified need at %i minutes and fit %i without buying language',async(age,fit,allowed)=>{
         await ongoing();

@@ -82,6 +82,15 @@ export const eligible = () => `SELECT o.workspace_id, o.id AS opportunity_id, o.
  AND o.reviewed_at IS NOT NULL AND o.event_at<=now()
  AND CASE WHEN ${reviewed} THEN ${buyer}
    ELSE (g.watch_opened_at IS NULL OR o.event_at>=g.watch_opened_at) AND o.score>=s.minimum_score
+     -- Same check at staging, readiness and locked dispatch. Legacy assessments
+     -- stay available for review without inventing a buyer or sending backlog.
+     AND (o.workspace_id<>'${grokWorkspace}' OR (
+       ${assessment}->>'buyerContext' IN ('operator_need','assigned_need')
+       AND ${assessment}->>'signal' NOT IN ('repetitive_hiring','irrelevant')
+       AND ${assessment}->>'confidence' IN ('medium','high')
+       AND length(trim(${assessment}->>'problem'))>0
+       AND length(trim(${assessment}->>'purposeEvidence'))>0
+       AND length(trim(o.qualification->>'evidence'))>0))
      AND (o.event_at>=statement_timestamp()-$2*interval '1 minute' OR (${extendedSummary})) END
  AND o.qualification->>'category'<>'irrelevant'
  AND o.qualification->'assessment'->>'postPurpose'=ANY($3::text[])
