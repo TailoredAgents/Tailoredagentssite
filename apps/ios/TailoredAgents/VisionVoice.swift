@@ -5,6 +5,14 @@ final class VoiceLevel: @unchecked Sendable {
     private let lock = NSLock()
     private var signal = VisionSignal()
     private var last = 0.0
+    #if DEBUG
+    private var observed = false
+    func heardSignal() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return observed
+    }
+    #endif
 
     func sample(_ buffer: AVAudioPCMBuffer) {
         guard let first = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
@@ -12,6 +20,9 @@ final class VoiceLevel: @unchecked Sendable {
         let level = VisionSignal.rms(UnsafeBufferPointer(start: first, count: count))
         guard lock.try() else { return }
         defer { lock.unlock() }
+        #if DEBUG
+        if level > 0.003 { observed = true }
+        #endif
         signal.update(rms: level, duration: Double(count) / buffer.format.sampleRate)
         last = ProcessInfo.processInfo.systemUptime
     }
@@ -31,6 +42,9 @@ final class VisionPlayback: ObservableObject {
     @Published private(set) var running = false
     @Published private(set) var speaking = false
     @Published private(set) var issue: String?
+    #if DEBUG
+    @Published private(set) var measured = false
+    #endif
     private(set) var meter = VoiceLevel()
     private let synth = AVSpeechSynthesizer()
     private var engine: AVAudioEngine?
@@ -43,6 +57,12 @@ final class VisionPlayback: ObservableObject {
     #if DEBUG
     // Exercise the same player, mixer tap and interrupt path without a microphone,
     // external service, saved media or reliance on installed simulator voices.
+    func testNoOutput() {
+        stop()
+        running = true
+        end(generation)
+    }
+
     func testPulse() {
         stop()
         issue = nil
@@ -182,6 +202,9 @@ final class VisionPlayback: ObservableObject {
 
     func stop() {
         guard running else { return }
+        #if DEBUG
+        measured = meter.heardSignal()
+        #endif
         generation = UUID()
         watchdog?.cancel()
         synth.stopSpeaking(at: .immediate)
@@ -227,7 +250,11 @@ struct VoicePanel: View {
 
     private func play(_ text: String) {
         #if DEBUG
-        if session.preview { speech.testPulse(); return }
+        if session.preview {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-fictional-no-output") { speech.testNoOutput(); return }
+            if !args.contains("-fictional-device-speech") { speech.testPulse(); return }
+        }
         #endif
         speech.read(text)
     }
@@ -263,6 +290,11 @@ struct VoicePanel: View {
             if !session.preview && chat?.viewer == false && !compact {
                 Toggle("Read new replies aloud", isOn: $readNew).font(.subheadline).tint(Ink.teal)
             }
+            #if DEBUG
+            if session.preview && speech.measured {
+                Text("Output measured").font(.caption)
+            }
+            #endif
             if let issue = speech.issue { Text(issue).font(.footnote).foregroundStyle(Ink.amber) }
         }.dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .padding(.horizontal, 18).padding(.vertical, 6).background(Ink.card)

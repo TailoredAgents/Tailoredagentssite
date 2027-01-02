@@ -71,6 +71,7 @@ final class WorkspaceUITests: XCTestCase {
         app.buttons["Stop speaking"].tap()
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Speaking"].exists)
+        XCTAssertTrue(app.staticTexts["Output measured"].waitForExistence(timeout: 4))
         control("desk-Sales").tap()
         XCTAssertTrue(app.staticTexts["Intake automation"].waitForExistence(timeout: 5))
         control("desk-More").tap()
@@ -83,6 +84,44 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 10))
         control("desk-Home").tap()
         XCTAssertTrue(app.buttons["Open briefing"].exists)
+    }
+
+    @MainActor
+    func testSystemSpeechAndUnavailableOutput() {
+        continueAfterFailure = false
+        for mode in ["-fictional-no-output", "-fictional-device-speech"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-fictional-workspace", mode]
+            app.launch()
+            let center = app.buttons["desk-VISION"]
+            XCTAssertTrue(center.waitForExistence(timeout: 15))
+            center.tap()
+            let thread = app.descendants(matching: .any)["thread-00000000-0000-4000-8000-000000000001"]
+            XCTAssertTrue(thread.waitForExistence(timeout: 10))
+            thread.tap()
+            let answer = app.staticTexts["Discuss intake."]
+            XCTAssertTrue(answer.waitForExistence(timeout: 10))
+            app.navigationBars.buttons["Voice"].tap()
+            let read = app.buttons["Read reply"]
+            XCTAssertTrue(read.waitForExistence(timeout: 10))
+            read.tap()
+            let unavailable = app.staticTexts["Voice unavailable. You can still read the reply here."]
+            if mode == "-fictional-no-output" {
+                XCTAssertTrue(unavailable.waitForExistence(timeout: 8))
+                print("VOICE_RESULT empty output returned to transcript")
+            } else {
+                XCTAssertTrue(read.waitForExistence(timeout: 25))
+                if unavailable.exists {
+                    print("VOICE_RESULT simulator system voice unavailable")
+                } else {
+                    XCTAssertTrue(app.staticTexts["Output measured"].waitForExistence(timeout: 5))
+                    print("VOICE_RESULT system speech mixer signal verified")
+                }
+            }
+            XCTAssertTrue(answer.exists)
+            XCTAssertFalse(app.buttons["Stop speaking"].exists)
+            app.terminate()
+        }
     }
 
     @MainActor
