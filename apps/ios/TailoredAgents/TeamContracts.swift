@@ -97,3 +97,22 @@ struct PrivateSubmission: Codable, Identifiable, Equatable {
         return Body(operation: "reply", id: id, recipient: nil, question: nil, questionId: current.id, answer: text, file: nil)
     }
 }
+
+// The feed contains action references and recorded outcomes, never a recipient
+// or a thread. Only an exact pending email can lead to a separate fresh review.
+struct CommunicationReceipt: Decodable, Identifiable {
+    let id: UUID
+    let channel, outcome, checked: String
+    var reference: String { id.uuidString.lowercased() }
+    var confirmedDelivery: Bool {
+        (channel == "Email" || channel == "Text") && outcome == "Delivered"
+    }
+    var pendingEmail: Bool { channel == "Email" && outcome == "Needs your review" }
+
+    func matches(channel filter: String, query: String) -> Bool {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (filter.isEmpty || channel == filter) &&
+            (text.isEmpty || reference.localizedCaseInsensitiveContains(text) ||
+             outcome.localizedCaseInsensitiveContains(text))
+    }
+}

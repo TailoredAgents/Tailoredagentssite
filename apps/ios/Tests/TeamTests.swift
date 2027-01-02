@@ -1,7 +1,30 @@
 import Foundation
 
 enum TeamTests {
+    static func receipts() {
+        func receipt(_ channel: String, _ outcome: String) -> CommunicationReceipt {
+            let row = #"{"id":"00000000-0000-4000-8000-00000000cafe","channel":"\#(channel)","outcome":"\#(outcome)","checked":"2027-01-02T11:00:00Z","canCheck":true}"#
+            return try! JSONDecoder().decode(CommunicationReceipt.self, from: Data(row.utf8))
+        }
+        let accepted = receipt("Email", "Mail accepted · Delivery unconfirmed")
+        precondition(accepted.matches(channel: "Email", query: " CAFE "))
+        precondition(accepted.matches(channel: "", query: "unconfirmed"))
+        precondition(!accepted.matches(channel: "Text", query: "") && !accepted.matches(channel: "", query: "Delivered"))
+        for pending in [accepted, receipt("Text", "Text accepted · Delivery unconfirmed"),
+                        receipt("Phone", "Call requested · Connection unconfirmed"),
+                        receipt("Email", "Send unconfirmed · Do not resend"),
+                        receipt("Text", "Outcome unconfirmed · Do not repeat"),
+                        receipt("Phone", "Delivered"), receipt("Email", "Delivery failed"),
+                        receipt("Text", "Needs your review"), receipt("Email", "Cancelled")] {
+            precondition(!pending.confirmedDelivery && !pending.pendingEmail)
+        }
+        precondition(receipt("Email", "Delivered").confirmedDelivery && receipt("Text", "Delivered").confirmedDelivery)
+        precondition(receipt("Email", "Needs your review").pendingEmail)
+        print("Receipt reference, channel, recorded outcome and email review checks passed.")
+    }
+
     static func run() {
+        receipts()
         let employee = ReviewActor(user: "one", workspace: "demo", role: "member", epoch: UUID())
         let peer = QuestionOptions.Member(id: "two", name: "Teammate", email: "two@example.test")
         let file = QuestionOptions.Document(id: UUID().uuidString, name: "Agenda.txt", hash: String(repeating: "a", count: 64), revision: 1)

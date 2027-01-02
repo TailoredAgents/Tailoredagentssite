@@ -27,6 +27,9 @@ struct MyTeamWork: View {
         NavigationLink { TeamHandoffs() } label: {
             Label("Team handoffs", systemImage: "person.2").frame(minHeight: 44)
         }
+        NavigationLink { CommunicationReceipts() } label: {
+            Label("Communication receipts", systemImage: "list.bullet.rectangle").frame(minHeight: 44)
+        }
     }
 }
 
@@ -110,5 +113,112 @@ struct ReadNotice: View {
             _ = try await session.request("/api/assistant/work", body: body)
             if user == session.workActor { refresh() }
         } catch { unknown = true }
+    }
+}
+
+private struct CommunicationReceipts: View {
+    @EnvironmentObject private var session: NativeSession
+    @State private var foreground = false
+    @State private var presented = false
+    @State private var refresh = UUID()
+    @State private var channel = ""
+    @State private var search = ""
+    @State private var selected: UUID?
+    @State private var items: [CommunicationReceipt]?
+    @State private var issue: String?
+
+    private var active: Bool {
+        presented && foreground && session.tab == .vision && session.workActor != nil
+    }
+
+    var body: some View {
+        DeskPage(title: "Receipts") {
+            if active {
+                Text("Up to 12 recent attempts for your current Vision connection. Refresh reads saved results only.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Refresh receipts", systemImage: "arrow.clockwise") { reset() }
+                    .frame(minHeight: 44).disabled(items == nil && issue == nil)
+                if let items {
+                    results(items)
+                } else if let issue {
+                    Text(issue).foregroundStyle(Ink.amber)
+                } else {
+                    ProgressView("Loading receipts")
+                }
+            }
+        }
+        .navigationDestination(item: $selected) { id in VisionReview(id: id.uuidString.lowercased()) }
+        .onAppear {
+            presented = true
+            foreground = UIApplication.shared.applicationState == .active
+        }
+        .onDisappear { presented = false; reset() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            foreground = false
+            reset()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            foreground = true
+        }
+        .onChange(of: active) { _, visible in if !visible { reset() } }
+        .task(id: active ? refresh : nil) {
+            guard active, let actor = session.workActor else { return }
+            await load(actor, refresh)
+        }
+    }
+
+    @ViewBuilder private func results(_ rows: [CommunicationReceipt]) -> some View {
+        if rows.isEmpty {
+            Text("No receipts visible for this connection. Access depends on your conversation and channel permissions.")
+        } else {
+            Picker("Channel", selection: $channel) {
+                Text("All channels").tag("")
+                ForEach(Set(rows.map(\.channel)).sorted(), id: \.self) { Text(verbatim: $0).tag($0) }
+            }.pickerStyle(.menu).frame(minHeight: 44)
+            TextField("Find a reference or status", text: $search)
+                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                .textInputAutocapitalization(.never).submitLabel(.done).frame(minHeight: 44)
+            let matches = rows.filter { $0.matches(channel: channel, query: search) }
+            if matches.isEmpty { Text("No matching receipts in this list.") }
+            ForEach(matches) { row in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: row.channel).font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(verbatim: row.outcome).font(.body.bold())
+                        .foregroundStyle(row.confirmedDelivery ? Ink.green : Ink.amber)
+                    Text("Recorded " + row.checked.when).font(.subheadline).foregroundStyle(.secondary)
+                    Text("Reference " + row.reference).font(.caption.monospaced()).textSelection(.enabled)
+                    if row.pendingEmail, session.workActor?.eligible == true {
+                        Button("Review draft") { selected = row.id }.frame(minHeight: 44)
+                    }
+                }.panel()
+            }
+        }
+    }
+
+    private func reset() {
+        refresh = UUID()
+        items = nil
+        issue = nil
+        channel = ""
+        search = ""
+    }
+
+    private func load(_ actor: ReviewActor, _ ticket: UUID) async {
+        func current() -> Bool {
+            !Task.isCancelled && active && session.workActor == actor && refresh == ticket
+        }
+        do {
+            try await session.verifyWorkActor(actor)
+            guard current() else { return }
+            let value: [CommunicationReceipt] = try await session.get("/api/assistant/receipts")
+            guard current() else { return }
+            guard Set(value.map(\.id)).count == value.count else { throw DeskError.incompatible }
+            items = value
+        } catch {
+            guard current() else { return }
+            issue = (error as? DeskError) == .unavailable
+                ? error.localizedDescription
+                : "Receipts unavailable. Check your Vision connection and access before trying again."
+        }
     }
 }

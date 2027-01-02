@@ -83,6 +83,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     private var fixtureDecision: String?
     private var fixtureAnswer: String?
     private var fixtureMeetingRead = false
+    private var fixtureReceiptsRead = false
     #endif
     var preview: Bool { mock }
     // Shared by all entry points in this sign-in. Never retry a decision after a lost response.
@@ -130,6 +131,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         fixtureDecision = nil
         fixtureAnswer = nil
         fixtureMeetingRead = false
+        fixtureReceiptsRead = false
         #endif
         reviewSubmissions.removeAll()
         let hadIdentity = person != nil
@@ -264,6 +266,18 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
                     let replies = fixtureAnswer.map { #"{"id":"\#($0)","text":"Checked","mine":true}"# } ?? ""
                     return Data(#"{"enabled":true,"items":[{"id":"\#(sampleID)","author":false,"person":"Taylor","question":"Sample ready?","incoming":true,"answers":[\#(replies)]}]}"#.utf8)
                 }
+            }
+            if url.path == "/api/assistant/receipts", body == nil,
+               ProcessInfo.processInfo.arguments.contains("-fictional-receipts") {
+                guard !fixtureReceiptsRead else { throw DeskError.denied }
+                fixtureReceiptsRead = true
+                return Data(#"""
+                [
+                  {"id":"\#(ReviewSample.id)","channel":"Email","outcome":"Needs your review","checked":"2027-01-02T12:00:00Z","canCheck":false},
+                  {"id":"00000000-0000-4000-8000-000000000008","channel":"Email","outcome":"Mail accepted · Delivery unconfirmed","checked":"2027-01-02T11:00:00Z","canCheck":true},
+                  {"id":"00000000-0000-4000-8000-000000000009","channel":"Text","outcome":"Delivered","checked":"2027-01-02T10:00:00Z","canCheck":false}
+                ]
+                """#.utf8)
             }
             if ProcessInfo.processInfo.arguments.contains("-fictional-review") {
                 if url.path == "/api/assistant/work", body == nil {

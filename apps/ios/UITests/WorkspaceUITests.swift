@@ -41,6 +41,35 @@ final class WorkspaceUITests: XCTestCase {
     }
 
     @MainActor
+    func testCommunicationReceiptsAndFreshReview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace", "-fictional-review", "-fictional-receipts"]
+        app.launch()
+        func tap(_ identifier: String) {
+            let item = app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 10), identifier)
+            item.tap()
+        }
+        for identifier in ["desk-VISION", "vision-library", "My Work", "Communication receipts"] { tap(identifier) }
+        XCTAssertTrue(app.staticTexts["Needs your review"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Approve and send email"].exists)
+        let search = app.textFields["Find a reference or status"]
+        search.tap()
+        search.typeText("00000008")
+        XCTAssertTrue(app.staticTexts["Mail accepted · Delivery unconfirmed"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Review draft"].exists)
+        XCTAssertFalse(app.staticTexts["Delivered"].exists)
+        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "\n")
+        tap("Review draft")
+        XCTAssertTrue(app.staticTexts["guest@example.test"].waitForExistence(timeout: 10))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.staticTexts["Receipts unavailable. Check your Vision connection and access before trying again."].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Needs your review"].exists)
+        XCTAssertFalse(app.staticTexts["Mail accepted · Delivery unconfirmed"].exists)
+    }
+
+    @MainActor
     func testMeetingNotesAndRevokedAccess() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -280,6 +309,7 @@ final class WorkspaceUITests: XCTestCase {
             XCTAssertTrue(library.waitForExistence(timeout: 10))
             library.tap()
             tap("My Work")
+            reveal(app.buttons["Review draft"])
             tap("Review draft")
             XCTAssertTrue(app.staticTexts["Needs your review"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["sales@example.test"].exists)
