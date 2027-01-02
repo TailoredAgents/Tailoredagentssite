@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Vision employee work** — [Private check-ins and next steps](VISION_EMPLOYEE_WORK.md) cover current-connection assignments, receipts, personal goals and assigned sales deadlines. Local backend change only. Release coordination and live verification remain open.
+
 **January 1, 2027 · Georgia monitoring** — [Mixed public receipts](SOCIAL_ROLLOUT.md#mixed-private-and-public-receipts) documents the verified Athens alias and bounded review of five independent schedules. The blank and restricted sources stay held. Confirm actual appointments separately in Performance & health.
 
 **January 1, 2027 · Public group monitoring** — [Mixed private and public receipts](SOCIAL_ROLLOUT.md#mixed-private-and-public-receipts) explains the exact checks for isolating a restricted group and retaining eligible public appointments. The restricted source and unverified historical windows stay excluded.

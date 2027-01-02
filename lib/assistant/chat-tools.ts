@@ -1,4 +1,5 @@
 import 'server-only';
+import {canCheckWork,employeeWorkTool} from './employee-work';
 import {interactiveVision,outreachReads,outreachChanges} from './tools/outreach';
 import {prepareFromTurn} from './team-proposals';
 import {randomUUID} from 'node:crypto';
@@ -25,7 +26,7 @@ export function nativeCatalog(p:Principal,turnId?:string){
  const status:ReadTool={name:'get_saved_work_status',description:'Check a saved brief and Inbox reply in this chat, including independent review issues or timeout.',schema:z.object({}).strict(),scopes:['operations:read','conversations:read'],limits:'Current private conversation only.',run:current=>workStatus(current,turnId??'')};
  const policy=routinePolicy.getStore();
  const outreach=interactiveVision(p)&&!policy?.routine&&!policy?.recommendationsOnly;
- return [...[...readTools,status,...(outreach?outreachReads:[])].filter(t=>permitted(p,t.scopes)).map(t=>({...t,kind:'read' as const})),
+ return [...[...readTools,status,...(canCheckWork(p)?[employeeWorkTool(turnId)]:[]),...(outreach?outreachReads:[])].filter(t=>permitted(p,t.scopes)).map(t=>({...t,kind:'read' as const})),
   ...[...changeTools,...(outreach?outreachChanges:[])].filter(t=>!routinePolicy.getStore()?.recommendationsOnly&&p.context.role!=='viewer'&&!['book_consultation','reschedule_consultation','cancel_consultation'].includes(t.name)&&(!t.external||['send_sms','send_outreach_text','send_email','call_customer'].includes(t.name))&&permitted(p,t.scopes)).map(t=>({...t,kind:'change' as const}))];
 }
 export function discoverNativeTools(p:Principal,query:string){

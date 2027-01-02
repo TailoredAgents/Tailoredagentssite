@@ -1,5 +1,7 @@
 # Vision on OpenClaw
 
+See [private employee work](VISION_EMPLOYEE_WORK.md) for cross-chat status questions, receipt limits and local acceptance. Exact check-in phrases use current records without a model call.
+
 December 27, 2026 · [Employee guide](ASSISTANT_WORKSPACE_UI.md) · [Worker package](../apps/assistant-worker/README.md) · [Earlier Gateway trial](OPENCLAW_PHASE_FIVE.md)
 
 ## Private employee Gateway

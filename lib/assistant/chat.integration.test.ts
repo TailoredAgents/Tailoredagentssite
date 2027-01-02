@@ -83,6 +83,118 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   vi.stubEnv('ASSISTANT_BACKGROUND_ENABLED','false');
  });
  afterAll(async()=>{await pool?.end();delete (globalThis as {tailoredAgentsDatabasePool?:Pool}).tailoredAgentsDatabasePool;vi.unstubAllEnvs();vi.unstubAllGlobals();});
+ it('Private work check-in reads paused, resumed, stopped and uncertain work through the employee worker without a model',async()=>{
+  await saveChatBudget(owner,25);
+  const {saveWorkPlan}=await import('./assignments');
+  const {workIntent}=await import('./employee-work');
+  expect(workIntent("Show my open assignments and email the team")).toBeUndefined();
+  const {p,id,thread}=await turn();
+  await saveWorkPlan(p,id,{steps:[{id:'one',label:'Review test schedule',status:'done',dependsOn:[],evidence:'Hidden evidence'}]});
+  const check=async(message='What are you working on for me?')=>{
+   const target=randomUUID();
+   await runChatTurn(p,target,randomUUID(),message);
+   const [response]=(await chatState(owner,'chat-session',target)).turns;
+   expect(response.status,response.assistant_message).toBe('completed');
+   return response.assistant_message;
+  };
+  const control={operation:'assignment',id,threadId:thread};
+  await controlAssignment(owner,{...control,action:'pause'});
+  const first=await check();
+  expect(first).toContain('Review test schedule');expect(first).toContain('1/1 reported');expect(first).toContain('Paused');
+  expect(first).toContain('?thread='+thread);expect(first).not.toContain('Hidden evidence');
+  await controlAssignment(owner,{...control,action:'resume'});
+  expect(await check("What's waiting on me in Vision?")).toContain('Queued');
+  await stopChatTurn(owner,thread,id);
+  expect(await check()).not.toContain(thread);
+  expect(await check('Show my recent Vision work')).toContain('Stopped');
+  const failure=randomUUID();
+  await beginChatTurn(p,randomUUID(),failure,'Private request details');
+  await pool.query("UPDATE assistant_chat_turns SET status='blocked' WHERE id=$1",[failure]);
+  await pool.query("INSERT INTO assistant_chat_requests(id,turn_id,workspace_id,month,step,amount_micros) VALUES($1,$2,$3,current_date,1,100)",[randomUUID(),failure,ws]);
+  expect(await check()).toContain('Outcome uncertain');
+  expect((await pool.query("SELECT status FROM assistant_chat_requests WHERE turn_id=$1",[failure])).rows).toEqual([{status:'reserved'}]);
+  expect(fetch).not.toHaveBeenCalled();
+ });
+ it('Private work check-in keeps assigned sales tasks and goals personal even for an owner, rejects routine, stale and delegated access',async()=>{
+  await saveChatBudget(owner,25);
+  const {p,id}=await turn();
+  await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id=$1",[other.user.id]);
+  const rep={...other,role:'member' as const};
+  await connectNative(rep,'other-session','read',true);
+  const sales=await nativePrincipal(rep,'other-session'),repTurn=randomUUID();
+  await beginChatTurn(sales,randomUUID(),repTurn,'Sales private question');
+  const biz=randomUUID(),deal=randomUUID();
+  await pool.query("INSERT INTO crm_businesses(id,workspace_id,name) VALUES($1,$2,'Example business')",[biz,ws]);
+  await pool.query("INSERT INTO crm_opportunities(id,workspace_id,business_id,owner_user_id,title) VALUES($1,$2,$3,$4,'Example deal')",[deal,ws,biz,other.user.id]);
+  await pool.query("INSERT INTO crm_tasks(id,workspace_id,opportunity_id,owner_user_id,title,due_at,notes) VALUES($1,$2,$3,$4,'Sales followup',now(),'Private CRM body')",[randomUUID(),ws,deal,other.user.id]);
+  for(const c of [rep,owner])await pool.query("INSERT INTO assistant_goals(id,workspace_id,user_id,title,due_date,notes) VALUES($1,$2,$3,$4,current_date-1,'Hidden goal details')",[randomUUID(),ws,c.user.id,c.user.name+' target']);
+  const read=async()=>JSON.stringify(await invokeNativeTool(sales,repTurn,'get_my_work','{}'));
+  const mine=await read();
+  expect(mine).toContain('Sales followup');expect(mine).toContain('Other target');expect(mine).toContain('"overdue":true');
+  expect(mine).not.toMatch(/Owner target|Private CRM body|Hidden goal details|private question/);
+  const owners=JSON.stringify(await invokeNativeTool(p,id,'get_my_work','{}'));
+  expect(owners).toContain('Owner target');expect(owners).not.toMatch(/Sales followup|Other target|private question/);
+  await expect(invokeNativeTool(p,repTurn,'get_my_work','{}')).rejects.toThrow();
+  await expect(invokeNativeTool(p,id,'get_my_work',JSON.stringify({userId:other.user.id}))).rejects.toThrow();
+  const {routinePolicy}=await import('./routine-policy');
+  await expect(routinePolicy.run({routine:true,recommendationsOnly:false},read)).rejects.toThrow();
+  for(const denied of [{...p,clientId:'external'},{...p,context:{...owner,role:'viewer' as const}},{...p,scopes:p.scopes.filter(s=>s!=='memory:read')}]){
+   expect(nativeCatalog(denied).some(t=>t.name==='get_my_work')).toBe(false);
+  }
+  await pool.query("UPDATE crm_tasks SET owner_user_id=$2 WHERE opportunity_id=$1",[deal,owner.user.id]);
+  expect(await read()).not.toContain('Sales followup');
+  await manageConnection(rep,sales.grantId,'revoke');await expect(read()).rejects.toThrow();
+  await pool.query('DELETE FROM crm_opportunities WHERE id=$1',[deal]);
+ });
+ it('Private work check-in returns a reviewed action receipt without repeating a change on a paraphrased question',async()=>{
+  await saveChatBudget(owner,25);
+  const p=await connection('review'),first=randomUUID(),job=randomUUID();
+  const responses=[call('use_business_tool',{name:'save_goal',arguments:'{"title":"Sensitive title"}'}),
+   call('use_business_tool',{name:'get_my_work',arguments:'{}'}),answer('Review the proposal.'),answer('Saved.')];
+  const provider=vi.fn().mockImplementation(async()=>Response.json(responses.shift()));vi.stubGlobal('fetch',provider);
+  await runChatTurn(p,first,job,'Save my private goal.');
+  const action=(await pool.query('SELECT id FROM assistant_actions')).rows[0].id;
+  await runChatTurn(p,randomUUID(),randomUUID(),'Do you have work pending my review?');
+  const readback=JSON.stringify(JSON.parse(provider.mock.calls[2][1].body).input);
+  expect(readback).toContain('?action='+action);expect(readback).toContain('awaiting_approval');
+  expect(readback).not.toContain('Sensitive title');expect((await listGoals(owner)).total).toBe(0);
+  await reviewAction(owner,action,'approve');await runAssistantWorker(job,10);
+  const thread=randomUUID();await runChatTurn(p,thread,randomUUID(),'Show my recent Vision work');
+  const text=(await chatState(owner,'chat-session',thread)).turns[0].assistant_message;
+  expect(text).toContain('succeeded');expect(text).toContain('doesn’t confirm delivery');
+  expect(provider).toHaveBeenCalledTimes(4);expect((await listGoals(owner)).total).toBe(1);
+ });
+ it('Private work check-in recovers from a real budget block only after the member resumes and never adopts a different grant',async()=>{
+  await saveChatBudget(owner,25);
+  await pool.query("UPDATE workspace_memberships SET role='member' WHERE user_id=$1",[other.user.id]);
+  const member={...other,role:'member' as const};
+  await connectNative(member,'other-session','read',false);
+  const p=await nativePrincipal(member,'other-session'),id=randomUUID(),thread=randomUUID();
+  await beginChatTurn(p,thread,id,'Summarize the project.',.25);
+  await pool.query("INSERT INTO assistant_chat_requests(id,turn_id,workspace_id,month,step,amount_micros,status) VALUES($1,$2,$3,current_date,98,240000,'completed')",[randomUUID(),id,ws]);
+  await runAssistantWorker(id,1);
+  const check=async()=>{
+   const target=randomUUID();await runChatTurn(p,target,randomUUID(),'Show my Vision priorities');
+   return (await chatState(member,'other-session',target)).turns[0].assistant_message;
+  };
+  const blocked=await check();
+  expect(blocked).toContain('Blocked');expect(blocked).toContain('Sales tasks weren’t checked');
+  expect(fetch).not.toHaveBeenCalled();
+  await expect(controlAssignment(owner,{operation:'assignment',id,threadId:thread,action:'resume'})).rejects.toThrow();
+  await controlAssignment(member,{operation:'assignment',id,threadId:thread,action:'resume',maxCostDollars:1});
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(Response.json(answer('Summary complete.'))));
+  await runAssistantWorker(id,3);
+  expect((await chatState(member,'other-session',thread)).turns[0].status).toBe('completed');
+  expect(await check()).not.toContain(thread);
+  const hidden=randomUUID();await beginChatTurn(p,hidden,randomUUID(),'Different session');
+  const session=randomUUID();
+  await pool.query(`INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES($1,$2,$3,now()+interval '1 day')`,[session,member.user.id,randomUUID()]);
+  await connectNative(member,session,'read',false);
+  const separate=await nativePrincipal(member,session),target=randomUUID();
+  await runChatTurn(separate,target,randomUUID(),'Show my open assignments');
+  expect((await chatState(member,session,target)).turns[0].assistant_message).toContain('on this connection (0)');
+  expect(fetch).toHaveBeenCalledTimes(1);
+ });
  it("Vision Outreach reconciles manual wrap-ups, a taken slot and a confirmation across both surfaces",async()=>{
   const number="+12125550170",account="AC"+"8".repeat(32),line=randomUUID(),sender=randomUUID();
   for(const [key,value] of Object.entries({TWILIO_ACCOUNT_SID:account,TWILIO_AUTH_TOKEN:"synthetic-token-".repeat(3),TWILIO_API_KEY_SID:"SK"+"8".repeat(32),TWILIO_API_KEY_SECRET:"synthetic-key-".repeat(3),TWILIO_PHONE_NUMBER:number,TWILIO_VOICE_ENABLED:"true",TWILIO_VOICE_APP_SID:"AP"+"8".repeat(32),TWILIO_SMS_ENABLED:"true"}))vi.stubEnv(key,value);
