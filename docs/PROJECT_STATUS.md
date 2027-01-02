@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Georgia monitoring** — [Mixed public receipts](SOCIAL_ROLLOUT.md#mixed-private-and-public-receipts) documents the verified Athens alias and bounded review of five independent schedules. The blank and restricted sources stay held. Confirm actual appointments separately in Performance & health.
+
 **January 1, 2027 · Public group monitoring** — [Mixed private and public receipts](SOCIAL_ROLLOUT.md#mixed-private-and-public-receipts) explains the exact checks for isolating a restricted group and retaining eligible public appointments. The restricted source and unverified historical windows stay excluded.
 
 **January 1, 2027 · Outreach after a call** — [Manual and Vision next steps](OUTREACH_WORKSPACE_PLAN.md#after-a-sales-call) share Sales deal linking, callbacks, prefilled referrals and calendar booking or rescheduling. Confirmation texts have a separate review and send check. Finance retains agreement control. Local source requires migration 0128. Live release and employee acceptance remain pending.

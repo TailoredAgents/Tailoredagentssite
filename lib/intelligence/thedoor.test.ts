@@ -43,6 +43,30 @@ it('isolates only an exact, reconciled private link in a mixed ten-source receip
   for(const change of [{group_url:urls[0]},{visibility:'private'},{post_id:'9999'},{post_url:other+'posts/31/'}])
     expect(check(log,[{...items[0],...change},...items.slice(1)]).complete).toBe(false);
 });
+it('isolates the exact Athens alias and a blank row alongside a private link in a seven-group receipt',()=>{
+  const ids=['321456698290856','609879185205181','800155558823934','384237987584473','945927845425673','965488419022994','377050122475767'];
+  const groups=ids.map(id=>({id,url:'https://www.facebook.com/groups/'+id+'/'}));
+  const older=[0,2,5,6];
+  const lines=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+    'ACTOR: Running in restricted permission mode set by the token. Things may break!',
+    ...ids.map((id,i)=>'[Group '+(i+1)+'/7] Label ('+id+') fetched='+(i===4?0:12)+' in_timeframe='+(i===1||i===3?1:0)+' out_timeframe='+(i===4?0:older.includes(i)?12:11)),
+    '[Link] PRIVATE '+groups[4].url+' (age_restricted_18_plus)',
+    ...older.map(i=>'[Link] OUT_OF_TIME_FRAME '+groups[i].url+' (public_group)'),
+    'INFO [Status message]: Done: 2 posts from 2 of 7 links. 1 group is private. 4 groups had no posts in your time frame. The Log tab lists them.'];
+  const log=lines.map(l=>startedAt+' '+l).join('\n');
+  const blank={...row,group_url:groups[1].url,post_url:'https://www.facebook.com/groups/athenssmallbiz/permalink/555/',text:null};
+  const readable={...row,group_url:groups[3].url,post_url:groups[3].url+'posts/556/',post_id:'556'};
+  const check=(b:unknown)=>doorReceipt(log,groups,[readable,b],16);
+  const result=check(blank);
+  expect([...result.invalid]).toEqual([]);
+  expect(result.complete).toBe(true);
+  expect([...result.blocked]).toEqual([ids[4]]);
+  expect(result.quiet).toEqual(new Set(older.map(i=>ids[i])));
+  expect(result.rows[1]).toMatchObject({inputUrl:groups[1].url,text:null});
+  for(const change of [{post_url:blank.post_url.replace('athenssmallbiz','other')},{post_id:'1'},
+    {group_url:groups[4].url},{visibility:'private'},{error:'denied'}])
+    expect(check({...blank,...change}).complete).toBe(false);
+});
 function trace(extra='',ending=true){
   return ['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
     '[Group 1/2] Fictional (12345) fetched=12 in_timeframe=1 out_timeframe=11',

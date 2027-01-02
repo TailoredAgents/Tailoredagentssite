@@ -14,6 +14,8 @@ TheDoor may show a private link alongside completed public results. Isolate a si
 
 The January 1 7:55 PM Eastern incident has one audit claim within its original hour. Only independently verified siblings with the unchanged current grant and last attempt can keep a future appointment. Preserve the old unverified receipt and gap. No historical imports, alerts, additional charges or collection retries are part of this review.
 
+The January 1 8:26 PM Eastern receipt uses the same one-time review, limited to the exact settled seven-group run before 9:26 PM Eastern. The Athens public alias must match its original numeric group and post ID. Athens had only a blank row and North Georgia Wedding Professionals had an age restriction. Both remain held. At most four older-only groups and one independently readable group can regain future appointments. Their historical coverage remains unknown. A failed review consumes the claim. Never infer a new alias from a provider row alone.
+
 ## Switching providers
 
 TheDoor replaces the regular collection step only. This release does not authorize live data acquisition. Keep the recorded owner verification of TheDoor credentials separate from permission to process each group. The historical two-group result confirmed output structure, billing and one common post. It cannot measure recall or prove ongoing access.

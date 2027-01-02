@@ -1480,6 +1480,71 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.start).not.toHaveBeenCalled();
    });
 
+   it.each(['exact','unmapped','changed','other denial','wrong receipt','expired','wrong group','outside'] as const)
+   ('TheDoor Georgia mixed receipt resumes only five future checks (%s)',async mode=>{
+     const revision=await expand();
+     vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','thedoor');
+     const ref=doorModule.privateLinkIncident();
+     const incident=vi.spyOn(doorModule,'privateLinkIncident');
+     try{
+       const ids=['321456698290856','609879185205181','800155558823934','384237987584473','945927845425673','965488419022994','377050122475767'];
+       const groups=ids.map((id,i)=>({name:'Fictional '+i,url:'https://www.facebook.com/groups/'+id+'/',tier:'standard',previous:null}));
+       const response=await POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+         headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
+           operation:'authorizeGroups',groups,scope:doorScope,revision,reference:'Fictional Georgia permission',
+           publicAndAuthorized:true,approvePaidCollection:true,verifiedDistinct:true,until:new Date(Date.now()+3600000).toISOString()})}));
+       expect(response.status).toBe(200);
+       const id='syntheticGeorgia1',defaultDatasetId='syntheticData1';
+       const items=[3,1].map(i=>{
+         const time=Math.floor(Date.now()/1000)*1000-(i===1?1770000:mode==='outside'?3700000:3315000);
+         return {group_url:groups[i].url,post_id:String(100+i),text:i===1?null:'Fictional public post',
+           post_url:(i===1?'https://www.facebook.com/groups/athenssmallbiz/':groups[i].url)+'permalink/'+(100+i)+'/',
+           creation_timestamp:time,creation_time:new Date(time).toUTCString()};
+       });
+       const receipt={id,defaultDatasetId,actId:doorId,buildId:doorBuild,status:'SUCCEEDED',
+         startedAt:new Date(Date.now()-52000).toISOString(),finishedAt:new Date(Date.now()-40000).toISOString(),
+         usageTotalUsd:.008,chargedEventCounts:{'apify-actor-start':1,result:2},eventUsage:{'apify-actor-start':{eventTotalUsd:.005},result:{eventTotalUsd:.003}}};
+       fixture.start.mockResolvedValue(receipt);
+       fixture.apify.mockImplementation(async(path:string)=>{
+         if(path==='actor-runs/'+id)return {data:receipt};
+         if(path==='datasets/'+defaultDatasetId)return {data:{id:defaultDatasetId,actRunId:id,itemCount:2}};
+         if(path.startsWith('datasets/'+defaultDatasetId+'/items?'))return dataset(items);
+         throw Error('unexpected read');
+       });
+       const log=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+         ...ids.map((n,i)=>'[Group '+(i+1)+'/7] Group ('+n+') fetched='+(i===4?0:12)+' in_timeframe='+(i===1||i===3?1:0)+' out_timeframe='+(i===4?0:i===1||i===3?11:12)),
+         '[Link] PRIVATE '+groups[4].url+' (age_restricted_18_plus)',
+         ...[0,2,5,6].map(i=>'[Link] OUT_OF_TIME_FRAME '+groups[i].url+' (public_group)'),
+         'INFO [Status message]: Done: 2 posts from 2 of 7 links. 1 group is private. 4 groups had no posts in your time frame. The Log tab lists them.'
+       ].map(l=>new Date().toISOString()+' '+l).join('\n');
+       // Simulate the previous parser rejecting an unknown alias while
+       // retaining the genuine access warning on the separate source.
+       const canonical=items[1].post_url;
+       items[1].post_url=canonical.replace('athenssmallbiz','unknownalias');
+       receiptLog.mockResolvedValue(log);
+       await runIntelligenceWorker();await runIntelligenceWorker();
+       expect((await workspace(owner)).health.schedulableGroups).toBe(0);
+       if(mode!=='unmapped')items[1].post_url=canonical;
+       if(mode==='changed')await db.query('UPDATE intelligence_sources SET thedoor_approved_at=now() WHERE url=$1',[groups[2].url]);
+       if(mode==='other denial')receiptLog.mockResolvedValue(log+'\n'+new Date().toISOString()+' ERROR: access denied');
+       if(mode==='wrong group')items[0].group_url=groups[4].url;
+       incident.mockReturnValue({...ref,until:Date.now()+(mode==='expired'?-1:60000),
+         hash:createHash('sha256').update(mode==='wrong receipt'?'different':id).digest('hex')});
+       await runIntelligenceWorker();await runIntelligenceWorker();
+       const n=mode==='exact'?5:mode==='outside'?4:0;
+       expect((await workspace(owner)).health).toMatchObject({schedulableGroups:n,latestCovered:0});
+       const active=await db.query('SELECT url FROM intelligence_sources WHERE thedoor_approved_at IS NOT NULL AND coverage_hold IS NULL');
+       expect(active.rows.map(g=>g.url).sort()).toEqual((n?[0,2,5,6,...n===5?[3]:[]]:[]).map(i=>groups[i].url).sort());
+       expect((await db.query("SELECT 1 FROM intelligence_run_sources WHERE coverage='invalid' AND access_issue")).rowCount).toBe(1);
+       expect((await db.query("SELECT 1 FROM intelligence_run_sources WHERE coverage='uncertain'")).rowCount).toBe(6);
+       expect((await db.query('SELECT 1 FROM intelligence_sources WHERE thedoor_approved_at IS NOT NULL AND checkpoint_at IS NOT NULL')).rowCount).toBe(0);
+       expect((await db.query('SELECT 1 FROM intelligence_opportunities')).rowCount).toBe(0);
+       expect((await db.query("SELECT 1 FROM intelligence_spend WHERE kind='collection' AND actual_micros=8000")).rowCount).toBe(1);
+       expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.private_link_check'")).rowCount).toBeLessThanOrEqual(1);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+     }finally{incident.mockRestore();vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','')}
+   });
    it.each(['live','historic','blank','changed','late warning','duplicate'] as const)
    ('TheDoor private link isolates its own group (%s)',async mode=>{
      const revision=await expand();
@@ -1520,7 +1585,8 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
          expect((await workspace(owner)).health.schedulableGroups).toBe(0);
          if(mode==='changed')await db.query('UPDATE intelligence_sources SET thedoor_approved_at=now() WHERE url=$1',[groups[2].url]);
          receiptLog.mockResolvedValue(mode==='late warning'?log+'\n'+new Date().toISOString()+' ERROR: access denied':log);
-         incident.mockReturnValue({until:Date.now()+60000,hash:createHash('sha256').update(id).digest('hex')});
+         incident.mockReturnValue({until:Date.now()+60000,hash:createHash('sha256').update(id).digest('hex'),
+           items:3,denied:'80000',readable:'80001',older:groups.slice(2).map(g=>g.url.split('/')[4])});
        }
        await runIntelligenceWorker();await runIntelligenceWorker();
        const n=mode==='changed'||mode==='late warning'?0:mode==='blank'||mode==='duplicate'?8:9;

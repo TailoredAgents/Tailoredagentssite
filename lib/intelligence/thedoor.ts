@@ -50,10 +50,16 @@ export function doorRequest(targets:Target[],window:AdaptiveCollection){
 const knownAlias=new Map([
   ['1374768984707436','hvacbusinessownersnetwork'],
   ['682391005183010','LawnCareandLandscapingBusiness'],
+  ['609879185205181','athenssmallbiz'],
 ]);
 
-export function privateLinkIncident(){
-  return {hash:'d3ccf87d702275a3609e3452dee4f81664c886f985005cd3c2e541fb0c7cef66',until:Date.parse('2027-01-02T01:55:00Z')};
+// One settled Georgia receipt. These identities must match both the saved
+// snapshot and the provider evidence. Never infer an alias from a result.
+export function privateLinkIncident():{hash:string;until:number;denied:string;blank?:string;readable:string;older:string[];items:number}{
+  return {hash:'a881a0830a421f436adf35f05f4af7870d8ceaada6405f0cd9487cca98b4cd38',
+    until:Date.parse('2027-01-02T02:26:00Z'),items:2,
+    denied:'945927845425673',blank:'609879185205181',readable:'384237987584473',
+    older:['321456698290856','800155558823934','965488419022994','377050122475767']};
 }
 type Source={id:string;url:string};
 const denied=(s:string)=>accessIssue(s)||/\b(?:login|blocked|private|denied|captcha|401|403|429|checkpoint|restricted)\b/i.test(s);
