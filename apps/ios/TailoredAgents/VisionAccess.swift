@@ -20,7 +20,7 @@ struct VisionAccess: View {
                     Button("Enable read-only chat") { Task { await connect() } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text("Vision can read your permitted work, personal context, saved preferences and routines. No customer inbox access, changes or sending. Chat uses your existing company allowance. Connecting replaces any earlier background connection. Your other device sign-ins stay separate.")
+                    Text("Vision can read your permitted work, personal context, saved preferences and routines. No customer inbox access, changes or sending. Chat uses your existing company allowance. If you already have a connection, Vision will check it without replacing it. Other sign-ins and routines stay unchanged.")
                 }
             Button("Check existing access") { Task { await recheck() } }.frame(minHeight: 44)
         }.padding(.vertical, 20)

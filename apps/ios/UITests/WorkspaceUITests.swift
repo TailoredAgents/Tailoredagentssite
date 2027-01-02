@@ -18,8 +18,16 @@ final class WorkspaceUITests: XCTestCase {
         email.tap()
         email.typeText("mobile-check@example.invalid")
         let hide = app.navigationBars.buttons["Hide keyboard"]
-        XCTAssertTrue(hide.waitForExistence(timeout: 5))
-        hide.tap()
+        XCTAssertEqual(email.value as? String, "mobile-check@example.invalid")
+        // Some simulators keep the hardware keyboard attached. Only require
+        // the dismissal control when iOS presents a software keyboard.
+        if hide.waitForExistence(timeout: 8) {
+            hide.tap()
+            let hidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
+            XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 8), .completed)
+        } else {
+            XCTAssertFalse(app.keyboards.firstMatch.exists, "Software keyboard needs a dismissal control")
+        }
         let close = app.navigationBars.buttons["Close full view"]
         close.tap()
         XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 10))
@@ -130,6 +138,23 @@ final class WorkspaceUITests: XCTestCase {
             XCTAssertFalse(app.buttons["Stop speaking"].exists)
             app.terminate()
         }
+    }
+
+    @MainActor
+    func testVisionAccessChangedDuringSetup() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace", "-fictional-owner", "-fictional-connect", "-fictional-connection-race"]
+        app.launch()
+        for title in ["desk-VISION", "Connect Vision", "Enable read-only chat"] {
+            let button = app.buttons[title]
+            XCTAssertTrue(button.waitForExistence(timeout: 12), title)
+            button.tap()
+        }
+        // The fixture rejects a second POST. Only a read can recover the connection.
+        XCTAssertTrue(app.buttons["Talk to Vision"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.buttons["Connect Vision"].exists)
+        XCTAssertFalse(app.buttons["Check connection"].exists)
     }
 
     @MainActor

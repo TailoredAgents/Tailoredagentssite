@@ -401,13 +401,18 @@ struct Conversation: View {
             guard before.canConnect else { apply(before); return }
             checkingAccess = true
             let payload = try JSONEncoder().encode(VisionConnectionRequest())
-            _ = try await session.request("/api/assistant/chat", body: payload)
-            // Connect returns a root projection. Always reload the original conversation.
+            do {
+                _ = try await session.request("/api/assistant/chat", body: payload)
+            } catch DeskError.changed {
+                // Another device may have connected after preflight. Read once, never replace.
+            }
+            guard epoch == session.epoch, !session.locked, !session.inFullView, active, !Task.isCancelled else { return }
+            // Setup returns a root projection. Always reload the original conversation.
             let after: Chat = try await session.get("/api/assistant/chat", query: query)
             guard epoch == session.epoch, !session.locked else { return }
             apply(after)
-            checkingAccess = false
-            if after.connection == nil { issue = "Vision is still disconnected. Check access settings." }
+            checkingAccess = after.connection == nil
+            if checkingAccess { issue = "Couldn’t verify existing access. Check Access and allowance in the menu." }
         } catch {
             issue = checkingAccess ? "Connection unconfirmed. Check its status before trying again." : error.localizedDescription
         }

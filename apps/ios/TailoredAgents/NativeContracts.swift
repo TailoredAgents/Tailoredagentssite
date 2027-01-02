@@ -128,12 +128,10 @@ struct Chat: Decodable {
     }
 }
 
-// Deliberately omit every optional capability. The server grants only its
-// existing read-and-plan defaults after the signed-in employee confirms.
+// A distinct strict operation fails closed against older servers. Never fall
+// back to the settings operation, which can replace background authority.
 struct VisionConnectionRequest: Encodable {
-    let operation = "connect"
-    let mode = "read"
-    let conversations = false
+    let operation = "connectIfMissing"
 }
 
 struct VisionContinuation: Encodable {

@@ -98,7 +98,7 @@ enum PolicyTests {
         let grant = #""viewer":false,"connection":{"paused":false,"mode":"read"}"#
         let enabled = grant + #","voiceConversation":true"#
         let connection = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(VisionConnectionRequest())) as! [String:Any]
-        precondition(connection.count == 3 && connection["mode"] as? String == "read" && connection["conversations"] as? Bool == false)
+        precondition(connection.count == 1 && connection["operation"] as? String == "connectIfMissing")
         precondition(chatState(enabled).canTalk && !chatState(enabled).canConnect)
         precondition(chatState(grant).canSend && !chatState(grant).canTalk)
         let denied = [

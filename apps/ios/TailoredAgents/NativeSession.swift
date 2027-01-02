@@ -3,10 +3,11 @@ import WebKit
 import Security
 
 enum DeskError: LocalizedError {
-    case signedOut, denied, unavailable, locked, incompatible, uncertain
+    case signedOut, denied, unavailable, locked, incompatible, uncertain, changed
     var errorDescription: String? {
         switch self {
         case .signedOut: "Sign in to Vision again to open your workspace."
+        case .changed: "The record changed. Refresh to check its current status."
         case .denied: "Access unavailable. Check your workspace permissions."
         case .unavailable: "Couldn’t reach Tailored Agents. Check your connection and refresh."
         case .locked: "Unlock this iPhone to use protected storage."
@@ -227,10 +228,12 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
             if url.path == "/api/assistant/chat", ProcessInfo.processInfo.arguments.contains("-fictional-connect") {
                 if let body {
                     let object = try JSONSerialization.jsonObject(with: body) as? [String:Any]
-                    guard !fixtureConnected, object?.count == 3,
-                          object?["operation"] as? String == "connect", object?["mode"] as? String == "read",
-                          object?["conversations"] as? Bool == false else { throw DeskError.denied }
+                    guard !fixtureConnected, object?.count == 1,
+                          object?["operation"] as? String == "connectIfMissing" else { throw DeskError.denied }
                     fixtureConnected = true
+                    if ProcessInfo.processInfo.arguments.contains("-fictional-connection-race") {
+                        throw DeskError.changed
+                    }
                 }
                 var result = try JSONSerialization.jsonObject(with: Fixtures.response(url)) as! [String:Any]
                 result["voiceConversation"] = fixtureConnected
@@ -271,6 +274,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
             throw DeskError.signedOut
         case 403: throw DeskError.denied
         case 404: throw DeskError.incompatible
+        case 409: throw DeskError.changed
         case 200..<300:
             guard binary || http.mimeType == "application/json" else { throw DeskError.incompatible }
             return data
