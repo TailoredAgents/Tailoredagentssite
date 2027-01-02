@@ -41,6 +41,7 @@ export async function GET(request:Request){return endpoint(async()=>{
 export async function POST(request:Request){return endpoint(async()=>{
  checkOrigin(request,true);
  const {context,sessionId}=await identity();const v=chatRequestSchema.parse(await body(request,40000));
+ if(v.operation==='connectIfMissing')await connectNative(context,sessionId,'read',false,{onlyIfMissing:true});
  if(v.operation==='connect')await connectNative(context,sessionId,v.mode,v.conversations,v);
  if(v.operation==='budget')await saveChatBudget(context,v.dollars,v.uncapped);
  if(v.operation==='responsibility'){

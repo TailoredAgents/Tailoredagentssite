@@ -17,6 +17,7 @@ import { WORK_MAX_STEPS } from "@/lib/assistant/assignment-contract";
 // Postgres, the worker scheduler, grant resolution and model. Exercise actual
 // HTTP parsing, turn creation, history construction, worker dispatch and reply.
 const voice = vi.hoisted(() => ({
+  connect: vi.fn(),
   schedule: [] as (() => Promise<void>)[], worker: vi.fn(), db: vi.fn(),
   principal: vi.fn(), state: vi.fn(), provider: vi.fn(), validate: vi.fn(),
 }));
@@ -26,6 +27,7 @@ vi.mock("next/server", async original => ({
 }));
 vi.mock("@/lib/assistant/chat-store", async original => ({
   ...await original<typeof import("@/lib/assistant/chat-store")>(),
+  connectNative: voice.connect,
   nativePrincipal: voice.principal, chatState: voice.state, assertTurnActive: voice.validate,
 }));
 vi.mock("@/lib/assistant/access", async original => ({
@@ -165,6 +167,29 @@ test("sign-out revokes the original session and a member cannot inherit owner pr
   active.clear();
   expect((await read(member, "inbox")).status).toBe(401);
   expect(fixtures.inbox).toHaveBeenCalledTimes(2);
+});
+
+test("initial phone access is authenticated, create-only and cannot request optional scopes", async () => {
+  const cookie = await login("owner");
+  const user = team.get("owner@example.invalid")!;
+  const setup = (auth: string, extra = {}) => {
+    fixtures.headers = new Headers({cookie: auth});
+    return submitChat(post("/api/assistant/chat", {operation:"connectIfMissing", ...extra}, auth));
+  };
+  expect((await setup("")).status).toBe(401);
+  for (const extra of [{mode:"direct"}, {background:true}, {conversations:true}, {userId:"other"}, {email:true}]) {
+    expect((await setup(cookie,extra)).status).toBe(400);
+  }
+  expect(voice.connect).not.toHaveBeenCalled();
+  voice.state.mockResolvedValueOnce({connection:{mode:"read"}});
+  expect((await setup(cookie)).status).toBe(200);
+  expect(voice.connect).toHaveBeenCalledWith(expect.objectContaining({user:expect.objectContaining({id:user})}),
+    expect.any(String), "read", false, {onlyIfMissing:true});
+  voice.connect.mockRejectedValueOnce(new AssistantError("connection_changed", "Refresh access.", 409));
+  expect((await setup(cookie)).status).toBe(409);
+  expect(voice.connect).toHaveBeenCalledTimes(2);
+  expect(voice.provider).not.toHaveBeenCalled();
+  expect(voice.schedule).toHaveLength(0);
 });
 
 test("voice uses one authenticated thread, without exposing any tools or crossing accounts", async () => {

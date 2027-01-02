@@ -29,8 +29,8 @@ export async function nativePrincipal(c:DashboardContext,sessionId:string):Promi
  if(!row)throw new AssistantError('connect_required','Enable your dashboard assistant to start chatting.',403);
  return principal(row);
 }
-export async function connectNative(c:DashboardContext,sessionId:string,mode:'read'|'review'|'direct',conversations:boolean,options:{background?:boolean;meetings?:boolean;research?:boolean;sms?:boolean;email?:boolean;calls?:boolean;routines?:boolean;notificationNumberId?:string}={}){
- if(c.role==='viewer'&&mode!=='read')throw new AssistantError('read_only','Your account is read-only.',403);
+export async function connectNative(c:DashboardContext,sessionId:string,mode:'read'|'review'|'direct',conversations:boolean,options:{onlyIfMissing?:boolean;background?:boolean;meetings?:boolean;research?:boolean;sms?:boolean;email?:boolean;calls?:boolean;routines?:boolean;notificationNumberId?:string}={}){
+ if(c.role==='viewer'&&(options.onlyIfMissing||mode!=='read'))throw new AssistantError('read_only','Your account is read-only.',403);
  const scopes:AssistantScope[]=['operations:read','personal:read','memory:read','routines:read'];
  if(conversations)scopes.push('conversations:read');
  if(options.meetings)scopes.push('meetings:read');
@@ -49,7 +49,14 @@ export async function connectNative(c:DashboardContext,sessionId:string,mode:'re
   await db.query("INSERT INTO assistant_clients(id,name,redirect_uris) VALUES($1,'Dashboard assistant','[]') ON CONFLICT DO NOTHING",[NATIVE_CLIENT]);
   // Serialize explicit reconnects. A revoked connection is only replaced by this human action.
   await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`${c.workspace.id}:${c.user.id}:native`]);
-  const retired=await db.query(`UPDATE assistant_grants SET revoked_at=now() WHERE workspace_id=$1 AND user_id=$2 AND ((session_id=$3 AND client_id=$4) OR client_id=$5) AND revoked_at IS NULL RETURNING id`,[...owner(c),sessionId,NATIVE_CLIENT,BACKGROUND_CLIENT]);
+  // Initial setup shares the reconnect lock, but never retires an existing
+  // authority. Even a paused or temporarily unverifiable grant must survive.
+  const key=[...owner(c),sessionId,NATIVE_CLIENT,BACKGROUND_CLIENT];
+  if(options.onlyIfMissing){
+   const current=await db.query(`SELECT 1 FROM assistant_grants WHERE workspace_id=$1 AND user_id=$2 AND ((session_id=$3 AND client_id=$4) OR client_id=$5) AND revoked_at IS NULL LIMIT 1`,key);
+   if(current.rowCount)throw new AssistantError('connection_changed','Vision access already exists. Refresh to check your connection.',409);
+  }
+  const retired=options.onlyIfMissing?{rows:[]}:await db.query(`UPDATE assistant_grants SET revoked_at=now() WHERE workspace_id=$1 AND user_id=$2 AND ((session_id=$3 AND client_id=$4) OR client_id=$5) AND revoked_at IS NULL RETURNING id`,key);
   if(options.background)identity=await authorizeBackgroundIdentity(c,sessionId,grantId,scopes,db);
   const inserted=identity?await db.query(`INSERT INTO assistant_grants(id,client_id,workspace_id,user_id,session_id,scopes,resource,expires_at,direct_actions,authority,identity_kind,identity_credential,consented_session_id)
    SELECT $1,$2,$3,$4,NULL,$6,$7,$8,$9,'background',$10,$11,s.id FROM "session" s JOIN workspace_memberships m ON m.user_id=s."userId" AND m.workspace_id=$3 AND m.status='active' JOIN workspaces w ON w.id=m.workspace_id AND w.status='active' WHERE s.id=$5 AND s."userId"=$4 AND s."expiresAt">now() AND (m.role<>'viewer' OR $12='read') RETURNING *`,[grantId,BACKGROUND_CLIENT,...owner(c),sessionId,scopes,resourceUri(),identity.expires_at,mode==='direct',identity.identity_kind,identity.identity_credential,mode]):await db.query(`INSERT INTO assistant_grants(id,client_id,workspace_id,user_id,session_id,scopes,resource,expires_at,direct_actions)
@@ -59,7 +66,8 @@ export async function connectNative(c:DashboardContext,sessionId:string,mode:'re
    WHERE s.id=$5 AND s."userId"=$4 AND s."expiresAt">now() AND (m.role<>'viewer' OR $9='read') RETURNING *`,
    [grantId,NATIVE_CLIENT,...owner(c),sessionId,scopes,resourceUri(),mode==='direct',mode]);
   if(!inserted.rows[0])throw unavailable();
-  await principal(inserted.rows[0],db);
+  const fresh=await principal(inserted.rows[0],db);
+  if(options.onlyIfMissing&&fresh.context.role==='viewer')throw new AssistantError('read_only','Your account is read-only.',403);
   await db.query('UPDATE assistant_grants SET notification_number_id=$2 WHERE id=$1',[inserted.rows[0].id,options.notificationNumberId||null]);
   await db.query('COMMIT');
   for(const g of retired.rows)await revokeBackgroundIdentity(g.id,c).catch(()=>{});

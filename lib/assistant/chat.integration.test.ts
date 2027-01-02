@@ -996,6 +996,46 @@ describe.skipIf(!url)('Native employee assistant integration',()=>{
   await pool.query("UPDATE assistant_grants SET expires_at=now()-interval '1 second' WHERE id=$1",[p.grantId]);await expect(refreshPrincipal(p)).rejects.toThrow();
   const renewed=await background();await manageConnection(owner,renewed.grantId,'revoke');await expect(refreshPrincipal(renewed)).rejects.toThrow();
  });
+ async function phoneSession(){
+  await pool.query(`INSERT INTO "session"(id,"userId",token,"expiresAt") VALUES('phone-session',$1,'synthetic-phone-session',now()+interval '1 day') ON CONFLICT(id) DO UPDATE SET "expiresAt"=EXCLUDED."expiresAt"`,[owner.user.id]);
+ }
+ const connectPhone=()=>connectNative(owner,'phone-session','read',false,{onlyIfMissing:true});
+ it('phone setup keeps desktop authority and work, and serializes repeated taps',async()=>{
+  await phoneSession();
+  const {p,id}=await turn();
+  expect(await chatState(owner,'phone-session')).toMatchObject({connection:null,voiceConversation:false});
+  const results=await Promise.allSettled([connectPhone(),connectPhone()]);
+  expect(results.filter(x=>x.status==='fulfilled')).toHaveLength(1);
+  expect(results.find(x=>x.status==='rejected')?.reason).toMatchObject({code:'connection_changed'});
+  expect(await chatState(owner,'phone-session')).toMatchObject({connection:{mode:'read',background:false},voiceConversation:true});
+  expect((await nativePrincipal(owner,'phone-session')).scopes).toEqual(['operations:read','personal:read','memory:read','routines:read']);
+  expect((await nativePrincipal(owner,'chat-session')).grantId).toBe(p.grantId);
+  expect((await pool.query('SELECT grant_id,status FROM assistant_chat_turns WHERE id=$1',[id])).rows[0]).toMatchObject({grant_id:p.grantId,status:'queued'});
+ });
+ it('phone setup refuses a changed membership and never replaces paused access',async()=>{
+  await phoneSession();
+  await pool.query("UPDATE workspace_memberships SET role='viewer' WHERE user_id=$1",[owner.user.id]);
+  await expect(connectPhone()).rejects.toMatchObject({code:'read_only'});
+  await pool.query("UPDATE workspace_memberships SET role='owner' WHERE user_id=$1",[owner.user.id]);
+  await connectPhone();
+  const p=await nativePrincipal(owner,'phone-session');
+  await pool.query('UPDATE assistant_grants SET writes_paused=true WHERE id=$1',[p.grantId]);
+  await expect(connectPhone()).rejects.toMatchObject({code:'connection_changed'});
+  expect(await nativePrincipal(owner,'phone-session')).toMatchObject({grantId:p.grantId,writesPaused:true});
+ });
+ it('phone setup refuses a background grant created after the first check and preserves its queue and routine',async()=>{
+  await phoneSession();
+  expect((await chatState(owner,'phone-session')).connection).toBeNull();
+  const p=await background();
+  const routine=await saveRoutine(p,{title:'Sample',instruction:'Summarize priorities',cadence:'daily',time:'09:00'});
+  const id=randomUUID();
+  await beginChatTurn(p,randomUUID(),id,'Prepare a sample');
+  await expect(connectPhone()).rejects.toMatchObject({code:'connection_changed'});
+  expect((await nativePrincipal(owner,'phone-session')).grantId).toBe(p.grantId);
+  expect((await refreshPrincipal(p)).grantId).toBe(p.grantId);
+  expect((await pool.query('SELECT grant_id,status FROM assistant_chat_turns WHERE id=$1',[id])).rows[0]).toMatchObject({grant_id:p.grantId,status:'queued'});
+  expect((await pool.query('SELECT grant_id,enabled FROM assistant_routines WHERE id=$1',[routine.id])).rows[0]).toMatchObject({grant_id:p.grantId,enabled:true});
+ });
  it('switching back to session access ends background work without silently moving routines',async()=>{
   const p=await background();const r=await saveRoutine(p,{title:'Morning priorities',instruction:'Summarize priorities',cadence:'daily',time:'09:00'});
   await connectNative(owner,'chat-session','read',false);await expect(refreshPrincipal(p)).rejects.toThrow();

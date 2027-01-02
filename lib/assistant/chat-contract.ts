@@ -11,6 +11,7 @@ export type BriefCitation={kind:'Lead'|'Call'|'Email';quote:string;url:string;da
 export type LeadBrief={id:string;leadId:string;label:string;message:string;sources:boolean;status:'queued'|'reading'|'writing'|'completed'|'stopped'|'failed'|'unknown';answer?:string;citations:BriefCitation[];createdAt:string;revised:boolean;original?:string};
 export const briefActive=(b:LeadBrief)=>['queued','reading','writing'].includes(b.status);
 export const chatRequestSchema=z.discriminatedUnion('operation',[
+ z.object({operation:z.literal('connectIfMissing')}).strict(),
  teamRequest,
  briefRequest.extend({operation:z.literal('brief')}),
  z.object({operation:z.literal('stopBrief'),threadId:z.uuid(),requestId:z.uuid()}).strict(),
