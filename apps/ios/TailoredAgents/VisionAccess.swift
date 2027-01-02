@@ -2,30 +2,43 @@ import SwiftUI
 
 struct VisionAccess: View {
     let chat: Chat
-    let connect: () async -> Void
-    @State private var review = false
+    let connect: (Bool) async -> Void
+    let recheck: () async -> Void
+    @State private var confirm = false
+    @State private var talking = false
     @EnvironmentObject private var session: NativeSession
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Connect Vision on this iPhone", systemImage: "bubble.left.and.bubble.right")
-                .font(.title2.bold())
-            Text("You’re signed in. Vision needs permission to use this sign-in for text and voice chat.")
-                .foregroundStyle(.secondary)
-            Button("Connect Vision") { review = true }
-                .buttonStyle(.borderedProminent).tint(Color(red: 0.19, green: 0.36, blue: 0.83))
-                .controlSize(.large)
-                .disabled(session.person?.viewer != false || !chat.canConnect)
-                .confirmationDialog("Allow Vision to read and plan for this sign-in?", isPresented: $review, titleVisibility: .visible) {
-                    Button("Enable read-only chat") { Task { await connect() } }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("Vision can read your permitted work, personal context, saved preferences and routines. No customer inbox access, changes or sending. Chat uses your existing company allowance. If you already have a connection, Vision will check it without replacing it. Other sign-ins and routines stay unchanged.")
-                }
+            Text("Let’s get started").font(.title2.bold())
+            Text("Allow Vision to use your workspace for this sign-in.").foregroundStyle(.secondary)
+            if !chat.budgetBlocked {
+                Button {
+                    talking = true
+                    confirm = true
+                } label: {
+                    Label("Talk to Vision", systemImage: "waveform").frame(minHeight: 44)
+                }.buttonStyle(.borderedProminent).tint(Color(red: 0.19, green: 0.36, blue: 0.83))
+            }
+            Button("Set up text chat") {
+                talking = false
+                confirm = true
+            }.frame(minHeight: 44)
             Button("Check existing access") { Task { await recheck() } }.frame(minHeight: 44)
-        }.padding(.vertical, 20)
+        }
+        .disabled(session.person?.viewer != false || !chat.canConnect)
+        .confirmationDialog("Use Vision on this iPhone?", isPresented: $confirm, titleVisibility: .visible) {
+            Button(talking ? "Allow and talk" : "Allow chat") {
+                let useVoice = talking
+                Task { await connect(useVoice) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("New access lets Vision read your permitted work, personal context, preferences and routines. It can’t open customer inboxes, make changes or send messages. Existing access stays unchanged. Chat uses your company allowance." +
+                 (talking ? " Your iPhone listens until you pause or close. Only text goes to Vision." : ""))
+        }
+        .padding(.vertical, 20)
     }
-    let recheck: () async -> Void
 }
 
 struct VisionTaskReply: View {

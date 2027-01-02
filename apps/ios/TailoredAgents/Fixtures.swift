@@ -32,4 +32,37 @@ enum Fixtures {
         return Data(json.utf8)
     }
 }
+// Simulate one queued request followed by one inline completion on the same
+// authenticated thread. Reject unexpected operations, duplicate IDs and replays.
+struct FixtureDialogue {
+    private var thread: String?
+    private var rows: [[String:String]] = []
+    private var queued = false
+    mutating func response(body: Data?, thread query: String?) throws -> Data? {
+        if let body {
+            let fields = try JSONDecoder().decode([String:String].self, from: body)
+            guard fields.count == 4, fields["operation"] == "voice", !queued, rows.count < 2,
+                  let chatID = fields["threadId"], UUID(uuidString: chatID) != nil, thread == nil || thread == chatID,
+                  let id = fields["requestId"], UUID(uuidString: id) != nil, !rows.contains(where: { $0["id"] == id }),
+                  let words = fields["message"], rows.isEmpty ? words.contains("Jeffrey") : words.contains("Thursday")
+            else { throw DeskError.denied }
+            thread = chatID
+            queued = rows.isEmpty
+            rows.append(["id": id, "user_message": words, "status": queued ? "queued" : "completed",
+                         "assistant_message": queued ? "" : "Unsent — Jeffrey, review Thursday at 3 Eastern."])
+        } else {
+            guard let query, query == thread else { return nil }
+            if queued {
+                rows[0]["status"] = "completed"
+                rows[0]["assistant_message"] = "Jeffrey, please review the sample Tuesday at 2 Eastern. Unsent."
+                queued = false
+            }
+        }
+        guard let thread else { throw DeskError.denied }
+        let result: [String:Any] = ["threads":[["id":thread,"title":"Sample"]], "configured":true,
+            "viewer":false, "voiceConversation":true, "hasMore":false, "historyLimited":false,
+            "connection":["paused":false,"mode":"read"] as [String:Any], "turns":rows]
+        return try JSONSerialization.data(withJSONObject: result)
+    }
+}
 #endif

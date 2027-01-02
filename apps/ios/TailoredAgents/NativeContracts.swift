@@ -72,6 +72,13 @@ struct WorkFeed: Decodable {
 }
 struct Chat: Decodable {
     let voiceConversation: Bool?
+    // Expanded voice is opt-in per server response. Never infer it from a role
+    // or a text grant, or retry a lost request through the other operation.
+    let voiceAgent: Bool?
+    var voiceOperation: String? {
+        guard canTalk else { return nil }
+        return voiceAgent == true ? "voiceAgent" : "voice"
+    }
     var canTalk: Bool { voiceConversation == true && canSend }
     struct Thread: Decodable, Identifiable { let id, title: String }
     struct Connection: Decodable { let mode: String; let paused: Bool }

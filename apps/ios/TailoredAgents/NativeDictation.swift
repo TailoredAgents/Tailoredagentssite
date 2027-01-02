@@ -33,12 +33,17 @@ final class NativeDictation: ObservableObject {
         let speech: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { continuation in
             SFSpeechRecognizer.requestAuthorization { continuation.resume(returning: $0) }
         }
-        guard ticket == generation, speech == .authorized,
-              await AVAudioApplication.requestRecordPermission(), ticket == generation,
-              UIApplication.shared.applicationState == .active else {
+        guard ticket == generation, !Task.isCancelled, speech == .authorized,
+              await AVAudioApplication.requestRecordPermission(), ticket == generation else {
             if ticket == generation { notice = "Check microphone and speech access in Settings." }
             return
         }
+        // Permission completion can arrive before iOS returns the app to active.
+        for _ in 0..<20 where UIApplication.shared.applicationState != .active {
+            guard ticket == generation, !Task.isCancelled else { return }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
+        guard ticket == generation, !Task.isCancelled, UIApplication.shared.applicationState == .active else { return }
         do {
             let audio = AVAudioSession.sharedInstance()
             try audio.setCategory(.record, mode: .measurement)

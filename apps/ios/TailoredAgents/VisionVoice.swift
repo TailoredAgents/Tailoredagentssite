@@ -6,12 +6,13 @@ final class VoiceLevel: @unchecked Sendable {
     private var signal = VisionSignal()
     private var last = 0.0
     #if DEBUG
-    private var observed = false
-    func heardSignal() -> Bool {
+    private var firstSignal: TimeInterval?
+    func firstSignalTime() -> TimeInterval? {
         lock.lock()
         defer { lock.unlock() }
-        return observed
+        return firstSignal
     }
+    func heardSignal() -> Bool { firstSignalTime() != nil }
     #endif
 
     func sample(_ buffer: AVAudioPCMBuffer) {
@@ -21,7 +22,7 @@ final class VoiceLevel: @unchecked Sendable {
         guard lock.try() else { return }
         defer { lock.unlock() }
         #if DEBUG
-        if level > 0.003 { observed = true }
+        if firstSignal == nil && level > 0.003 { firstSignal = ProcessInfo.processInfo.systemUptime }
         #endif
         signal.update(rms: level, duration: Double(count) / buffer.format.sampleRate)
         last = ProcessInfo.processInfo.systemUptime

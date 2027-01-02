@@ -12,6 +12,7 @@ struct VoiceRoom: View {
     @StateObject private var mic = NativeDictation()
     @StateObject private var speech = VisionPlayback()
     @State private var settings = false
+    @State private var entered = false
     @State private var started = false
     @State private var stage: VoicePhase = .idle
     @State private var userLine = ""
@@ -20,6 +21,7 @@ struct VoiceRoom: View {
     @State private var loop: Task<Void, Never>?
     @State private var generation = UUID()
     @State private var pending: String?
+    @State private var pendingEpoch: UUID?
     @State private var closing = false
     @State private var stopping = false
     #if DEBUG
@@ -40,8 +42,8 @@ struct VoiceRoom: View {
     }
     private var hint: String {
         switch phase {
-        case .listening: "Pause to send your words"
-        case .thinking: "Waiting for Vision"
+        case .listening: "A pause sends text to this chat. No audio is uploaded."
+        case .thinking: "Pause to interrupt"
         case .speaking: loop == nil ? "Tap the ring to stop" : "Tap the ring to interrupt"
         case .paused: available && started ? "Tap the ring to resume" : ""
         case .preparing: "Setting up audio…"
@@ -104,12 +106,19 @@ struct VoiceRoom: View {
         }
         .background(LinearGradient(colors: [Color(red: 0.025, green: 0.06, blue: 0.12), .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .foregroundStyle(.white).multilineTextAlignment(.center)
+        .onAppear {
+            // Only a new, explicit Talk request may start capture. Settings,
+            // interruptions and foreground transitions never resume it.
+            guard !entered else { return }
+            entered = true
+            if available { start() }
+        }
         .confirmationDialog("Voice settings", isPresented: $settings, titleVisibility: .visible) {
             Button("Open microphone and speech settings") {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
         } message: {
-            Text("Only text goes to Vision. Pause stops listening and playback. Use the ring to interrupt a reply.")
+            Text("Your iPhone sends text to this chat using your Vision allowance. Audio stays on the phone. Pause stops listening and playback. Tap the ring to interrupt a reply.")
         }
         .onChange(of: session.epoch) { _, _ in end() }
         .onChange(of: session.tab) { _, _ in end() }
@@ -136,11 +145,11 @@ struct VoiceRoom: View {
                 Button("Read reply") { notice = ""; reply = text; userLine = ""; play(text) }
                     .frame(minHeight: 44)
             }
-            if loop != nil || (available && !speech.running) {
+            if loop != nil || (started && available && !speech.running) {
                 Button {
                     if loop == nil { start() } else { pause() }
                 } label: {
-                    Label(loop == nil ? (!started ? "Start voice" : "Resume") : "Pause",
+                    Label(loop == nil ? "Resume" : "Pause",
                           systemImage: loop == nil ? "mic.fill" : "mic.slash.fill")
                         .font(.headline).padding(.horizontal, 28).frame(minHeight: 52)
                         .background(.white.opacity(0.10), in: Capsule())
@@ -186,8 +195,8 @@ struct VoiceRoom: View {
         reply = ""
         stage = .paused
         notice = reason
-        if let id = pending, chat?.busy == true, chat?.turns.last?.id == id, !session.preview {
-            let epoch = session.epoch
+        if let id = pending, let epoch = pendingEpoch, epoch == session.epoch, !session.preview,
+           (uncertain && reason.isEmpty) || (chat?.busy == true && chat?.turns.last?.id == id) {
             stopping = true
             Task {
                 defer { stopping = false }
@@ -195,13 +204,18 @@ struct VoiceRoom: View {
                 do {
                     let fields = ["operation":"stop", "requestId":id, "threadId":thread]
                     let data = try await session.request("/api/assistant/chat", body: JSONEncoder().encode(fields))
-                    if session.epoch == epoch && !closing { update(try JSONDecoder().decode(Chat.self, from: data)) }
+                    guard session.epoch == epoch, !closing, !session.locked else { return }
+                    let result = try JSONDecoder().decode(Chat.self, from: data)
+                    guard result.turns.last?.id == id, !result.busy else { throw DeskError.uncertain }
+                    update(result)
+                    uncertain = false
                 } catch {
                     if session.epoch == epoch { uncertain = true; notice = "Check this request in chat." }
                 }
             }
         }
         pending = nil
+        pendingEpoch = nil
     }
 
     private func current(_ token: UUID, _ epoch: UUID) -> Bool {
@@ -210,7 +224,9 @@ struct VoiceRoom: View {
     }
 
     private func start() {
-        guard available, loop == nil, !mic.requesting, !speech.running else { return }
+        guard available, loop == nil, !mic.requesting, !speech.running, !settings, !closing,
+              !session.locked, !session.inFullView, session.person != nil,
+              UIApplication.shared.applicationState == .active else { return }
         let token = UUID(), epoch = session.epoch
         generation = token
         started = true
@@ -227,18 +243,36 @@ struct VoiceRoom: View {
                     stage = .thinking
                     let id = UUID().uuidString.lowercased()
                     pending = id
+                    pendingEpoch = epoch
+                    #if DEBUG
+                    let submitted = ProcessInfo.processInfo.systemUptime
+                    #endif
                     let answer = try await respond(words, id, token, epoch)
                     guard current(token, epoch) else { return }
                     pending = nil
+                    pendingEpoch = nil
                     guard let answer, !answer.isEmpty, available else {
-                        notice = "Check the latest response in chat."
+                        notice = chat?.turns.last?.waiting_action_id == nil
+                            ? "Check the latest response in chat." : "This needs your review. Return to chat to check the details."
                         return
                     }
                     reply = answer
+                    #if DEBUG
+                    let received = ProcessInfo.processInfo.systemUptime
+                    var timed = false
+                    #endif
                     play(answer)
-                    while speech.running { try await Task.sleep(for: .milliseconds(80)) }
+                    while speech.running {
+                        #if DEBUG
+                        if !timed, let output = speech.meter.firstSignalTime() {
+                            timed = true
+                            print("VOICE_TIMING request_to_complete_ms=\(Int((received-submitted)*1000)) complete_to_mixer_ms=\(Int((output-received)*1000))")
+                        }
+                        #endif
+                        try await Task.sleep(for: .milliseconds(40))
+                    }
                     guard current(token, epoch), speech.issue == nil else { return }
-                    try await Task.sleep(for: .milliseconds(200))
+                    try await Task.sleep(for: .milliseconds(100))
                 }
             } catch {
                 if generation == token {
@@ -273,7 +307,7 @@ struct VoiceRoom: View {
             userLine = mic.transcript
             let elapsed = ProcessInfo.processInfo.systemUptime - began
             switch gate.observe(userLine, level: mic.meter.read(), elapsed: elapsed, final: mic.finalized) {
-            case .listen: try await Task.sleep(for: .milliseconds(90))
+            case .listen: try await Task.sleep(for: .milliseconds(60))
             case .submit:
                 mic.stop()
                 return userLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -288,31 +322,22 @@ struct VoiceRoom: View {
     private func respond(_ words: String, _ id: String, _ token: UUID, _ epoch: UUID) async throws -> String? {
         let expected = SpokenTurn(thread: thread, request: id)
         var state: Chat
-        #if DEBUG
-        if session.preview {
-            let first = sample == 1
-            guard first || chat?.turns.last?.assistant_message?.contains("Jeffrey") == true else { throw DeskError.denied }
-            let answer = first ? "Jeffrey, please review the sample Tuesday at 2 Eastern. Unsent." : "Unsent — Jeffrey, review Thursday at 3 Eastern."
-            let rows = (chat?.turns ?? []).map { ["id":$0.id,"user_message":$0.user_message,"assistant_message":$0.assistant_message ?? "","status":"completed"] }
-            let fixture: [String:Any] = ["threads":[["id":thread,"title":"Sample"]], "configured":true, "viewer":false, "voiceConversation":true,
-                "hasMore":false,"historyLimited":false,"connection":["paused":false,"mode":"review"] as [String:Any],
-                "turns":rows + [["id":id,"user_message":words,"assistant_message":answer,"status":"completed"]]]
-            state = try JSONDecoder().decode(Chat.self, from: JSONSerialization.data(withJSONObject: fixture))
-            update(state)
-            return expected.response(in: state, threadID: thread)
-        }
-        #endif
-        let fields = ["operation":"voice", "requestId":id, "threadId":thread, "message":words]
+        guard let operation = chat?.voiceOperation else { throw DeskError.denied }
+        let fields = ["operation":operation, "requestId":id, "threadId":thread, "message":words]
         uncertain = true
         let data = try await session.request("/api/assistant/chat", body: JSONEncoder().encode(fields))
         state = try JSONDecoder().decode(Chat.self, from: data)
         for attempt in 0...45 {
-            guard current(token, epoch), state.turns.last?.id == id, state.voiceConversation == true else { throw DeskError.denied }
+            guard current(token, epoch), state.turns.last?.id == id else { throw DeskError.denied }
             update(state)
             uncertain = false
-            if !state.busy { return expected.response(in: state, threadID: thread) }
+            if !state.busy {
+                guard state.voiceOperation == operation else { return nil }
+                return expected.response(in: state, threadID: thread)
+            }
+            guard state.voiceConversation == true, !state.viewer, state.connection?.paused == false else { return nil }
             guard attempt < 45 else { throw DeskError.unavailable }
-            try await Task.sleep(for: .seconds(attempt < 6 ? 1 : 2))
+            try await Task.sleep(for: .milliseconds(VoiceBoundary.pollDelay(attempt)))
             guard current(token, epoch) else { throw CancellationError() }
             state = try await session.get("/api/assistant/chat", query: [.init(name:"thread", value:thread)])
         }

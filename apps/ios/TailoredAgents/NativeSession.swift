@@ -80,6 +80,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     private var mock = false
     #if DEBUG
     private var fixtureConnected = false
+    private var dialogue = FixtureDialogue()
     private var fixtureDecision: String?
     private var fixtureAnswer: String?
     private var fixtureMeetingRead = false
@@ -128,6 +129,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     func invalidate() {
         #if DEBUG
         fixtureConnected = false
+        dialogue = FixtureDialogue()
         fixtureDecision = nil
         fixtureAnswer = nil
         fixtureMeetingRead = false
@@ -300,6 +302,10 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
                 }
             }
             if url.path == "/api/assistant/chat", ProcessInfo.processInfo.arguments.contains("-fictional-connect") {
+                if fixtureConnected, ProcessInfo.processInfo.arguments.contains("-fictional-dialogue"),
+                   let result = try dialogue.response(body: body, thread: query.first(where: { $0.name == "thread" })?.value) {
+                    return result
+                }
                 if let body {
                     let object = try JSONSerialization.jsonObject(with: body) as? [String:Any]
                     guard !fixtureConnected, object?.count == 1,

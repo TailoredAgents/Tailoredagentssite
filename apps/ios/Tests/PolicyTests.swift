@@ -128,6 +128,11 @@ enum PolicyTests {
         let connection = try! JSONSerialization.jsonObject(with: JSONEncoder().encode(VisionConnectionRequest())) as! [String:Any]
         precondition(connection.count == 1 && connection["operation"] as? String == "connectIfMissing")
         precondition(chatState(enabled).canTalk && !chatState(enabled).canConnect)
+        let agentEnabled = enabled + #","voiceAgent":true"#
+        precondition(chatState(enabled).voiceOperation == "voice")
+        precondition(chatState(agentEnabled).voiceOperation == "voiceAgent")
+        precondition(chatState(grant + #","voiceAgent":true"#).voiceOperation == nil)
+        precondition(chatState(agentEnabled, turns: #"{"id":"abc","user_message":"fictional","status":"waiting","waiting_action_id":"review"}"#).voiceOperation == nil)
         precondition(chatState(grant).canSend && !chatState(grant).canTalk)
         let denied = [
             chatState(#""viewer":true,"connection":null"#),
@@ -136,7 +141,7 @@ enum PolicyTests {
             chatState(enabled + #","analysisContext":{"meetingId":"sample"}"#),
             chatState(enabled + #","monthlyLimit":2,"monthlyUsed":2"#),
         ]
-        precondition(denied.allSatisfy { !$0.canTalk && !$0.canSend && !$0.canConnect && !$0.canResume })
+        precondition(denied.allSatisfy { $0.voiceOperation == nil && !$0.canTalk && !$0.canSend && !$0.canConnect && !$0.canResume })
         let question = chatState(enabled, turns: #"{"id":"q","user_message":"Sample","status":"waiting_input"}"#)
         precondition(question.canResume && !question.canTalk)
         precondition(VisionContinuation(question, thread: pushId, turn: "q", answer: " ") == nil)
@@ -162,6 +167,15 @@ enum PolicyTests {
         precondition(gate.observe("Jeffrey Thursday", level: 0, elapsed: 1.5) == .listen)
         precondition(gate.observe("Jeffrey Thursday", level: 0, elapsed: 2.7) == .submit)
         precondition(gate.observe("unfinished", level: attack, elapsed: 50) == .pause)
+        var correction = VoiceBoundary()
+        precondition(correction.observe("Move to", level: attack, elapsed: 0) == .listen)
+        precondition(correction.observe("Move to", level: 0, elapsed: 0.85) == .listen)
+        precondition(correction.observe("Move to Thursday", level: attack, elapsed: 0.9) == .listen)
+        precondition(correction.observe("Move to Thursday at 3", level: 0, elapsed: 1.35) == .listen)
+        precondition(correction.observe("Move to Thursday at 3", level: 0, elapsed: 1.8) == .listen)
+        precondition(correction.observe("Move to Thursday at 3", level: 0, elapsed: 1.95) == .submit)
+        precondition((0..<6).map(VoiceBoundary.pollDelay).reduce(0,+) == 6000)
+        precondition(VoiceBoundary.pollDelay(6) == 2000)
         precondition(!state.canTalk)
         let intent = SpokenTurn(thread: pushId, request: sent.requestId)
         precondition(intent.response(in: state, threadID: pushId) == nil)

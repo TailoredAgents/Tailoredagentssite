@@ -55,6 +55,7 @@ struct Conversation: View {
     var context: Agenda.Entry?
     @EnvironmentObject var session: NativeSession
     @State private var voiceOpen = false
+    @State private var voiceIntent = UUID()
     @State private var spoken: SpokenTurn?
     @State private var readNew = false
     @State private var stopping = false
@@ -269,14 +270,13 @@ struct Conversation: View {
             } else if let issue = speech.issue { Text(issue).font(.footnote) }
             if !voice.recording && chat?.canTalk == true && draft.requestId == nil && !uncertainVoice {
                 Button {
-                    typing = false
-                    silence()
-                    voiceOpen = true
+                    openVoice()
                 } label: {
                     Label("Talk to Vision", systemImage: "waveform")
                         .font(.subheadline.bold()).padding(.horizontal, 18).frame(minHeight: 44)
                         .foregroundStyle(.white).background(Ink.chatAccent, in: Capsule())
                 }.disabled(voice.requesting || loading || !voice.transcript.isEmpty || chat?.busy == true)
+                .accessibilityHint("Starts listening. Pausing between sentences sends text to this chat using your Vision allowance.")
             }
             if chat?.canSend == true && chat?.canTalk == false {
                 Text("Voice isn’t enabled for this chat. You can still dictate a draft.").font(.footnote)
@@ -338,7 +338,17 @@ struct Conversation: View {
         typing = false
         Task { await voice.start() }
     }
+    private func openVoice() {
+        guard active, !voiceOpen, !session.locked, !session.inFullView,
+              UIApplication.shared.applicationState == .active,
+              chat?.canTalk == true, !uncertainVoice, draft.requestId == nil,
+              draft.threadId == id, !voice.requesting, !voice.recording, voice.transcript.isEmpty else { return }
+        typing = false
+        silence()
+        voiceOpen = true
+    }
     private func silence() {
+        voiceIntent = UUID()
         spoken = nil
         readNew = false
         speech.stop()
@@ -386,10 +396,14 @@ struct Conversation: View {
         draft.reconcile(value)
         saveChanges()
     }
-    private func connect() async {
+    private func connect(_ talk: Bool) async {
         guard !loading, !checkingAccess, session.person?.viewer == false, chat?.canConnect == true,
               !session.locked, !session.inFullView, active else { return }
-        let epoch = session.epoch
+        let epoch = session.epoch, intent = voiceIntent
+        func accept(_ state: Chat) {
+            apply(state)
+            if talk, intent == voiceIntent, epoch == session.epoch, !Task.isCancelled { openVoice() }
+        }
         loading = true
         issue = nil
         defer { loading = false }
@@ -398,7 +412,8 @@ struct Conversation: View {
             let query = fresh && !existing ? [] : [URLQueryItem(name: "thread", value: id)]
             let before: Chat = try await session.get("/api/assistant/chat", query: query)
             guard epoch == session.epoch, !session.locked, !session.inFullView, active, !Task.isCancelled else { return }
-            guard before.canConnect else { apply(before); return }
+            guard before.canConnect else { accept(before); return }
+            guard intent == voiceIntent else { return }
             checkingAccess = true
             let payload = try JSONEncoder().encode(VisionConnectionRequest())
             do {
@@ -410,7 +425,7 @@ struct Conversation: View {
             // Setup returns a root projection. Always reload the original conversation.
             let after: Chat = try await session.get("/api/assistant/chat", query: query)
             guard epoch == session.epoch, !session.locked else { return }
-            apply(after)
+            accept(after)
             checkingAccess = after.connection == nil
             if checkingAccess { issue = "Couldn’t verify existing access. Check Access and allowance in the menu." }
         } catch {

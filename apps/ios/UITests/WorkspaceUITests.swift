@@ -201,14 +201,15 @@ final class WorkspaceUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fictional-workspace", "-fictional-owner", "-fictional-connect", "-fictional-connection-race"]
         app.launch()
-        for title in ["desk-VISION", "Connect Vision", "Enable read-only chat"] {
+        for title in ["desk-VISION", "Set up text chat", "Allow chat"] {
             let button = app.buttons[title]
             XCTAssertTrue(button.waitForExistence(timeout: 12), title)
             button.tap()
         }
         // The fixture rejects a second POST. Only a read can recover the connection.
         XCTAssertTrue(app.buttons["Talk to Vision"].waitForExistence(timeout: 12))
-        XCTAssertFalse(app.buttons["Connect Vision"].exists)
+        XCTAssertFalse(app.buttons["Set up text chat"].exists)
+        XCTAssertFalse(app.staticTexts["Listening"].exists)
         XCTAssertFalse(app.buttons["Check connection"].exists)
     }
 
@@ -224,14 +225,13 @@ final class WorkspaceUITests: XCTestCase {
             button.tap()
         }
         tap("desk-VISION")
-        XCTAssertTrue(app.buttons["Connect Vision"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["Talk to Vision"].exists)
-        XCTAssertFalse(app.buttons["Continue in full Vision"].exists)
-        tap("Connect Vision")
-        tap("Enable read-only chat")
-        XCTAssertTrue(app.staticTexts["What’s on your mind?"].waitForExistence(timeout: 10))
         tap("Talk to Vision")
-        tap("Start voice")
+        tap("Cancel")
+        XCTAssertFalse(app.staticTexts["Listening"].exists)
+        tap("Talk to Vision")
+        tap("Allow and talk")
+        XCTAssertTrue(app.staticTexts["Listening"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Start voice"].exists)
         XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 12))
         tap("Interrupt")
         let correction = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Thursday at 3 Eastern")).firstMatch
@@ -250,8 +250,14 @@ final class WorkspaceUITests: XCTestCase {
         thread.tap()
         XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 8))
         tap("Talk to Vision")
-        XCTAssertTrue(app.buttons["Start voice"].waitForExistence(timeout: 8))
-        tap("End conversation")
+        XCTAssertTrue(app.staticTexts["Listening"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Start voice"].exists)
+        tap("Pause")
+        XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 6))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["Talk to Vision"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Listening"].exists)
     }
 
     @MainActor
