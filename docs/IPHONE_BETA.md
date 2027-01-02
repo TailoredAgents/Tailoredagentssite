@@ -1,6 +1,18 @@
 # Tailored Agents iPhone beta checklist
 
-January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build guide](../apps/ios/README.md)
+January 2, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build guide](../apps/ios/README.md)
+
+## Build 8 · Voice, reviews and team work
+
+**January 2, 2027 · Internal TestFlight delivery.** Apple marked 1.1.0 (8) Ready to Test. After assignment and refresh, the existing Tailored Agents Internal group showed build 8 as Testing for its two testers alongside builds 7, 6 and 3. No new invitations or public submission occurred. Use a fresh number and archive path for future uploads.
+
+The [device build](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53253554840) and [11 simulator tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53253554742) passed on [9d5c967](https://github.com/TailoredAgents/Tailoredagentssite/commit/9d5c967). The signed Release archive used that source with the existing team, Xcode 26.3 and `TA_INTERNAL`. Local policy tests, device compilation, signature, entitlements and matching dSYM checks passed. Apple accepted the internal upload and warned that uploads starting April 2027 require the iOS 27 SDK or later. Provisioning profiles stayed unchanged.
+
+### Phone checks
+
+Update to 1.1.0 (8) in TestFlight. In Vision, tap the phone button in the upper right to start talking. The microphone in the composer still dictates a draft. Check interruption, permission denial, sign-out and response time on the phone. Voice agent availability depends on the [server capability](VISION_VOICE.md). This release did not change server configuration, access grants or push settings.
+
+Use fictional data to check private requests, handoff status, communication receipts, meeting notes and the exact draft review screen. Verify the recipient, attachment version and review outcome without sending a real message. Simulator checks do not establish live delivery, microphone behavior or provider latency.
 
 ## Build 7 · One Vision workspace
 
