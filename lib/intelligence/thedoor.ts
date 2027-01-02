@@ -45,9 +45,16 @@ export function doorRequest(targets:Target[],window:AdaptiveCollection){
   };
 }
 
-// A URL slug is not an identity. This pair was observed together in the
-// retained HVAC receipt, with matching post ID and numeric group URL.
-const knownAlias=new Map([['1374768984707436','hvacbusinessownersnetwork']]);
+// Require both the numeric group URL and exact post ID. These slugs were
+// independently matched to public headers and retained numeric receipts.
+const knownAlias=new Map([
+  ['1374768984707436','hvacbusinessownersnetwork'],
+  ['682391005183010','LawnCareandLandscapingBusiness'],
+]);
+
+export function privateLinkIncident(){
+  return {hash:'d3ccf87d702275a3609e3452dee4f81664c886f985005cd3c2e541fb0c7cef66',until:Date.parse('2027-01-02T01:55:00Z')};
+}
 type Source={id:string;url:string};
 const denied=(s:string)=>accessIssue(s)||/\b(?:login|blocked|private|denied|captcha|401|403|429|checkpoint|restricted)\b/i.test(s);
 const warning=(s:string)=>/\b(?:error|warn(?:ing)?|retry|failed|truncated|timeout|timed out|partial|limit reached)\b/i.test(s);
@@ -59,6 +66,10 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
   const byGroup=new Map(sources.map(s=>[s.url.split('/')[4],s.id]));
   const totals=new Map<string,number>(),counts=new Map<string,number>();
   let complete=byGroup.size===sources.length && sources.every(s=>numericGroup(s.url));
+  const privateLinks=new Set<string>(),olderLinks=new Set<string>();
+  let privateSummary:number[]|undefined;
+  const zeroSample=new Set<string>();
+  let unexpectedLink=false;
   let build=false,finished=false,restrictedToken=false;
   for(const line of log.split(/\r?\n/)){
     if(!line.trim()||/^\d{4}-[\dT:.Z-]+$/.test(line.trim()))continue;
@@ -78,6 +89,29 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
       if(build||!msg.includes('build '+doorBuild+' from registry'))complete=false;
       build=true;
     }
+    // Only this final, source-addressed format can explain a private
+    // aggregate. Never infer the restricted source from group order.
+    const link=msg.match(/^\[Link\] (PRIVATE|OUT_OF_TIME_FRAME) https:\/\/www\.facebook\.com\/groups\/(\d+)\/ \((age_restricted_18_plus|public_group)\)$/);
+    if(link){
+      const id=byGroup.get(link[2]),isPrivate=link[1]==='PRIVATE';
+      if(!id||isPrivate!==(link[3]==='age_restricted_18_plus')||finished||
+         privateLinks.has(id)||olderLinks.has(id)){
+        unexpectedLink=true;
+        if(isPrivate)complete=false;
+      }
+      else if(isPrivate){privateLinks.add(id);blocked.add(id)}
+      else olderLinks.add(id);
+      continue;
+    }
+    const summary=msg.match(/^INFO[ \t]+\[Status message\]: Done: (\d+) posts? from (\d+) of (\d+) links?\. 1 group is private\. (\d+) groups? had no posts in your time frame\. The Log tab lists them\.$/);
+    if(summary){
+      if(finished)complete=false;
+      privateSummary=summary.slice(1).map(Number);
+      finished=true;
+      continue;
+    }
+    if(privateSummary)complete=false;
+    if(msg.startsWith('[Link]'))unexpectedLink=true;
     const group=msg.match(/^\[Group \d+\/\d+\] .*?\((\d+)\)(.*)$/);
     const id=group&&byGroup.get(group[1]);
     if(group&&!id)complete=false;
@@ -91,6 +125,7 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
       const [,seen,inside,outside]=end.map(Number);
       if(totals.has(id)||!Number.isSafeInteger(seen)||inside+outside!==seen)invalid.add(id);
       totals.set(id,inside);
+      if(!seen)zeroSample.add(id);
       if(!inside&&seen>0)quiet.add(id);
     }
     if(/^INFO[ \t]+\[Status message\]: Done:/.test(msg))finished=true;
@@ -131,6 +166,16 @@ export function doorReceipt(log:string,sources:Source[],rows:unknown[],depth:num
     const n=counts.get(id)??0;
     if(totals.get(id)!==n||n>depth)invalid.add(id);
     if(invalid.has(id)||blocked.has(id))quiet.delete(id);
+  }
+  if(privateLinks.size||privateSummary){
+    // The only inaccessible source must have fetched nothing. Every other
+    // source must reconcile to its own terminal count and public data.
+    const expected=[rows.length,counts.size,sources.length,olderLinks.size];
+    if(unexpectedLink||!privateSummary||expected.some((n,i)=>n!==privateSummary?.[i])||
+       privateLinks.size!==1||blocked.size!==1||invalid.size||quiet.size!==olderLinks.size||
+       [...privateLinks].some(id=>!zeroSample.has(id)||counts.has(id))||
+       [...olderLinks].some(id=>!quiet.has(id))||
+       counts.size+olderLinks.size+privateLinks.size!==sources.length)complete=false;
   }
   return {complete:complete&&build&&finished,restrictedToken,blocked,invalid,quiet,rows:converted};
 }

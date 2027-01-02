@@ -2,7 +2,7 @@ import 'server-only';
 import { getDatabasePool, insertAuditLog } from '@/lib/dashboard/db';
 import { transaction, lockSettings } from './service';
 import { MEMO_ACTOR_ID, inspectUnknownStart } from './collection-recovery';
-import {doorBuild,doorId,doorReceipt,mixedTextIncident,selectedScope} from './thedoor';
+import {doorBuild,doorId,doorReceipt,mixedTextIncident,privateLinkIncident,selectedScope} from './thedoor';
 import {doorScope} from './contract';
 import { collectionPrice } from './collection-price';
 import { withinObservation } from './observation';
@@ -261,8 +261,11 @@ async function poll(job: Job, settleBy = 0, recheckRunning = false, pending?: (i
 
 // One metadata-only claim of an unimported paid receipt. Never issue a
 // start, repeat a charge, or re-read data under changed permissions.
-async function reviewRestrictedNotice(){
+async function reviewRestrictedNotice(incident=false){
   if(selectedScope()!==doorScope||!process.env.APIFY_API_TOKEN?.trim())return;
+  const ref=privateLinkIncident();
+  if(incident&&Date.now()>=ref.until)return;
+  const action=incident?'intelligence.private_link_check':'intelligence.formatted_notice_check';
   // Keep the first timestamp. A review by the old plain-text parser does
   // not consume the single format-aware review. Claim before any I/O.
   const job=await transaction(async db=>{
@@ -274,7 +277,10 @@ async function reviewRestrictedNotice(){
         AND r.provider_status='SUCCEEDED' AND r.build_ref=$1 AND r.error_code='provider_log_unverified'
         AND r.requested_since IS NOT NULL
         AND NOT EXISTS(SELECT 1 FROM audit_logs a WHERE a.workspace_id=r.workspace_id
-          AND a.target_id=r.id::text AND a.action='intelligence.formatted_notice_check')
+          AND a.target_id=r.id::text AND a.action=$3)
+        AND ($4::text IS NULL OR (encode(sha256(convert_to(r.provider_id,'UTF8')),'hex')=$4
+          AND r.dataset_total=3 AND r.depth=16 AND r.lookback_hours=1 AND sp.actual_micros=9500
+          AND jsonb_array_length(r.source_snapshot)=10 AND s.adaptive AND s.pilot_reviewed_at IS NOT NULL))
         AND NOT EXISTS(SELECT 1 FROM intelligence_runs pending WHERE pending.workspace_id=r.workspace_id
           AND pending.status IN ('starting','running','importing','unknown'))
         AND r.item_offset=0 AND r.imported=0 AND r.dataset_total BETWEEN 0 AND 320
@@ -287,20 +293,64 @@ async function reviewRestrictedNotice(){
             AND g.thedoor_approved_at<=r.created_at AND g.approved_until>now()
             AND g.coverage_hold=r.id AND g.last_dispatch_at=r.created_at
             AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url,'scope',$2::text)))
-      ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[doorBuild,doorScope]);
+      ORDER BY r.created_at DESC LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,[doorBuild,doorScope,action,incident?ref.hash:null]);
     const run=claimed.rows[0];
     if(!run)return;
     // Recheck after taking the row lock in case a concurrent claimant
     // committed between this query's snapshot and acquisition of the lock.
     const first=await db.query(`UPDATE intelligence_runs SET history_checked_at=coalesce(history_checked_at,now())
       WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM audit_logs WHERE workspace_id=$2
-        AND target_id=$1::uuid::text AND action='intelligence.formatted_notice_check')`,[run.id,run.workspace_id]);
+        AND target_id=$1::uuid::text AND action=$3)`,[run.id,run.workspace_id,action]);
     if(!first.rowCount)return;
-    await insertAuditLog(db,{workspaceId:run.workspace_id,action:'intelligence.formatted_notice_check',
+    await insertAuditLog(db,{workspaceId:run.workspace_id,action,
       targetType:'intelligence_run',targetId:run.id,metadata:{build:run.build_ref}});
     return run;
   });
-  if(job && providerId(job.provider_id) && providerId(job.dataset_id)) await page(job,true);
+  if(!job||!providerId(job.provider_id)||!providerId(job.dataset_id))return;
+  if(incident)await reviewPrivateSiblings(job,ref.until);
+  else await page(job,true);
+}
+
+// One previously paid, unimported mixed receipt. Restore only future
+// appointments. Do not feed historical rows back into import, AI or alerts.
+async function reviewPrivateSiblings(job:Job,until:number){
+  const log=await readRunLog(job.provider_id!);
+  const data=await apify('datasets/'+job.dataset_id+'/items?format=json&clean=false&offset=0&limit=320',undefined,true);
+  if(data.offset!==0||data.total!==3||data.count!==3||!Array.isArray(data.rows)||data.rows.length!==3)return;
+  const check=doorReceipt(log,job.source_snapshot,data.rows,job.depth);
+  if(!check.complete||check.blocked.size!==1||check.invalid.size||check.quiet.size!==8)return;
+  const [held]=check.blocked;
+  const distinct=new Set(check.rows.map(r=>'legacyId' in r?r.legacyId:null));
+  const ready=job.source_snapshot.filter(s=>s.id!==held&&(
+    check.quiet.has(s.id)||(
+      distinct.size===3&&
+      check.rows.every(r=>'legacyId' in r&&r.inputUrl===s.url&&r.legacyId&&r.time&&Date.parse(r.time)<=+job.created_at&&
+        Date.parse(r.time)>=+job.created_at-3600000&&typeof r.text==='string'&&r.text.trim()))));
+  if(!ready.length||Date.now()>=until)return;
+  await transaction(async db=>{
+    const s=await lockSettings(db,job.workspace_id);
+    if(!s.enabled||!s.adaptive||!s.pilot_reviewed_at||s.provider_block)return;
+    const updated=await db.query(`UPDATE intelligence_sources g SET coverage_hold=NULL,restart_since=r.created_at
+      FROM intelligence_runs r JOIN intelligence_run_sources x ON x.run_id=r.id
+      JOIN intelligence_spend sp ON sp.id=r.spend_id AND sp.workspace_id=r.workspace_id
+      WHERE r.id=$1 AND r.workspace_id=$2 AND r.provider_id=$3 AND r.dataset_id=$4 AND r.build_ref=$5
+        AND r.status='completed' AND r.provider_status='SUCCEEDED' AND r.start_receipt='accepted'
+        AND r.error_code='provider_log_unverified' AND r.imported=0 AND r.item_offset=0 AND r.dataset_total=3
+        AND r.created_at>clock_timestamp()-interval '1 hour' AND clock_timestamp()<$6
+        AND sp.actual_micros=9500 AND sp.reserved_micros=sp.actual_micros AND sp.observation_id IS NULL
+        AND g.workspace_id=r.workspace_id AND g.id=x.source_id AND g.id=ANY($7::uuid[]) AND g.id<>$8
+        AND g.enabled AND g.approval_ref IS NOT NULL AND g.archived_at IS NULL
+        AND g.thedoor_approved_at<=r.created_at AND g.watch_opened_at<=r.created_at
+        AND g.approved_until>greatest(clock_timestamp(),g.next_due_at) AND g.next_due_at>r.created_at
+        AND g.coverage_hold=r.id AND g.last_dispatch_at=r.created_at AND x.recovery_of IS NULL
+        AND x.coverage='uncertain' AND NOT x.access_issue AND x.returned=0 AND x.skipped=0
+        AND x.cadence_minutes=25 AND x.control_matched IS NULL AND x.since_at IS NOT NULL
+        AND r.source_snapshot=$9::jsonb AND r.source_snapshot @> jsonb_build_array(jsonb_build_object('id',g.id,'url',g.url,'scope',$10::text))
+      RETURNING g.id`,[job.id,job.workspace_id,job.provider_id,job.dataset_id,doorBuild,new Date(until),
+        ready.map(g=>g.id),held,JSON.stringify(job.source_snapshot),doorScope]);
+    await insertAuditLog(db,{workspaceId:job.workspace_id,action:'intelligence.private_link_continued',
+      targetType:'intelligence_run',targetId:job.id,metadata:{held,continued:updated.rows.map(x=>x.id),coverage:'uncertain'}});
+  });
 }
 
 // Keep an appointment, never mark this window covered. Only validated
@@ -814,6 +864,7 @@ export async function collect(resume?:string,pending?:(id:string)=>void,dispatch
   if (!resume && !dispatch?.after) {
     await reconcile();
     await reviewMixedText().catch(()=>console.warn('Mixed receipt review unavailable. Original hold retained.'));
+    await reviewRestrictedNotice(true).catch(()=>console.warn('Private link review unavailable. Original holds retained.'));
     await reviewRestrictedNotice().catch(()=>console.warn('Credential notice review unavailable. Original holds retained.'));
   }
   let until = Date.now() + 30000;

@@ -1480,6 +1480,63 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.start).not.toHaveBeenCalled();
    });
 
+   it.each(['live','historic','blank','changed','late warning','duplicate'] as const)
+   ('TheDoor private link isolates its own group (%s)',async mode=>{
+     const revision=await expand();
+     vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','thedoor');
+     const incident=vi.spyOn(doorModule,'privateLinkIncident');
+     try{
+       const groups=Array.from({length:10},(_,i)=>({name:'Fictional '+i,url:'https://www.facebook.com/groups/'+(80000+i)+'/',tier:'standard',previous:null}));
+       const response=await POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+         headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify({
+           operation:'authorizeGroups',groups,scope:doorScope,revision,reference:'Synthetic provider approval',
+           publicAndAuthorized:true,approvePaidCollection:true,verifiedDistinct:true,until:new Date(Date.now()+3600000).toISOString()})}));
+       expect(response.status).toBe(200);
+       const id='mixedRun01',defaultDatasetId='mixedData01',time=Math.floor(Date.now()/1000)*1000-90000;
+       const items=[1,2,3].map(i=>({group_url:groups[1].url,post_id:String(500+i),post_url:groups[1].url+'posts/'+(500+i)+'/',
+         text:mode==='blank'?null:raw.text+' '+i,creation_timestamp:time,creation_time:new Date(time).toUTCString()}));
+       if(mode==='duplicate')items[2]=items[1];
+       const receipt={id,defaultDatasetId,actId:doorId,buildId:doorBuild,status:'SUCCEEDED',
+         startedAt:new Date(Date.now()-52000).toISOString(),finishedAt:new Date(Date.now()-40000).toISOString(),
+         usageTotalUsd:.0095,chargedEventCounts:{'apify-actor-start':1,result:3},eventUsage:{'apify-actor-start':{eventTotalUsd:.005},result:{eventTotalUsd:.0045}}};
+       fixture.start.mockResolvedValue(receipt);
+       fixture.apify.mockImplementation(async(path:string)=>{
+         if(path==='actor-runs/'+id)return {data:receipt};
+         if(path==='datasets/'+defaultDatasetId)return {data:{id:defaultDatasetId,actRunId:id,itemCount:3}};
+         if(path.startsWith('datasets/'+defaultDatasetId+'/items?'))return dataset(items);
+         throw Error('unexpected read');
+       });
+       const log=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+         'ACTOR: Running in restricted permission mode set by the token. Things may break!',
+         ...groups.map((g,i)=>'[Group '+(i+1)+'/10] Group ('+(80000+i)+') fetched='+(i===0?0:i===1?15:12)+' in_timeframe='+(i===1?3:0)+' out_timeframe='+(i?12:0)),
+         '[Link] PRIVATE '+groups[0].url+' (age_restricted_18_plus)',
+         ...groups.slice(2).map(g=>'[Link] OUT_OF_TIME_FRAME '+g.url+' (public_group)'),
+         'INFO [Status message]: Done: 3 posts from 1 of 10 links. 1 group is private. 8 groups had no posts in your time frame. The Log tab lists them.'
+       ].map(l=>new Date().toISOString()+' '+l).join('\n');
+       receiptLog.mockResolvedValue(mode==='live'?log:'');
+       await runIntelligenceWorker();
+       if(mode!=='live'){
+         await runIntelligenceWorker();
+         expect((await workspace(owner)).health.schedulableGroups).toBe(0);
+         if(mode==='changed')await db.query('UPDATE intelligence_sources SET thedoor_approved_at=now() WHERE url=$1',[groups[2].url]);
+         receiptLog.mockResolvedValue(mode==='late warning'?log+'\n'+new Date().toISOString()+' ERROR: access denied':log);
+         incident.mockReturnValue({until:Date.now()+60000,hash:createHash('sha256').update(id).digest('hex')});
+       }
+       await runIntelligenceWorker();await runIntelligenceWorker();
+       const n=mode==='changed'||mode==='late warning'?0:mode==='blank'||mode==='duplicate'?8:9;
+       expect((await workspace(owner)).health).toMatchObject({schedulableGroups:n,latestCovered:mode==='live'?1:0});
+       expect((await db.query('SELECT coverage_hold FROM intelligence_sources WHERE url=$1',[groups[0].url])).rows[0].coverage_hold).toBeTruthy();
+       expect((await db.query('SELECT 1 FROM intelligence_opportunities')).rowCount).toBe(mode==='live'?3:0);
+       expect((await db.query("SELECT 1 FROM intelligence_spend WHERE kind='collection' AND actual_micros=9500")).rowCount).toBe(1);
+       expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.private_link_check'")).rowCount).toBe(mode==='live'||mode==='changed'?0:1);
+       if(mode!=='live'){
+         expect((await db.query("SELECT 1 FROM intelligence_run_sources WHERE coverage<>'uncertain'")).rowCount).toBe(0);
+         expect((await db.query('SELECT 1 FROM intelligence_sources WHERE thedoor_approved_at IS NOT NULL AND checkpoint_at IS NOT NULL')).rowCount).toBe(0);
+         expect(fixture.qualify).not.toHaveBeenCalled();
+       }
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+     }finally{incident.mockRestore();vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','')}
+   });
    it('TheDoor cutover runs 60 approved groups without inheriting the 100 legacy approvals or duplicating leads',async()=>{
      const revision=await expand();
      vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','thedoor');

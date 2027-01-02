@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 1, 2027 · Public group monitoring** — [Mixed private and public receipts](SOCIAL_ROLLOUT.md#mixed-private-and-public-receipts) explains the exact checks for isolating a restricted group and retaining eligible public appointments. The restricted source and unverified historical windows stay excluded.
+
 **January 1, 2027 · Outreach after a call** — [Manual and Vision next steps](OUTREACH_WORKSPACE_PLAN.md#after-a-sales-call) share Sales deal linking, callbacks, prefilled referrals and calendar booking or rescheduling. Confirmation texts have a separate review and send check. Finance retains agreement control. Local source requires migration 0128. Live release and employee acceptance remain pending.
 
 **January 1, 2027 · TheDoor replacement** — [Switching providers](SOCIAL_ROLLOUT.md#switching-providers) covers the staged original-post adapter and migration 0129. Deployment, provider selection, applicable source approvals and actual coverage are separate. Historical approvals never transfer automatically. The target is 50–70 reliable public groups within the existing shared limits. Mixed results with independently matched readable posts can retain an appointment while blank posts remain excluded and the window remains unverified. See the rollout runbook for the receipt requirements.

@@ -8,6 +8,12 @@ Each new dispatch records its requested field scope alongside each exact URL. Th
 
 AI receives selected evidence, comment identifiers and local per-request speaker labels. Display names, raw profile IDs, URLs and extra provider fields are omitted from the structured model input. Free text can still contain personal details. The existing private handoff uses its separate field list and current authorization checks. Filtering after acquisition cannot satisfy a posts-only restriction. Do not start a posts-only trial until the authorized collection method demonstrably excludes disallowed data at source and the complete downstream workflow supports that scope.
 
+## Mixed private and public receipts
+
+TheDoor may show a private link alongside completed public results. Isolate a single age-restricted group only when its exact numeric address matches the request, it fetched zero rows, and the final source totals, older-only links, dataset and private count all agree. Leave the restricted source held. Ambiguous warnings or contradictory evidence keep the batch unverified.
+
+The January 1 7:55 PM Eastern incident has one audit claim within its original hour. Only independently verified siblings with the unchanged current grant and last attempt can keep a future appointment. Preserve the old unverified receipt and gap. No historical imports, alerts, additional charges or collection retries are part of this review.
+
 ## Switching providers
 
 TheDoor replaces the regular collection step only. This release does not authorize live data acquisition. Keep the recorded owner verification of TheDoor credentials separate from permission to process each group. The historical two-group result confirmed output structure, billing and one common post. It cannot measure recall or prove ongoing access.

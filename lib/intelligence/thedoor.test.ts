@@ -13,6 +13,36 @@ const window={since,hours:1,depth:16,holdMicros:doorHold(2,16)};
 const row={group_url:url,post_url:url+'permalink/555/',post_id:'555',text:'How can we automate quotes?',
   creation_timestamp:1798818127000,creation_time:'Fri, 01 Jan 2027 15:42:07 GMT',user_name:'Test',user_url:'profile',
   topComment:null,media:[{uri:'secret'}]};
+it('isolates only an exact, reconciled private link in a mixed ten-source receipt',()=>{
+  const urls=['10001','682391005183010',...Array.from({length:8},(_,i)=>String(20001+i))]
+    .map(id=>'https://www.facebook.com/groups/'+id+'/');
+  const batch=urls.map((url,i)=>({id:'group'+i,url}));
+  const items=[31,32,33].map(n=>({...row,group_url:urls[1],post_id:String(n),
+    post_url:'https://www.facebook.com/groups/LawnCareandLandscapingBusiness/permalink/'+n+'/'}));
+  const denial='[Link] PRIVATE '+urls[0]+' (age_restricted_18_plus)';
+  const done='INFO  [Status message]: Done: 3 posts from 1 of 10 links. 1 group is private. 8 groups had no posts in your time frame. The Log tab lists them.';
+  const lines=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+    ...urls.map((u,i)=>'[Group '+(i+1)+'/10] Label ('+u.split('/')[4]+') fetched='+(i===0?0:i===1?15:12)+' in_timeframe='+(i===1?3:0)+' out_timeframe='+(i?12:0)),
+    denial,...urls.slice(2).map(u=>'[Link] OUT_OF_TIME_FRAME '+u+' (public_group)'),done];
+  const log=lines.map(l=>startedAt+' '+l).join('\n');
+  const check=(s:string,rows:unknown[]=items)=>doorReceipt(s,batch,rows,16);
+  const result=check(log);
+  expect(result.complete).toBe(true);
+  expect([...result.blocked]).toEqual(['group0']);
+  expect(result.quiet.size).toBe(8);
+  expect(result.rows[0]).toMatchObject({url:urls[1]+'posts/31/'});
+  for(const bad of [log.replace(denial,'PRIVATE'),log.replace(denial,''),
+      log.replace(denial,denial+'\n'+startedAt+' '+denial),
+      log.replace(urls[0],urls[1]),log.replace(urls[0],other),log.replace(urls[2],urls[3]),
+      log.replace(' (age_restricted_18_plus)',' (unknown)'),log.replace('8 groups had','7 groups had'),
+      log.replace('3 posts from','4 posts from'),log.replace('fetched=0 in_timeframe=0 out_timeframe=0','fetched=1 in_timeframe=0 out_timeframe=1'),
+      log.replace(done,''),log.replace(' (20002) fetched',' (20002) missing'),
+      log+'\n'+startedAt+' ERROR: login required',log.replace(denial,'WARN retry\n'+startedAt+' '+denial)])
+    expect(check(bad).complete).toBe(false);
+  expect(check(log,items.slice(1)).complete).toBe(false);
+  for(const change of [{group_url:urls[0]},{visibility:'private'},{post_id:'9999'},{post_url:other+'posts/31/'}])
+    expect(check(log,[{...items[0],...change},...items.slice(1)]).complete).toBe(false);
+});
 function trace(extra='',ending=true){
   return ['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
     '[Group 1/2] Fictional (12345) fetched=12 in_timeframe=1 out_timeframe=11',
