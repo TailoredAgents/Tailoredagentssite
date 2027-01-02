@@ -232,6 +232,49 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         return value
     }
 
+    // This is a build gate, never an entitlement. The relay checks enrollment,
+    // role, private thread, lease and allowance on each attempted call.
+    func offersLiveAudio(_ chat: Chat?, thread: String) -> Bool {
+        guard let chat, chat.canTalk, !locked, !inFullView, person?.viewer == false,
+              UUID(uuidString: thread) != nil, chat.threads.contains(where: { $0.id == thread }) else { return false }
+        #if DEBUG && targetEnvironment(simulator)
+        if mock { return fixturePort != nil }
+        #endif
+        #if TA_INTERNAL && TA_LIVE_PILOT
+        // The earlier text-turn voiceAgent switch is independent of this relay.
+        return !mock
+        #else
+        return false
+        #endif
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    private var fixturePort: UInt16? {
+        guard mock, let value = ProcessInfo.processInfo.environment["FICTIONAL_LIVE_PORT"],
+              let port = UInt16(value), port > 1024 else { return nil }
+        return port
+    }
+    #endif
+
+    func liveSocket(_ chat: Chat?, thread: String, ticket: UUID) async throws -> URLSessionWebSocketTask {
+        guard epoch == ticket, offersLiveAudio(chat, thread: thread), !Task.isCancelled else { throw DeskError.denied }
+        #if DEBUG && targetEnvironment(simulator)
+        if let port = fixturePort {
+            var request = try LiveWire.request(cookie: Data("fixture=local".utf8))
+            request.url = URL(string: "ws://127.0.0.1:\(port)/api/assistant/live")
+            return transport.webSocketTask(with: request)
+        }
+        #endif
+        #if TA_INTERNAL && TA_LIVE_PILOT
+        guard !mock, let credential, let token = try Vault.read("session"), token == credential,
+              await current() == token, self.credential == token, epoch == ticket,
+              offersLiveAudio(chat, thread: thread), !Task.isCancelled else { throw DeskError.signedOut }
+        return transport.webSocketTask(with: try LiveWire.request(cookie: token))
+        #else
+        throw DeskError.denied
+        #endif
+    }
+
     func request(_ path: String, query: [URLQueryItem] = [], body: Data? = nil,
                  upload: String? = nil, binary: Bool = false) async throws -> Data {
         guard path.hasPrefix("/api/"), var parts = URLComponents(string: NativePolicy.origin + path),

@@ -58,6 +58,7 @@ struct Conversation: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var session: NativeSession
     @State private var voiceOpen = false
+    @State private var liveSelected = false
     @State private var voiceIntent = UUID()
     @State private var setup: VisionSetup?
     @State private var spoken: SpokenTurn?
@@ -125,7 +126,9 @@ struct Conversation: View {
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .accessibilityLabel("Talk to Vision")
-                .accessibilityHint("Starts listening. A pause sends text to this chat using your Vision allowance.")
+                .accessibilityHint(session.offersLiveAudio(chat, thread: id)
+                    ? "Choose live audio or local speech before listening starts."
+                    : "Starts listening. A pause sends text to this chat using your Vision allowance.")
                 .disabled(voice.recording || voice.requesting || loading || checkingAccess || !voice.transcript.isEmpty ||
                           chat.busy || uncertainVoice || draft.requestId != nil || draft.threadId != id)
             }
@@ -153,7 +156,11 @@ struct Conversation: View {
         .fullScreenCover(isPresented: $voiceOpen, onDismiss: {
             if uncertainVoice || chat?.busy == true { Task { await refresh() } }
         }) {
-            VoiceRoom(thread: id, chat: $chat, uncertain: $uncertainVoice, update: apply)
+            if liveSelected {
+                LiveRoom(thread: id, chat: chat, uncertain: $uncertainVoice) { liveSelected = false }
+            } else {
+                VoiceRoom(thread: id, chat: $chat, uncertain: $uncertainVoice, update: apply)
+            }
         }
         .confirmationDialog("Stop this response? Work already in progress might still finish.", isPresented: $stopping) {
             Button("Stop request", role: .destructive) { Task { await cancelTurn() } }
@@ -376,6 +383,7 @@ struct Conversation: View {
               draft.threadId == id, !voice.requesting, !voice.recording, voice.transcript.isEmpty else { return }
         typing = false
         silence()
+        liveSelected = session.offersLiveAudio(chat, thread: id)
         voiceOpen = true
     }
     private func silence() {

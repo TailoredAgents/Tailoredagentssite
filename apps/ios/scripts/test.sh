@@ -10,5 +10,7 @@ xcrun --sdk macosx swiftc -D DEBUG "$IOS_ROOT/TailoredAgents/AppPolicy.swift" \
   "$IOS_ROOT/Tests/ReviewTests.swift" \
   "$IOS_ROOT/TailoredAgents/NativeContracts.swift" \
   "$IOS_ROOT/TailoredAgents/VisionSignal.swift" \
+  "$IOS_ROOT/TailoredAgents/LiveMedia.swift" \
+  "$IOS_ROOT/Tests/LiveTests.swift" \
   "$IOS_ROOT/Tests/PolicyTests.swift" -o "$IOS_ROOT/build/policy-tests"
 "$IOS_ROOT/build/policy-tests"

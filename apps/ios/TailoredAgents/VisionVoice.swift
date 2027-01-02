@@ -19,12 +19,16 @@ final class VoiceLevel: @unchecked Sendable {
         guard let first = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
         let count = Int(buffer.frameLength)
         let level = VisionSignal.rms(UnsafeBufferPointer(start: first, count: count))
+        sample(level, duration: Double(count) / buffer.format.sampleRate)
+    }
+
+    func sample(_ level: Double, duration: TimeInterval) {
         guard lock.try() else { return }
         defer { lock.unlock() }
         #if DEBUG
         if firstSignal == nil && level > 0.003 { firstSignal = ProcessInfo.processInfo.systemUptime }
         #endif
-        signal.update(rms: level, duration: Double(count) / buffer.format.sampleRate)
+        signal.update(rms: level, duration: duration)
         last = ProcessInfo.processInfo.systemUptime
     }
 

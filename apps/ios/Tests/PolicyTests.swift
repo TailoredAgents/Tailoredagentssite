@@ -28,6 +28,7 @@ enum PolicyTests {
         print("Meeting visibility, expiration and evidence checks passed.")
     }
     static func main() {
+        try! liveChecks()
         meetingChecks()
         ReviewTests.run()
         TeamTests.run()

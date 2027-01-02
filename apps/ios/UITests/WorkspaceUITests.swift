@@ -1,4 +1,5 @@
 import XCTest
+import Network
 
 final class WorkspaceUITests: XCTestCase {
     @MainActor
@@ -97,6 +98,38 @@ final class WorkspaceUITests: XCTestCase {
     }
 
     @MainActor
+    func testNativeWorkspaceLaunchLiveAudio() throws {
+        continueAfterFailure = false
+        let relay = try FixtureRelay()
+        defer { relay.close() }
+        wait(for: [relay.ready], timeout: 8)
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace"]
+        app.launchEnvironment["FICTIONAL_LIVE_PORT"] = relay.port
+        app.launch()
+        for id in ["desk-VISION", "vision-library", "thread-00000000-0000-4000-8000-000000000001", "Talk to Vision"] {
+            let control = app.descendants(matching: .any).matching(identifier: id).firstMatch
+            XCTAssertTrue(control.waitForExistence(timeout: 10), id)
+            control.tap()
+        }
+        let consent = app.buttons["Start live voice"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Use local speech"].exists)
+        XCTAssertEqual(relay.count, 0)
+        consent.tap()
+        let interrupt = app.buttons["Interrupt"]
+        XCTAssertTrue(interrupt.waitForExistence(timeout: 12), app.debugDescription)
+        saveScreenshot("Native Speaking", app: app)
+        interrupt.tap()
+        wait(for: [relay.resumed], timeout: 10)
+        XCTAssertTrue(app.staticTexts["Call ended"].waitForExistence(timeout: 8))
+        XCTAssertFalse(interrupt.exists)
+        app.buttons["Return to chat"].tap()
+        XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 8))
+        XCTAssertEqual(relay.count, 1)
+    }
+
+    @MainActor
     func testNativeWorkspaceLaunch() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -136,7 +169,7 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertTrue(read.waitForExistence(timeout: 8))
         read.tap()
         XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 6))
-        saveScreenshot("Native Speaking", app: app)
+        saveScreenshot("Local Speaking", app: app)
         app.buttons["Stop speaking"].tap()
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Speaking"].exists)
@@ -445,5 +478,126 @@ final class WorkspaceUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+
+// Runs inside the UI test runner. Only loopback accepts connections. This peer
+// holds no secrets and never opens a connection to TA or an upstream provider.
+private final class FixtureRelay: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "test.live.loopback")
+    private let listener: NWListener
+    private var client: NWConnection?
+    let ready = XCTestExpectation(description: "Loopback ready")
+    let resumed = XCTestExpectation(description: "Generation one played after cutoff")
+    private var started = false
+    private var interrupted = false
+    private var firstInput = false
+    private var lastPlayed = 0
+    private var resumedInput = false
+    private var connections = 0
+    var count: Int { queue.sync { connections } }
+
+    init() throws {
+        let params = NWParameters.tcp
+        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        let options = NWProtocolWebSocket.Options()
+        options.autoReplyPing = true
+        params.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
+        listener = try NWListener(using: params)
+        listener.stateUpdateHandler = { [weak self] state in
+            if case .ready = state { self?.ready.fulfill() }
+            if case .failed(let error) = state { XCTFail("Loopback unavailable \(error)") }
+        }
+        listener.newConnectionHandler = { [weak self] socket in
+            guard let self else { return }
+            self.connections += 1
+            self.client = socket
+            socket.start(queue: self.queue)
+            self.read(socket)
+        }
+        listener.start(queue: queue)
+    }
+
+    var port: String { String(listener.port!.rawValue) }
+
+    func close() {
+        queue.sync {
+            client?.cancel()
+            listener.cancel()
+        }
+    }
+
+    private func send(_ bytes: Data, text: Bool = false) {
+        let metadata = NWProtocolWebSocket.Metadata(opcode: text ? .text : .binary)
+        let context = NWConnection.ContentContext(identifier: "live", metadata: [metadata])
+        client?.send(content: bytes, contentContext: context, isComplete: true, completion: .idempotent)
+    }
+
+    private func signal(_ type: String, _ generation: Int) {
+        send(Data(#"{"type":"\#(type)","generation":\#(generation)}"#.utf8), text: true)
+    }
+
+    private func tone(_ generation: UInt8, milliseconds: Int) {
+        var data = Data([0,0,0,generation])
+        for i in 0..<(24 * milliseconds) {
+            var value = Int16(3100 * sin(Double(i) * .pi / 60)).littleEndian
+            withUnsafeBytes(of: &value) { data.append(contentsOf: $0) }
+        }
+        send(data)
+    }
+
+    private func read(_ connection: NWConnection) {
+        connection.receiveMessage { [weak self] bytes, context, _, error in
+            guard let self, error == nil, let bytes,
+                  let frame = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata else { return }
+            if frame.opcode == .binary {
+                XCTAssertTrue(self.started)
+                XCTAssertEqual(bytes.count, 964)
+                if bytes.prefix(4) == Data(count: 4), !self.firstInput {
+                    XCTAssertTrue(bytes.dropFirst(4).contains { $0 != 0 })
+                    self.firstInput = true
+                    self.tone(0, milliseconds: 500)
+                } else if bytes.prefix(4) == Data([0,0,0,1]), !self.resumedInput {
+                    XCTAssertTrue(self.interrupted)
+                    self.resumedInput = true
+                    self.tone(0, milliseconds: 50)
+                    self.signal("ready", 1)
+                    self.tone(1, milliseconds: 350)
+                }
+            } else if frame.opcode == .text {
+                guard let fields = (try? JSONSerialization.jsonObject(with: bytes)) as? [String:Any] else { XCTFail(); return }
+                let generation = fields["generation"] as? Int
+                let played = fields["playedMs"] as? Int ?? -1
+                switch fields["type"] as? String {
+                case "start":
+                    XCTAssertFalse(self.started)
+                    XCTAssertEqual(fields.count, 4)
+                    XCTAssertEqual(fields["threadId"] as? String, "00000000-0000-4000-8000-000000000001")
+                    XCTAssertNotNil(UUID(uuidString: fields["requestId"] as? String ?? ""))
+                    XCTAssertEqual(fields["consent"] as? Bool, true)
+                    self.started = true
+                    self.signal("ready", 0)
+                case "played":
+                    if generation == 0 && !self.interrupted {
+                        XCTAssertGreaterThan(played, self.lastPlayed)
+                        self.tone(0, milliseconds: played - self.lastPlayed)
+                        self.lastPlayed = played
+                    } else if generation == 1 {
+                        XCTAssertTrue(self.resumedInput && played > 0 && played <= 350)
+                        self.resumed.fulfill()
+                        connection.cancel()
+                        return
+                    }
+                case "interrupt":
+                    XCTAssertEqual(generation, 0)
+                    XCTAssertTrue(self.firstInput && played > 0 && played >= self.lastPlayed && played <= self.lastPlayed + 500)
+                    self.interrupted = true
+                    self.signal("muted", 1)
+                default: XCTFail("Unexpected live command")
+                }
+            }
+            self.read(connection)
+        }
     }
 }

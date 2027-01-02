@@ -1,5 +1,15 @@
 # Native iPhone workspace
 
+## Build 9 · Live voice candidate
+
+Build 8 remains the existing internal TestFlight release. Build 9 adds a separate live audio path behind two build conditions, `TA_INTERNAL` and `TA_LIVE_PILOT`. The standard device build and existing internal configuration leave live voice off. Do not enable it for distribution. Server rollout, individual enrollment, usage limits and device approval remain separate.
+
+In an eligible existing Vision conversation the phone icon offers a choice. Local speech sends text after a pause. Live voice requires consent for each call and microphone permission. Only the fixed TA socket receives the current verified session cookie. The relay owns identity, scope, model, work and reviews. The older text-turn agent switch cannot activate audio. A new empty chat still uses local speech until there is a saved private thread.
+
+The client waits for ready before capture, uses voice processing and streams mono 24 kHz PCM16. The ring measures input and rendered output. Tap it during a reply to discard queued audio and report the generation and rendered duration. Hangup, interruption, session change, route loss, background or disconnection ends the call. Return to the original chat to refresh receipts and review details. Never infer completion from audio or retry an uncertain start. Reopen the phone menu after refresh to choose local speech.
+
+Run `scripts/test.sh` for framing, consent, timing and generation checks. The simulator UI test uses a loopback WebSocket in the test runner, a dummy cookie, synthetic input and real render callbacks. Its speaking screenshot is synthetic. Debug timing starts at ready and ends at the first non-silent source render. It excludes hardware latency. Physical echo cancellation, route changes, sound quality, actual GPT-Live timing, billing and production authorization need a separately approved pilot.
+
 ## Entry and rollout
 
 From build 4, the scene opens a persistent SwiftUI workspace. An authenticated user starts on Home. Otherwise Vision sign-in opens automatically, then the native shell appears after cookie and profile validation. The bottom controls are Home, Inbox, the raised V for Vision, Sales and More. Inbox → Mail opens the full mailbox. More → Open full Vision offers the dashboard fallback. Close a full view with ×. WebKit retains draft state in memory between visits within one session. Save before signing out or following a link that changes the page.

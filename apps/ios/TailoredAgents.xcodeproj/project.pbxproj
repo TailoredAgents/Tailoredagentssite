@@ -334,6 +334,60 @@
 			<key>fileRef</key>
 			<string>C6FEED723A46D1EE61248FFC</string>
 		</dict>
+		<key>777238B927C9BE298ACCDA08</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>LiveMedia.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>CE161FECA4D2C58820F63326</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>777238B927C9BE298ACCDA08</string>
+		</dict>
+		<key>50DED5E9A9F51E4E56C26BA4</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>LiveAudio.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>041A7AE386441687D35BDF03</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>50DED5E9A9F51E4E56C26BA4</string>
+		</dict>
+		<key>248FC5C1B076B87349A58818</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>LiveCall.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>086DAC30BA60F0DFAADACA9F</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>248FC5C1B076B87349A58818</string>
+		</dict>
 		<key>2657221D3003B9E9508347D1</key>
 		<dict>
 			<key>isa</key>
@@ -560,6 +614,9 @@
 				<string>2D2EDFF41ECCF3C42BCC549A</string>
 				<string>4D514647D9B236302FCED777</string>
 				<string>C6FEED723A46D1EE61248FFC</string>
+				<string>777238B927C9BE298ACCDA08</string>
+				<string>50DED5E9A9F51E4E56C26BA4</string>
+				<string>248FC5C1B076B87349A58818</string>
 				<string>2657221D3003B9E9508347D1</string>
 				<string>2C5CC42A798A5EDF7DCDB185</string>
 				<string>FC1B62AB345BA9AA15525E59</string>
@@ -644,6 +701,9 @@
 				<string>975D505F392DAAA2B988798A</string>
 				<string>AAFD97D142DC17B3C3C9A376</string>
 				<string>B744079DA79AA5D6F32719DA</string>
+				<string>CE161FECA4D2C58820F63326</string>
+				<string>041A7AE386441687D35BDF03</string>
+				<string>086DAC30BA60F0DFAADACA9F</string>
 				<string>439FE67D268B3C37C02F4780</string>
 				<string>E0CDDF47121E06D4EA8EDBE2</string>
 				<string>79AD8DA87ADC1B7DEB6CD0FA</string>
@@ -732,7 +792,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>8</string>
+				<string>9</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
@@ -805,7 +865,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>8</string>
+				<string>9</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
