@@ -1,5 +1,11 @@
 # Social Opportunities pilot preparation
 
+## January 2 group link review
+
+Prepared locally. Deployment and paid approval remain separate. In Social Opportunities, open **Review the two January 2 group link fixes** in the group settings. The owner can check Warner Robins Small Business Owners Network and Atlanta Wedding & Event Professionals separately. **Check saved receipt** reads the existing paid dataset and log. It starts no collection and saves nothing. Only the two exact original receipts with unchanged grants through January 31, verified numeric group, permalink, post identity and publication time can pass. Leave any failed check held.
+
+After explicit paid approval, **Schedule future checks** repeats validation under the current limits and records the owner decision. The original failure and checkpoint stay unchanged. The first appointment is one hour ahead so TheDoor’s whole-hour lookback excludes the previous window. The next regular worker slot may add up to five minutes plus queue time. The new schedule then targets 25 minutes. Check the next appointment separately from coverage in Performance & health. A repeated submission cannot schedule a second appointment.
+
 ## Collection permissions
 
 Memo23 requires permission for public posts and permitted comments. TheDoor requires a separate approval for the handling described below. The regular individual and bulk approval forms explicitly identify that scope, AI review and private summaries. Reject a narrower grant, extra restrictions, or missing scope. The reference field records evidence and cannot change the collection mode. An internal approval, a provider account and a public feed do not establish platform or group rights.

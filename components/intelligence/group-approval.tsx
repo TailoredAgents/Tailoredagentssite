@@ -18,6 +18,37 @@ function preview(text:string,sources:Workspace['sources']) {
     return {name,url,tier,previous:saved?{id:saved.id,provider}:null};
   });
 }
+function AliasReview({data,busy,action}:Props){
+  const [preview,setPreview]=useState<{id:string;key:string}|null>(null);
+  const candidates=data.sources.filter(g=>g.authorized&&g.enabled&&g.coverageHeld&&
+    /^https:\/\/www\.facebook\.com\/groups\/(653609307153887|377050122475767)\/$/.test(g.url));
+  if(!candidates.length)return null;
+  return <details className="intel-post">
+    <summary>Review the two January 2 group link fixes</summary>
+    <p>Check the original receipt without starting collection. Only a verified link mismatch can qualify. Previous gaps stay open.</p>
+    {candidates.map(g=>{
+      const request={operation:'reviewAlias',source:g.id,revision:data.settings.budget_revision};
+      return <div key={g.id}><strong>{g.name}</strong>{' '}
+        <button type="button" disabled={busy} onClick={async()=>{
+          setPreview(null);
+          const result=await action(request) as {reviewKey?:string}|null;
+          if(result?.reviewKey)setPreview({id:g.id,key:result.reviewKey});
+        }}>Check saved receipt</button>
+        {preview?.id===g.id&&<form onSubmit={async e=>{
+          e.preventDefault();
+          if(busy)return;
+          setPreview(null);
+          await action({...request,approval:{reviewKey:preview.key,approvePaidCollection:true}});
+        }}>
+          <p>Receipt matched. The first check waits one hour so the provider’s one-hour window contains only future posts. Then checks run every 25 minutes through January 31 under the existing permission.</p>
+          <label><input type="checkbox" required/> I approve paid TheDoor checks for {g.name} within $12 daily and $250 monthly. No replay or outreach.</label>
+          <button disabled={busy}>Schedule future checks for {g.name}</button>
+        </form>}
+      </div>;
+    })}
+  </details>;
+}
+
 export function GroupApproval({data,busy,action}:Props){
   const [text,setText]=useState('');
   const [notice,setNotice]=useState('');
@@ -34,7 +65,7 @@ export function GroupApproval({data,busy,action}:Props){
   const freshUntil=active.find(s=>s)?.approved_until;
   if(freshUntil&&active.some(s=>s?.approved_until!==freshUntil))
     error='Use a separate list for active numeric groups with the same expiry.';
-  return <details className="intel-post">
+  return <>{door&&<AliasReview data={data} busy={busy} action={action}/>}<details className="intel-post">
     <summary>Approve a list of public groups</summary>
     <p>Paste up to 20 spreadsheet rows without a header. Use separate columns for the saved name, full numeric Facebook group URL, and tier (fast, standard or slow). For an eligible empty result, use the exact saved URL and include its last Apify run ID in a fourth column. A verified named group on hold keeps its existing tier and expiry when already authorized.</p>
     <label>Groups for review<textarea rows={4} value={text} disabled={busy} onChange={e=>{setText(e.target.value);setNotice('');}}/></label>
@@ -60,5 +91,5 @@ export function GroupApproval({data,busy,action}:Props){
       <p><label><input type="checkbox" required name="paid"/> I approve paid checks for this list under the shared $12 Eastern daily and $250 monthly limits. Checks may start on the next scheduled pass.</label></p>
       <button className="primary" disabled={busy}>{freshUntil?'Schedule one fresh check for':'Approve'} {rows.length} {rows.length===1?'group':'groups'}{freshUntil?'':' and schedule checks'}</button>
     </form>}
-  </details>;
+  </details></>;
 }

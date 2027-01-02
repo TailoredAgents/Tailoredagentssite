@@ -1,5 +1,7 @@
 # Current project direction and documentation map
 
+**January 2, 2027 · Social Opportunities** — The Warner Robins and Atlanta Wedding permalink fixes are live. [Owner receipt review](SOCIAL_ROLLOUT.md#january-2-group-link-review) is a separate local change for future scheduling only. No live restoration or approval is implied.
+
 **January 1, 2027 · Talk to Vision** — [Voice path and Build 8 contract](VISION_VOICE.md) covers the local opt-in backend, scoped OpenClaw tools, reviewed changes and device acceptance still needed. Existing phone voice behavior stays available.
 
 **January 1, 2027 · Vision employee work** — [Private check-ins and next steps](VISION_EMPLOYEE_WORK.md) cover current-connection assignments, receipts, personal goals and assigned sales deadlines. Commit `b0dcf20` verified live on all five services at 22:59:43 Eastern. Main, preview and Vision health returned 200 after cutover. One preview GET returned 502 during rollout. No real employee acceptance claimed.

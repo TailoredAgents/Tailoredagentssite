@@ -1,4 +1,5 @@
 import {doorBuild,doorId,selectedScope} from './thedoor';
+import * as aliasCases from './alias-incidents';
 import * as doorModule from './thedoor';
 import {doorScope} from './contract';
 import {ReviewFailure} from './review-error';
@@ -1480,6 +1481,127 @@ describe.skipIf(!url)('Lead Intelligence isolated database',()=>{
      expect(fixture.start).not.toHaveBeenCalled();
    });
 
+   it.each(['Warner','Atlanta','unpaid','expired','grant changed','revoked','blank','access','private','different post',
+     'alias typo','incomplete','other run','wrong dataset','wrong owner','changed after review','budget','wrong preview'] as const)
+   ('TheDoor exact alias appointment (%s)',async mode=>{
+     const revision=await expand();
+     vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','thedoor');
+     const groupId=mode==='Warner'?'653609307153887':'377050122475767';
+     const known=aliasCases.aliasIncident(groupId)!;
+     const start=Date.now(),t=Math.floor(start/1000)*1000-120000,until=new Date(start+24*3600000).toISOString();
+     const groups=Array.from({length:known.size},(_,i)=>({name:'Fixture '+i,
+       url:'https://www.facebook.com/groups/'+(i?String(40000+i):groupId)+'/',tier:'standard',previous:null}));
+     const request=(body:unknown)=>POST(new Request('http://localhost:3100/api/intelligence',{method:'POST',
+       headers:{origin:'http://localhost:3100','content-type':'application/json'},body:JSON.stringify(body)}));
+     const sha=(s:string)=>createHash('sha256').update(s).digest('hex');
+     const id='fictionalRun1',defaultDatasetId='fictionalData1',post='11223344';
+     const incident=vi.spyOn(aliasCases,'aliasIncident').mockReturnValue({...known,expiry:until,
+       run:sha(id),row:sha([id,groupId,known.alias,post,t].join('|'))});
+     try{
+       const add=await request({operation:'authorizeGroups',groups,scope:doorScope,revision,reference:'Fictional group rights',
+         publicAndAuthorized:true,approvePaidCollection:true,verifiedDistinct:true,until});
+       expect(add.status).toBe(200);
+       const source=(await db.query('SELECT id FROM intelligence_sources WHERE url=$1',[groups[0].url])).rows[0].id;
+       const receipt={id,defaultDatasetId,actId:doorId,buildId:doorBuild,status:'SUCCEEDED',
+         startedAt:new Date(start-58000).toISOString(),finishedAt:new Date(start-40000).toISOString(),
+         usageTotalUsd:.0065,chargedEventCounts:{'apify-actor-start':1,result:1},
+         eventUsage:{'apify-actor-start':{eventTotalUsd:.005},result:{eventTotalUsd:.0015}}};
+       const link='https://www.facebook.com/groups/'+known.alias+'/permalink/'+post+'/';
+       const item={group_url:groups[0].url,post_id:post,text:'Fictional public business need',
+         post_url:link.replace(known.alias,'unrecognized'),creation_time:new Date(t).toUTCString(),creation_timestamp:t};
+       const log=['ACTOR: Pulling container image of build '+doorBuild+' from registry.',
+         ...groups.map((g,i)=>'[Group '+(i+1)+'/'+known.size+'] Fixture ('+g.url.split('/')[4]+') fetched=12 in_timeframe='+(i?0:1)+' out_timeframe='+(i?12:11)),
+         'INFO [Status message]: Done: 1 post from 1 of '+known.size+' links.'].map(l=>new Date().toISOString()+' '+l).join('\n');
+       receiptLog.mockResolvedValue(log);
+       fixture.start.mockResolvedValue(receipt);
+       let dataRun=id;
+       fixture.apify.mockImplementation(async(path:string)=>{
+         if(path==='actor-runs/'+id)return {data:receipt};
+         if(path==='datasets/'+defaultDatasetId)return {data:{id:defaultDatasetId,actRunId:dataRun,itemCount:1}};
+         if(path.startsWith('datasets/'+defaultDatasetId+'/items?'))return dataset([item]);
+         throw Error('unexpected read');
+       });
+       await runIntelligenceWorker();await runIntelligenceWorker();
+       // Simulate the old parser and time passing. No real logs or network.
+       item.post_url=link;
+       await db.query(`UPDATE intelligence_sources SET last_dispatch_at=last_dispatch_at-interval '2 hours',
+         next_due_at=next_due_at-interval '2 hours',thedoor_approved_at=thedoor_approved_at-interval '2 hours',
+         watch_opened_at=watch_opened_at-interval '2 hours',first_window_at=first_window_at-interval '2 hours';
+         UPDATE audit_logs SET created_at=created_at-interval '2 hours';
+         UPDATE intelligence_runs SET created_at=created_at-interval '2 hours';
+         UPDATE intelligence_run_sources SET since_at=since_at-interval '2 hours'`);
+       item.creation_timestamp-=7200000;item.creation_time=new Date(item.creation_timestamp).toUTCString();
+       incident.mockReturnValue({...known,expiry:until,run:sha(id),row:sha([id,groupId,known.alias,post,item.creation_timestamp].join('|'))});
+       if(mode==='unpaid')await db.query('UPDATE intelligence_spend SET actual_micros=NULL');
+       if(mode==='expired')await db.query("UPDATE intelligence_sources SET approved_until=now()-interval '1 minute'");
+       if(mode==='revoked')await db.query('UPDATE intelligence_sources SET enabled=false');
+       if(mode==='grant changed')await db.query("UPDATE intelligence_sources SET approval_ref='different'");
+       if(mode==='blank')item.text='  ';
+       if(mode==='private')Object.assign(item,{visibility:'private'});
+       if(mode==='access')receiptLog.mockResolvedValue(log+'\n'+new Date().toISOString()+' login required');
+       if(mode==='different post'){item.post_id='11223345';item.post_url=link.replace(post,item.post_id)}
+       if(mode==='alias typo')item.post_url=link.replace(known.alias,known.alias+'2');
+       if(mode==='incomplete')receiptLog.mockResolvedValue(log.split('\n').slice(0,-1).join('\n'));
+       if(mode==='other run')await db.query("UPDATE intelligence_runs SET provider_id='otherRun1'");
+       if(mode==='wrong dataset')dataRun='otherRun1';
+       if(mode==='wrong owner')fixture.context=member;
+       if(mode==='budget')await db.query("UPDATE intelligence_settings SET expanded_budget=false");
+       const cmd={operation:'reviewAlias',source,revision};
+       const read=async()=> (await db.query('SELECT id,coverage_hold,checkpoint_at,next_due_at,approved_until FROM intelligence_sources ORDER BY id')).rows;
+       const before=await read();
+       expect(before.find(g=>g.id===source).coverage_hold).toBeTruthy();
+       const preview=await request(cmd);
+       expect(await read()).toEqual(before);
+       if(!['Warner','Atlanta','changed after review','wrong preview'].includes(mode)){
+         expect(preview.status).toBe(mode==='wrong owner'?403:409);return;
+       }
+       expect(preview.status).toBe(200);
+       const {reviewKey}=await preview.json();
+       expect(reviewKey).toMatch(/^[a-f0-9]{64}$/);
+       const submit=()=>request({...cmd,approval:{reviewKey:mode==='wrong preview'?'0'.repeat(64):reviewKey,approvePaidCollection:true}});
+       if(mode==='changed after review')await db.query('UPDATE intelligence_run_sources SET access_issue=true');
+       if(mode==='wrong preview'||mode==='changed after review'){
+         expect((await submit()).status).toBe(409);expect(await read()).toEqual(before);return;
+       }
+       expect((await Promise.all([submit(),submit()])).map(r=>r.status).sort()).toEqual([200,409]);
+       const after=await read();
+       expect(after.filter(g=>g.id!==source)).toEqual(before.filter(g=>g.id!==source));
+       const changed=after.find(g=>g.id===source);
+       expect(changed).toMatchObject({checkpoint_at:null,coverage_hold:null,approved_until:new Date(until)});
+       expect(+changed.next_due_at).toBeGreaterThanOrEqual(start+3600000);
+       expect((await workspace(owner)).health.schedulableGroups).toBe(known.size);
+       expect((await db.query("SELECT 1 FROM intelligence_run_sources WHERE source_id=$1 AND coverage='invalid' AND rejected=1",[source])).rowCount).toBe(1);
+       expect((await db.query("SELECT 1 FROM audit_logs WHERE action='intelligence.alias_appointment'")).rowCount).toBe(1);
+       expect((await db.query('SELECT * FROM intelligence_opportunities')).rowCount).toBe(0);
+       expect((await db.query('SELECT actual_micros FROM intelligence_spend')).rows).toEqual([{actual_micros:'6500'}]);
+       expect(fixture.start).toHaveBeenCalledTimes(1);
+       expect(fixture.qualify).not.toHaveBeenCalled();
+       if(mode==='Atlanta'){
+         // The next ordinary worker cannot spend early. Only a new paid receipt
+         // can count. Simulate time passing and a fully attributed quiet result.
+         await runIntelligenceWorker();
+         expect(fixture.start).toHaveBeenCalledTimes(1);
+         await db.query(`UPDATE intelligence_sources SET next_due_at=now()-interval '1 second',
+           watch_opened_at=now()-interval '61 minutes',restart_since=now()-interval '61 minutes' WHERE id=$1`,[source]);
+         const fresh={...receipt,id:'nextFictionalRun',defaultDatasetId:'nextData01',usageTotalUsd:.005,
+           chargedEventCounts:{'apify-actor-start':1,result:0},eventUsage:{'apify-actor-start':{eventTotalUsd:.005}}};
+         fixture.start.mockResolvedValueOnce(fresh);
+         fixture.apify.mockResolvedValueOnce({data:fresh})
+           .mockResolvedValueOnce({data:{id:fresh.defaultDatasetId,actRunId:fresh.id,itemCount:0}})
+           .mockResolvedValueOnce(dataset([]));
+         receiptLog.mockResolvedValue(log.replace('in_timeframe=1 out_timeframe=11','in_timeframe=0 out_timeframe=12')
+           .replace('1 post from 1 of 1 links','0 posts from 0 of 1 links'));
+         await runIntelligenceWorker();await runIntelligenceWorker();
+         expect(fixture.start).toHaveBeenCalledTimes(2);
+         expect((await db.query(`SELECT x.coverage,x.gap_from IS NOT NULL AS gap,g.checkpoint_at,
+           g.coverage_hold,g.next_due_at>now() AS scheduled FROM intelligence_sources g
+           JOIN intelligence_run_sources x ON x.source_id=g.id JOIN intelligence_runs r ON r.id=x.run_id
+           WHERE r.provider_id=$1`,[fresh.id])).rows).toEqual([{coverage:'empty',gap:true,checkpoint_at:null,coverage_hold:null,scheduled:true}]);
+         expect((await db.query('SELECT count(*)::int n,sum(actual_micros)::int total FROM intelligence_spend')).rows)
+           .toEqual([{n:2,total:11500}]);
+       }
+     }finally{incident.mockRestore();vi.stubEnv('LEAD_INTELLIGENCE_PROVIDER','')}
+   });
    it.each(['exact','unmapped','changed','other denial','wrong receipt','expired','wrong group','outside'] as const)
    ('TheDoor Georgia mixed receipt resumes only five future checks (%s)',async mode=>{
      const revision=await expand();
