@@ -1,42 +1,29 @@
 import SwiftUI
 
+enum VisionSetup {
+    case text, voice
+    var disclosure: String {
+        "New access lets Vision read your permitted work, personal context, preferences and routines. It can’t open customer inboxes, make changes or send messages. Existing access stays unchanged. Chat uses your company allowance." +
+        (self == .voice ? " Your iPhone listens until you pause or close. Only text goes to Vision." : "")
+    }
+}
+
 struct VisionAccess: View {
     let chat: Chat
-    let connect: (Bool) async -> Void
+    @Binding var setup: VisionSetup?
     let recheck: () async -> Void
-    @State private var confirm = false
-    @State private var talking = false
     @EnvironmentObject private var session: NativeSession
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Let’s get started").font(.title2.bold())
-            Text("Allow Vision to use your workspace for this sign-in.").foregroundStyle(.secondary)
-            if !chat.budgetBlocked {
-                Button {
-                    talking = true
-                    confirm = true
-                } label: {
-                    Label("Talk to Vision", systemImage: "waveform").frame(minHeight: 44)
-                }.buttonStyle(.borderedProminent).tint(Color(red: 0.19, green: 0.36, blue: 0.83))
-            }
-            Button("Set up text chat") {
-                talking = false
-                confirm = true
-            }.frame(minHeight: 44)
+            Text(chat.budgetBlocked ? "Check your Vision allowance in Conversation options." :
+                 "Tap the phone icon above to talk, or set up text chat for this sign-in.")
+                .foregroundStyle(.secondary)
+            Button("Set up text chat") { setup = .text }.frame(minHeight: 44)
             Button("Check existing access") { Task { await recheck() } }.frame(minHeight: 44)
         }
         .disabled(session.person?.viewer != false || !chat.canConnect)
-        .confirmationDialog("Use Vision on this iPhone?", isPresented: $confirm, titleVisibility: .visible) {
-            Button(talking ? "Allow and talk" : "Allow chat") {
-                let useVoice = talking
-                Task { await connect(useVoice) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("New access lets Vision read your permitted work, personal context, preferences and routines. It can’t open customer inboxes, make changes or send messages. Existing access stays unchanged. Chat uses your company allowance." +
-                 (talking ? " Your iPhone listens until you pause or close. Only text goes to Vision." : ""))
-        }
         .padding(.vertical, 20)
     }
 }

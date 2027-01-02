@@ -121,12 +121,14 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 5))
         control("desk-VISION").tap()
         XCTAssertTrue(app.staticTexts["What’s on your mind?"].waitForExistence(timeout: 8))
+        checkVoiceHeader(app)
         saveScreenshot("Native Vision", app: app)
         control("vision-library").tap()
         let chat = control("thread-00000000-0000-4000-8000-000000000001")
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
         chat.tap()
         XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 5))
+        checkVoiceHeader(app)
         saveScreenshot("Native Chat", app: app)
         app.buttons["Talk to Vision"].tap()
         let read = app.buttons["Read reply"]
@@ -211,6 +213,19 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Set up text chat"].exists)
         XCTAssertFalse(app.staticTexts["Listening"].exists)
         XCTAssertFalse(app.buttons["Check connection"].exists)
+    }
+
+    @MainActor
+    private func checkVoiceHeader(_ app: XCUIApplication) {
+        let calls = app.buttons.matching(identifier: "Talk to Vision")
+        let button = app.navigationBars.buttons["Talk to Vision"]
+        XCTAssertTrue(button.waitForExistence(timeout: 8))
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertTrue(button.isHittable)
+        XCTAssertGreaterThan(button.frame.midX, app.frame.midX)
+        XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        XCTAssertFalse(app.staticTexts["Listening"].exists)
     }
 
     @MainActor

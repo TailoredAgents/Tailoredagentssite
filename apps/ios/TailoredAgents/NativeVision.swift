@@ -56,6 +56,7 @@ struct Conversation: View {
     @EnvironmentObject var session: NativeSession
     @State private var voiceOpen = false
     @State private var voiceIntent = UUID()
+    @State private var setup: VisionSetup?
     @State private var spoken: SpokenTurn?
     @State private var readNew = false
     @State private var stopping = false
@@ -93,10 +94,11 @@ struct Conversation: View {
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { readNew.toggle(); if !readNew { speech.stop() } } label: {
-                    Image(systemName: readNew ? "speaker.wave.2.fill" : "speaker.slash")
-                }.accessibilityLabel(readNew ? "Mute spoken replies" : "Speak new replies")
                 Menu {
+                    Button { readNew.toggle(); if !readNew { speech.stop() } } label: {
+                        Label(readNew ? "Mute spoken replies" : "Speak new replies",
+                              systemImage: readNew ? "speaker.wave.2.fill" : "speaker.slash")
+                    }
                     NavigationLink("New conversation") { NewConversation() }
                     NavigationLink("History, work and files") { VisionLibrary() }
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
@@ -107,8 +109,30 @@ struct Conversation: View {
                         Jump(title: "Workflow details on the web", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
                     }
                 } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Conversation options")
+                if let chat, chat.canTalk || (chat.canConnect && !chat.budgetBlocked && session.person?.viewer == false) {
+                    Button {
+                        if chat.canTalk { openVoice() }
+                        else { setup = .voice }
+                    } label: {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.teal)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Talk to Vision")
+                    .accessibilityHint("Starts listening. A pause sends text to this chat using your Vision allowance.")
+                    .disabled(voice.recording || voice.requesting || loading || checkingAccess || !voice.transcript.isEmpty ||
+                              chat.busy || uncertainVoice || draft.requestId != nil || draft.threadId != id)
+                }
             }
         }
+        .confirmationDialog("Use Vision on this iPhone?", isPresented: Binding(
+            get: { setup != nil }, set: { if !$0 { setup = nil } }
+        ), titleVisibility: .visible, presenting: setup) { choice in
+            Button(choice == .voice ? "Allow and talk" : "Allow chat") {
+                Task { await connect(choice == .voice) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { choice in Text(choice.disclosure) }
         .fullScreenCover(isPresented: $voiceOpen, onDismiss: {
             if uncertainVoice || chat?.busy == true { Task { await refresh() } }
         }) {
@@ -214,7 +238,7 @@ struct Conversation: View {
                             if checkingAccess {
                                 Button("Check connection") { Task { await refresh() } }.frame(minHeight: 44).disabled(loading)
                             } else {
-                                VisionAccess(chat: chat, connect: connect, recheck: refresh).disabled(loading)
+                                VisionAccess(chat: chat, setup: $setup, recheck: refresh).disabled(loading)
                             }
                         } else if let reason = chat.chatBlock {
                             Text(reason).foregroundStyle(.secondary)
@@ -268,16 +292,6 @@ struct Conversation: View {
             if speech.running {
                 Button("Stop speaking", systemImage: "stop.fill") { speech.stop() }.frame(minHeight: 44)
             } else if let issue = speech.issue { Text(issue).font(.footnote) }
-            if !voice.recording && chat?.canTalk == true && draft.requestId == nil && !uncertainVoice {
-                Button {
-                    openVoice()
-                } label: {
-                    Label("Talk to Vision", systemImage: "waveform")
-                        .font(.subheadline.bold()).padding(.horizontal, 18).frame(minHeight: 44)
-                        .foregroundStyle(.white).background(Ink.chatAccent, in: Capsule())
-                }.disabled(voice.requesting || loading || !voice.transcript.isEmpty || chat?.busy == true)
-                .accessibilityHint("Starts listening. Pausing between sentences sends text to this chat using your Vision allowance.")
-            }
             if chat?.canSend == true && chat?.canTalk == false {
                 Text("Voice isn’t enabled for this chat. You can still dictate a draft.").font(.footnote)
                 Button("Refresh voice access") { Task { await refresh() } }.frame(minHeight: 44).disabled(loading)
@@ -349,6 +363,7 @@ struct Conversation: View {
     }
     private func silence() {
         voiceIntent = UUID()
+        setup = nil
         spoken = nil
         readNew = false
         speech.stop()
