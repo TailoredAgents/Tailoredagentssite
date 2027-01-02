@@ -8,9 +8,15 @@ Build 6 replaces the build 5 chat layout. Vision opens a new conversation from t
 
 **Evidence** [App source 8fafae4](https://github.com/TailoredAgents/Tailoredagentssite/commit/8fafae4) passed [device compilation and policy tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53229362374). The inspected unsigned Release IPA was version 1.1.0 build 6 for iOS 17+, without a profile, signature or debug dialogue fixture. [Five UI tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53229362356) passed on iPhone 17 Pro, iOS 26.5. They covered launch, Mail inside Inbox, account separation and relaunch, system speech mixer output, no-output fallback and scripted two-turn interruption. The fictional screenshots show the entry page, existing chat, standalone ring and Home. The ring screenshot uses a synthetic playback signal. The tests did not use a hardware microphone or measure model latency. The earlier simulator run at 2fe0b31 exposed an ambiguous history selector. The Intel fallback also timed out. Use the corrected source above.
 
-### Internal archive
+### Internal TestFlight delivery · January 1, 2027
 
-After authorization, confirm that 1.1.0 (6) remains unused under the existing Tailored Agents workspace listing, Apple ID 6855269916. Check out the verified source on the authorized signing Mac. Use the existing approved identity, team, matching profile and supported Xcode for that listing. The hosted unsigned package is compile evidence only. Do not reuse it as an archive. Stop if signing assets, the team or the listing do not match. Do not change provisioning or invite users.
+Apple processed 1.1.0 (6) as Ready to Test. After assignment, the existing Tailored Agents Internal group showed builds 6 and 3 as Testing for its two members. In TestFlight, update Tailored Agents and confirm 1.1.0 (6) before the phone checks below. Installation, microphone behavior, account eligibility and live latency remain unverified.
+
+The signed archive used source `8fafae4`, Xcode 26.3, the existing workspace profile and `TA_INTERNAL`. Local policy tests, signature, entitlements, matching dSYM UUID and DWARF checks passed. The upload used TestFlight Internal Only. The installed profiles were unchanged. No invitations or public submission were made. Apple warned that uploads starting April 2027 require the iOS 27 SDK or later.
+
+### Internal archive · Build 6 record
+
+Build 6 is taken on the existing Tailored Agents workspace listing, Apple ID 6855269916. The command below records that archive. For future releases, verify an unused build number and a fresh archive path. Check out the verified source on the authorized signing Mac. Use the existing approved identity, team, matching profile and supported Xcode for that listing. The hosted unsigned package is compile evidence only. Do not reuse it as an archive. Stop if signing assets, the team or the listing do not match. Do not change provisioning or invite users.
 
 ```sh
 xcodebuild -project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents \
