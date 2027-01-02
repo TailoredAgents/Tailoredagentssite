@@ -3,13 +3,22 @@ import AVFAudio
 
 private extension Ink {
     static let chatAccent = Color(red: 0.19, green: 0.36, blue: 0.83)
-    static let chatSurface = Color(uiColor: .systemGroupedBackground)
+    static let chatSurface = Ink.pair(0x1c1c1e, 0xf2f2f7)
 }
 
-private struct VisionMark: View {
+struct VisionMark: View {
     let size: CGFloat
+    // Raw shared web asset, outside Assets.xcassets.
+    private static let mark = Bundle.main.path(forResource: "vision", ofType: "png").flatMap { UIImage(contentsOfFile: $0) }
     var body: some View {
-        Image("vision.png").renderingMode(.original).resizable().frame(width: size, height: size).accessibilityHidden(true)
+        Group {
+            if let mark = Self.mark {
+                Image(uiImage: mark).renderingMode(.original).resizable()
+            } else {
+                Image(systemName: "text.bubble").resizable().scaledToFit().foregroundStyle(Ink.teal)
+            }
+        }.frame(width: size, height: size).clipShape(RoundedRectangle(cornerRadius: size * 0.26))
+            .accessibilityHidden(true)
     }
 }
 
@@ -75,7 +84,9 @@ struct Conversation: View {
         .toolbar {
             if fresh {
                 ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink { VisionLibrary() } label: { VisionMark(size: 30) }
+                    NavigationLink { VisionLibrary() } label: {
+                        Image(systemName: "sidebar.left").frame(width: 44, height: 44)
+                    }
                         .accessibilityLabel("History, work and files").accessibilityIdentifier("vision-library")
                 }
             }
@@ -403,7 +414,11 @@ struct TurnCard: View {
                 Text("Vision").font(.subheadline.bold())
                 if turn.status != "completed" { Text(turn.status.readable).font(.subheadline).foregroundStyle(.secondary) }
             }
-            if let response = turn.assistant_message { Text(verbatim: response).textSelection(.enabled) }
+            if let response = turn.assistant_message {
+                Text((try? AttributedString(markdown: response, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(response))
+                    .textSelection(.enabled)
+                    .environment(\.openURL, OpenURLAction { _ in .discarded })
+            }
             if let reason = turn.blocked_reason { Text(reason).foregroundStyle(Ink.amber) }
             if let review = turn.waiting_action_id { ReviewLink(id: review) }
             if let activity = turn.activity, !activity.isEmpty {

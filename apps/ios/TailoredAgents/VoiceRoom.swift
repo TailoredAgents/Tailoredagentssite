@@ -12,6 +12,7 @@ struct VoiceRoom: View {
     @StateObject private var mic = NativeDictation()
     @StateObject private var speech = VisionPlayback()
     @State private var settings = false
+    @State private var started = false
     @State private var stage: VoicePhase = .idle
     @State private var userLine = ""
     @State private var reply = ""
@@ -42,7 +43,7 @@ struct VoiceRoom: View {
         case .listening: "Pause to send your words"
         case .thinking: "Waiting for Vision"
         case .speaking: loop == nil ? "Tap the ring to stop" : "Tap the ring to interrupt"
-        case .paused: available ? "Tap the ring to resume" : ""
+        case .paused: available && started ? "Tap the ring to resume" : ""
         case .preparing: "Setting up audio…"
         case .idle: ""
         }
@@ -50,7 +51,7 @@ struct VoiceRoom: View {
     private var line: String {
         if let error = speech.issue, !speech.running && loop == nil { return error }
         if !notice.isEmpty { return notice }
-        if phase == .idle {
+        if phase == .idle || (!started && phase == .paused) {
             return available ? "Your iPhone listens between replies. A pause sends your words as text to this chat using your Vision budget. No audio is uploaded. Voice can’t take actions." :
                 "Voice conversation isn’t available here. You can still use text chat."
         }
@@ -84,7 +85,7 @@ struct VoiceRoom: View {
                         .contentShape(Circle())
                 }.buttonStyle(.plain)
                     .accessibilityLabel(speech.running ? (loop == nil ? "Stop speaking" : "Interrupt") : "Resume")
-                    .disabled(!speech.running && (phase != .paused || !available))
+                    .disabled(!speech.running && (phase != .paused || !available || !started))
                 Text(phase.rawValue).font(.system(.title, design: .rounded, weight: .semibold))
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -139,7 +140,7 @@ struct VoiceRoom: View {
                 Button {
                     if loop == nil { start() } else { pause() }
                 } label: {
-                    Label(loop == nil ? (stage == .idle ? "Start voice" : "Resume") : "Pause",
+                    Label(loop == nil ? (!started ? "Start voice" : "Resume") : "Pause",
                           systemImage: loop == nil ? "mic.fill" : "mic.slash.fill")
                         .font(.headline).padding(.horizontal, 28).frame(minHeight: 52)
                         .background(.white.opacity(0.10), in: Capsule())
@@ -165,7 +166,7 @@ struct VoiceRoom: View {
         if speech.running {
             if loop != nil { speech.stop() }
             else { pause() }
-        } else if phase == .paused { start() }
+        } else if phase == .paused && started { start() }
     }
 
     private func end() {
@@ -212,6 +213,7 @@ struct VoiceRoom: View {
         guard available, loop == nil, !mic.requesting, !speech.running else { return }
         let token = UUID(), epoch = session.epoch
         generation = token
+        started = true
         notice = ""
         loop = Task { @MainActor in
             defer { if generation == token { pause(notice) } }

@@ -100,10 +100,10 @@ final class WorkspaceUITests: XCTestCase {
             let center = app.buttons["desk-VISION"]
             XCTAssertTrue(center.waitForExistence(timeout: 15))
             center.tap()
-            let library = app.descendants(matching: .any)["vision-library"]
+            let library = app.descendants(matching: .any).matching(identifier: "vision-library").firstMatch
             XCTAssertTrue(library.waitForExistence(timeout: 10))
             library.tap()
-            let thread = app.descendants(matching: .any)["thread-00000000-0000-4000-8000-000000000001"]
+            let thread = app.descendants(matching: .any).matching(identifier: "thread-00000000-0000-4000-8000-000000000001").firstMatch
             XCTAssertTrue(thread.waitForExistence(timeout: 10))
             thread.tap()
             let answer = app.staticTexts["Discuss intake."]

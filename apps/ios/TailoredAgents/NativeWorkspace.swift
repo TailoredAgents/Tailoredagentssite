@@ -216,8 +216,7 @@ struct TodayPage: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack {
-                    Image("vision.png").renderingMode(.original).resizable().frame(width: 26, height: 26)
-                        .clipShape(RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
+                    VisionMark(size: 26)
                     Text("Tailored Agents").font(.subheadline.bold()).lineLimit(1)
                 }
             }
