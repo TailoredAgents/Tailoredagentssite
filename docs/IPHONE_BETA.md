@@ -2,6 +2,52 @@
 
 January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build guide](../apps/ios/README.md)
 
+## Build 7 · One Vision workspace
+
+The signed release record below is for build 6. The build 7 candidate is [58c73fe](https://github.com/TailoredAgents/Tailoredagentssite/commit/58c73fe). Do not archive the earlier icon-only or unguarded connection candidates. The Home Screen uses the blue mark from the approved TA logo. The internal portrait stays in the center dock only.
+
+**Release dependency.** Confirm that the existing chat route supports `connectIfMissing` before signing. Older servers reject the operation. Never substitute the settings operation `connect`, which can replace background access. A successful read-only setup adds only the existing operations, personal, memory and routines read scopes. It does not authorize messaging, changes, meeting access or background work. A conflict triggers a read of the same conversation. If access remains unavailable, check the existing connection and pending work before changing anything.
+
+**Why build 6 could appear disconnected.** A workspace login and a Dashboard assistant connection are different. A desktop-only connection does not cover the iPhone login. With no valid phone or shared connection, the server returns no connection and disables voice. Build 6 hid text entry and offered a web shortcut to the same assistant. Other causes include workspace configuration, role, a pause, insufficient allowance or a managed thread. Check the phone’s actual state before attributing an individual incident.
+
+### Native coverage and remaining work
+
+| Workflow | In the native candidate | Remaining dashboard path |
+| --- | --- | --- |
+| Chat and voice | New and existing chats, explicit read-only setup, protected drafts, interruptible spoken replies and dictation. Voice turns use the same history and cannot call tools. | Advanced access settings, allowance management and managed analysis. Voice waits for a complete response. |
+| Context and files | Recent title search, thread history, selected meeting text, citation links, selected documents, upload, download and system share. | Older history, specialist analysis and source management. |
+| My Work and requests | Plans, status, activity links, pause, stop, answer a clarification and confirm resume. | Private requests, team handoffs, delegated approvals and recurring work controls. |
+| Review and action | Open the relevant review, inspect status and available email recipients, subject, text, attachment hashes and version. | Edit, verify exact sender and envelope, approve or reject in the existing review flow. A preview never approves an action. |
+| Employee modules | Personal Home, team Inbox, Mail entry inside Inbox, Sales evidence and receipts, calendar, meeting and permitted record summaries. | Mailbox operations, communication delivery, bookings, detailed records and administration. Finance requires server authorization. |
+
+Compare [native chat](../apps/ios/TailoredAgents/NativeVision.swift), [work and history](../apps/ios/TailoredAgents/VisionLibrary.swift), [access and replies](../apps/ios/TailoredAgents/VisionAccess.swift) and [contracts](../apps/ios/TailoredAgents/NativeContracts.swift) against [web chat](../components/assistant-chat.tsx), [inline reviews](../lib/assistant/inline-review.ts) and [the chat endpoint](../app/api/assistant/chat/route.ts). This snapshot supersedes older coverage notes for these flows. Next, verify exact review versions and recipients natively, then private requests and handoffs, then the remaining record and booking workflows. Preserve existing approval and role checks at each step.
+
+### Verification record
+
+The [native device build and policy tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53238097000) passed for 58c73fe. The unsigned Release IPA identifies com.tailoredagents.workspace 1.1.0 (7). Its compiled 120-pixel icon is opaque. The binary contains the create-only operation and excludes the earlier chat shortcut and debug dialogue flags.
+
+[Server revision f2a469e](https://github.com/TailoredAgents/Tailoredagentssite/commit/f2a469e) passed ten local mobile tests and four focused tests on disposable PostgreSQL, including overlapping requests, paused access, changed membership, a concurrent shared connection, queued work and an enabled routine. The original setup path failed both new concurrency tests before the guard was added. Lint, typecheck, local production compilation and the [scripted Vision rehearsal](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53238431207) passed. All five services reported this revision live by 9:56 PM Eastern. Web health returned 200. A preview root request returned 502 during rollout and the follow-up returned its expected 404. No live connection was created during verification.
+
+[All six simulator tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53238097021) passed on iPhone 17 Pro with iOS 26.5 at 58c73fe, including the concurrent connection, scripted two-turn interruption, fresh and existing chat, measured system speech output and fallback, Mail, owner sign-out and member relaunch. The earlier icon-only run missed the keyboard control, and dc82590 missed the sign-out confirmation. Both flows passed on the final candidate. Home, empty chat, existing chat and synthetic ring screenshots were inspected. The scripted test duration does not measure live speech latency. Signed installation, physical microphone and live account acceptance remain open.
+
+At 9:58 PM Eastern, the normal 9:55 and 9:56 CRM imports had completed. All 52 scheduled groups remained in rotation with none more than five minutes overdue and no pending charges. Render showed no error-level entries between full cutover and that check.
+
+### Phone acceptance
+
+1. On the authorized signing Mac, verify the workspace listing and unused build number, archive from the verified source with `TA_INTERNAL_FLAGS=TA_INTERNAL` to a new path and retain the original build 6 archive. Use the existing internal distribution route only after release clearance.
+2. Check the installed version and blue icon. Open Vision from the center. A valid connection should go straight to chat. A disconnected eligible employee should see **Connect Vision**. Cancel must leave access unchanged. Use a fictional employee for setup testing. Verify a shared or paused connection stays intact and no second setup is needed.
+3. Confirm text entry and **Talk to Vision** in both a new and an existing ordinary chat. Check on-device permission prompts, ring response, pause, interruption, screen lock, sign-out and relaunch. Use the scripted fictional conversation for turn tests. Avoid live model calls or external sends during verification.
+4. Switch from fictional owner to member and viewer. Verify no prior previews, protected drafts, audio or restricted modules appear. Check large type, VoiceOver, Mail return and recovery from a dropped response. Verify a paused task and a clarification against fictional work before accepting resumption on a phone.
+
+After verifying that 7 is still unused and no archive exists at the chosen path, use the same approved signing route as build 6. Run on the authorized Mac at 58c73fe. Server revision f2a469e has the identical iOS tree. Verify the private portrait in the installed build and keep the neutral V in public releases.
+
+```sh
+xcodebuild -project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath "$HOME/Library/Developer/Xcode/Archives/TailoredAgents-1.1.0-7.xcarchive" \
+  TA_INTERNAL_FLAGS=TA_INTERNAL archive
+```
+
 ## Build 6 · Conversation first
 
 Build 6 replaces the build 5 chat layout. Vision opens a new conversation from the center dock, with the upper-left sidebar button linking to history, work, files and activity. The internal portrait appears only in the bottom bar. The public Release configuration keeps the plain V. Tap **Talk to Vision** for the full-screen ring. The regular keyboard, reviewed dictation, file selection, confirmed sends and read-aloud are independent of automatic voice.
