@@ -2,9 +2,46 @@
 
 January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build guide](../apps/ios/README.md)
 
-## Build 5 · Vision voice and internal artwork
+## Build 6 · Conversation first
 
-Use build 5 for a combined beta. Build 4 remains a separate navigation-only option at [6270dd8](https://github.com/TailoredAgents/Tailoredagentssite/commit/6270dd8) with [device build](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53219872469) and [three simulator checks](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53219872421) passed. Both builds need owner signing before installation. The illustration is compiled only in Debug or with `TA_INTERNAL`. Default Release retains the plain V. The ring and audio controls work with either design.
+Build 6 replaces the build 5 chat layout. Vision opens a new conversation from the center dock, with the upper-left sidebar button linking to history, work, files and activity. The internal portrait appears only in the bottom bar. The public Release configuration keeps the plain V. Tap **Talk to Vision** for the full-screen ring. The regular keyboard, reviewed dictation, file selection, confirmed sends and read-aloud are independent of automatic voice.
+
+**Evidence** [App source 8fafae4](https://github.com/TailoredAgents/Tailoredagentssite/commit/8fafae4) passed [device compilation and policy tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53229362374). The inspected unsigned Release IPA was version 1.1.0 build 6 for iOS 17+, without a profile, signature or debug dialogue fixture. [Five UI tests](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53229362356) passed on iPhone 17 Pro, iOS 26.5. They covered launch, Mail inside Inbox, account separation and relaunch, system speech mixer output, no-output fallback and scripted two-turn interruption. The fictional screenshots show the entry page, existing chat, standalone ring and Home. The ring screenshot uses a synthetic playback signal. The tests did not use a hardware microphone or measure model latency. The earlier simulator run at 2fe0b31 exposed an ambiguous history selector. The Intel fallback also timed out. Use the corrected source above.
+
+### Internal archive
+
+After authorization, confirm that 1.1.0 (6) remains unused under the existing Tailored Agents workspace listing, Apple ID 6855269916. Check out the verified source on the authorized signing Mac. Use the existing approved identity, team, matching profile and supported Xcode for that listing. The hosted unsigned package is compile evidence only. Do not reuse it as an archive. Stop if signing assets, the team or the listing do not match. Do not change provisioning or invite users.
+
+```sh
+xcodebuild -project apps/ios/TailoredAgents.xcodeproj -scheme TailoredAgents \
+  -configuration Release -destination 'generic/platform=iOS' \
+  -archivePath "$HOME/Library/Developer/Xcode/Archives/TailoredAgents-1.1.0-6.xcarchive" \
+  TA_INTERNAL_FLAGS=TA_INTERNAL archive
+```
+
+Supply the existing local signing settings. Inspect the archive for `com.tailoredagents.workspace`, the verified team, version, entitlements, signature and the internal compilation condition. Use TestFlight Internal Only for the existing TA group after upload approval. Keep public builds free of the internal flag. No new employee or developer access is required.
+
+### Voice availability and privacy
+
+Build 6 checks for a separate conversation-only capability on the existing authenticated chat endpoint. Without it, use the keyboard, reviewed microphone draft or **Read reply** on a completed turn. Never substitute a normal typed send for an automatic voice turn. Regular chat can take actions with existing permissions after confirmation. A voice session requires an eligible account, existing budget, on-device speech support, explicit start and microphone and speech access.
+
+A pause after speech submits text to the same thread. The transcript and answer become normal chat history. Responses play through system speech and listening resumes after playback. The microphone stops during the request and playback. Tap the ring to interrupt a reply and take the next turn. Pause or close to stop. Unconfirmed requests require a fresh server check. A request already received by the server may still complete. The ring uses measured microphone and mixer levels, with a state-driven animation while waiting. Reduce Motion freezes it. There is no background listening, audio upload, simultaneous listening over replies or streaming model audio.
+
+### Phone checks
+
+1. Cold launch and sign in to the TA workspace. Check Home, Inbox with Mail inside, Vision, Sales and More. Tap the center face. Verify black chat, starter prompts, history, a readable composer and no face in chat or the ring. Verify small-screen keyboard, VoiceOver, large text and Reduce Motion.
+2. With fictional data, play a saved reply, interrupt, disconnect headphones and deny microphone access. Reading and typing should remain usable. Switch apps, lock, sign out, relaunch and switch owner to member. No audio should restart and no previous previews, drafts or ungranted controls should be visible. Repeat the role and Sales checks below.
+3. With an isolated model fixture only, start voice and say “I’m preparing a handoff for Jeffrey. Give me one plain-English sentence confirming review the sample Tuesday at 2 Eastern and leave it unsent.” Then say “Move it to Thursday at 3 and shorten it.” Verify one thread, Jeffrey, the revised time and unsent status. Check that silence submits nothing, interruptions leave no old speech and no business record or outbound message is created. Time the gap from the end of speech to first audible reply. Live model testing and hardware acceptance remain separate.
+
+### Server verification
+
+[2892d0a](https://github.com/TailoredAgents/Tailoredagentssite/commit/2892d0a) adds the scoped voice operation. Nine local tests passed, including an authenticated fictional correction, cross-account denial, interruption before reply persistence, duplicate suppression and refusal of attempted function output. The provider, grant, scheduling and storage were simulated. The in-process turns took 6 ms and 4 ms in one run. These timings exclude device audio, network and model time. Local TypeScript, targeted Oxlint, the scripted OpenClaw probe and the production Next.js build with webpack passed.
+
+All five existing Render services were live on that revision by 8:36 PM Eastern on January 1. Web health returned 200 and an anonymous chat read returned 401 with private no-store caching. [Hosted Vision rehearsal](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53229965212) passed. No permission change, migration or provider request was part of the release checks. Check an authorized eligible phone separately for the capability and real audio.
+
+## Build 5 · Historical verification
+
+Build 5 was an intermediate beta candidate. Build 4 remains a separate navigation-only option at [6270dd8](https://github.com/TailoredAgents/Tailoredagentssite/commit/6270dd8) with [device build](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53219872469) and [three simulator checks](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53219872421) passed. Both builds need owner signing before installation. The illustration is compiled only in Debug or with `TA_INTERNAL`. Default Release retains the plain V. The ring and audio controls work with either design.
 
 **Verified source [3be6183](https://github.com/TailoredAgents/Tailoredagentssite/commit/3be6183).** The [device build and policy checks](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53223519277) passed. Inspection confirmed 1.1.0 (5), the workspace bundle, voice playback and the absence of a provisioning profile, signature and debug test controls. [Four simulator checks](https://github.com/TailoredAgents/Tailoredagentssite/actions/runs/53223519282) passed on iPhone 17 Pro, iOS 26.5. They exercised native launch, navigation geometry, Mail return and form retention, role-based screens, background restoration, sign-out, speech interruption, system speech mixer output and fallback for missing audio. The public sign-in tests did not submit credentials. The signed-in navigation tests used fictional identities. The system speech check measured the mixer signal, without judging how it sounds. The synthetic two-turn policy check did not invoke a live assistant.
 
