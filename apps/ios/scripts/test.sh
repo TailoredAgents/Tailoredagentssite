@@ -5,6 +5,8 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 mkdir -p "$IOS_ROOT/build"
 xcrun --sdk macosx swiftc -D DEBUG "$IOS_ROOT/TailoredAgents/AppPolicy.swift" \
   "$IOS_ROOT/TailoredAgents/ReviewContract.swift" \
+  "$IOS_ROOT/TailoredAgents/TeamContracts.swift" \
+  "$IOS_ROOT/Tests/TeamTests.swift" \
   "$IOS_ROOT/Tests/ReviewTests.swift" \
   "$IOS_ROOT/TailoredAgents/NativeContracts.swift" \
   "$IOS_ROOT/TailoredAgents/VisionSignal.swift" \

@@ -262,6 +262,60 @@
 			<key>fileRef</key>
 			<string>6B8E40ACAA93D8F3B2ECD2B6</string>
 		</dict>
+		<key>07D89E6D81F98BA0E5D45F8F</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TeamContracts.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>C6775FAC8440F09DCCEF0945</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>07D89E6D81F98BA0E5D45F8F</string>
+		</dict>
+		<key>2D2EDFF41ECCF3C42BCC549A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>TeamWork.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>975D505F392DAAA2B988798A</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>2D2EDFF41ECCF3C42BCC549A</string>
+		</dict>
+		<key>4D514647D9B236302FCED777</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>PrivateRequests.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>AAFD97D142DC17B3C3C9A376</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>4D514647D9B236302FCED777</string>
+		</dict>
 		<key>C6FEED723A46D1EE61248FFC</key>
 		<dict>
 			<key>isa</key>
@@ -484,6 +538,9 @@
 				<string>6B66989DB62CDFB14B1066F9</string>
 				<string>EDE32C101A32EC0BF0DF0888</string>
 				<string>6B8E40ACAA93D8F3B2ECD2B6</string>
+				<string>07D89E6D81F98BA0E5D45F8F</string>
+				<string>2D2EDFF41ECCF3C42BCC549A</string>
+				<string>4D514647D9B236302FCED777</string>
 				<string>C6FEED723A46D1EE61248FFC</string>
 				<string>2657221D3003B9E9508347D1</string>
 				<string>2C5CC42A798A5EDF7DCDB185</string>
@@ -564,6 +621,9 @@
 				<string>45655B49128989D76C66806B</string>
 				<string>2A9AE2A2E2F4CDB3DAC61E97</string>
 				<string>981DCBA57966039176FA7DF8</string>
+				<string>C6775FAC8440F09DCCEF0945</string>
+				<string>975D505F392DAAA2B988798A</string>
+				<string>AAFD97D142DC17B3C3C9A376</string>
 				<string>B744079DA79AA5D6F32719DA</string>
 				<string>439FE67D268B3C37C02F4780</string>
 				<string>E0CDDF47121E06D4EA8EDBE2</string>

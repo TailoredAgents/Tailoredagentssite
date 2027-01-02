@@ -200,6 +200,37 @@ final class WorkspaceUITests: XCTestCase {
     }
 
     @MainActor
+    func testPrivateRequestLostResponse() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace", "-fictional-requests"]
+        app.launch()
+        func control(_ id: String) -> XCUIElement {
+            let item = app.descendants(matching: .any).matching(identifier: id).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 12), id)
+            return item
+        }
+        control("desk-VISION").tap()
+        control("vision-library").tap()
+        control("My Work").tap()
+        control("Team handoffs").tap()
+        XCTAssertTrue(app.staticTexts["Check the sample"].waitForExistence(timeout: 12))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        control("Private requests").tap()
+        control("private-00000000-0000-4000-8000-000000000010").tap()
+        let editor = control("private-editor")
+        editor.tap()
+        editor.typeText("Checked")
+        control("Review private message").tap()
+        XCTAssertTrue(app.staticTexts["Only to Taylor"].waitForExistence(timeout: 10))
+        control("Send privately").tap()
+        control("Check message status").tap()
+        XCTAssertTrue(app.staticTexts["Private message saved."].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Checked").count, 1)
+        XCTAssertFalse(app.buttons["Retry same message"].exists)
+    }
+
+    @MainActor
     func testReviewLostResponseAndRejection() {
         continueAfterFailure = false
         for lost in [true, false] {

@@ -17,7 +17,9 @@ struct VisionLibrary: View {
             }.pickerStyle(.segmented).frame(minHeight: 44)
             VStack(alignment: .leading, spacing: 12) {
                 switch section {
-                case "My Work": WorkSection()
+                case "My Work":
+                    MyTeamWork()
+                    WorkSection()
                 case "Activity":
                     Resource(path: "/api/assistant/work", fallback: "/vision") { (feed: WorkFeed) in
                         if feed.notifications.isEmpty { Text("No recent activity") }
@@ -25,6 +27,7 @@ struct VisionLibrary: View {
                             VStack(alignment: .leading) {
                                 Text(notice.createdAt.when).font(.caption)
                                 Text(notice.title).font(.headline)
+                                ReadNotice(notice: notice) { refresh = UUID() }
                                 if let url = PushPolicy.destination(notice.url),
                                    let field = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first,
                                    let id = field.value {

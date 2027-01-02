@@ -49,6 +49,7 @@ struct Agenda: Decodable {
     let unavailable: [String]
 }
 struct WorkFeed: Decodable {
+    let handoffs: [WorkHandoff]?
     struct Job: Decodable, Identifiable {
         let id, title, threadId, status: String
         let reason, reviewUrl: String?

@@ -81,6 +81,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     #if DEBUG
     private var fixtureConnected = false
     private var fixtureDecision: String?
+    private var fixtureAnswer: String?
     #endif
     var preview: Bool { mock }
     // Shared by all entry points in this sign-in. Never retry a decision after a lost response.
@@ -126,6 +127,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         #if DEBUG
         fixtureConnected = false
         fixtureDecision = nil
+        fixtureAnswer = nil
         #endif
         reviewSubmissions.removeAll()
         let hadIdentity = person != nil
@@ -232,6 +234,25 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
         guard let url = parts.url else { throw DeskError.denied }
         #if DEBUG
         if mock {
+            if ProcessInfo.processInfo.arguments.contains("-fictional-requests") {
+                let sampleID = "00000000-0000-4000-8000-000000000010"
+                if url.path == "/api/assistant/work", body == nil {
+                    return Data(#"{"work":[],"notifications":[],"handoffs":[{"id":"\#(sampleID)","direction":"incoming","status":"pending","person":"Taylor","summary":"Check the sample","relationship":"Example","dueAt":"2031-01-01T12:00:00Z","url":"/dashboard/relationships/lead/\#(sampleID)"}]}"#.utf8)
+                }
+                if url.path == "/api/assistant/deliverables" {
+                    if let body {
+                        let answer = try JSONDecoder().decode([String:String].self, from: body)
+                        guard fixtureAnswer == nil, answer.count == 4, answer["operation"] == "reply",
+                              answer["questionId"] == sampleID, answer["answer"] == "Checked",
+                              let key = answer["id"], UUID(uuidString: key) != nil else { throw DeskError.denied }
+                        fixtureAnswer = key
+                        throw DeskError.uncertain
+                    }
+                    guard query.first?.name == "questions" else { throw DeskError.denied }
+                    let replies = fixtureAnswer.map { #"{"id":"\#($0)","text":"Checked","mine":true}"# } ?? ""
+                    return Data(#"{"enabled":true,"items":[{"id":"\#(sampleID)","author":false,"person":"Taylor","question":"Sample ready?","incoming":true,"answers":[\#(replies)]}]}"#.utf8)
+                }
+            }
             if ProcessInfo.processInfo.arguments.contains("-fictional-review") {
                 if url.path == "/api/assistant/work", body == nil {
                     return Data(#"{"work":[{"id":"sample","threadId":"00000000-0000-4000-8000-000000000001","title":"Review sample email","status":"waiting","reviewUrl":"/dashboard/assistant?action=\#(ReviewSample.id)"}],"notifications":[]}"#.utf8)

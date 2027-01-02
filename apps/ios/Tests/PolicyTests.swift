@@ -4,6 +4,7 @@ import Foundation
 enum PolicyTests {
     static func main() {
         ReviewTests.run()
+        TeamTests.run()
         precondition(AppTab.allCases.first == .dashboard && AppTab.dashboard.rawValue == 0)
         precondition(AppTab.dashboard.title == "Vision")
         precondition(AppTab.dashboard.homeURL.absoluteString == "https://www.tailoredagents.com/vision")
