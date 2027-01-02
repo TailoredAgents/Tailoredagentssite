@@ -113,7 +113,7 @@ struct VisionHalo: View {
     }
 
     private static func rings(_ g: inout GraphicsContext, size: CGSize, phase: VoicePhase, time: Double, energy: Double, dark: Bool) {
-        let r = min(size.width, size.height) * 0.5
+        let r = Double(min(size.width, size.height)) * 0.5
         let t = time * (phase == .thinking ? 2 : 1)
         let hue: Color = phase == .speaking ? .purple : .cyan
         let light: Color = dark ? Color(red: 0.58, green: 1, blue: 1) : .teal
@@ -136,10 +136,11 @@ struct VisionHalo: View {
         var tick = Path()
         for n in 0..<144 {
             let angle = Double(n)*circle/144
-            let outer = CGPoint(x: cos(angle)*r, y: sin(angle)*r)
+            let x: Double = cos(angle) * r
+            let y: Double = sin(angle) * r
             let length = (n % 12 == 0 ? 0.06 : 0.02) + energy*0.06*pow(sin(7*angle+2*t),2)
-            tick.move(to: CGPoint(x: outer.x*0.91, y: outer.y*0.91))
-            tick.addLine(to: CGPoint(x: outer.x*(0.91-length), y: outer.y*(0.91-length)))
+            tick.move(to: CGPoint(x: x*0.91, y: y*0.91))
+            tick.addLine(to: CGPoint(x: x*(0.91-length), y: y*(0.91-length)))
         }
         g.stroke(tick, with: .color(light.opacity(0.66)), lineWidth: 0.75)
         for n in 0..<20 {
@@ -149,7 +150,7 @@ struct VisionHalo: View {
                 let a = Double(i)*circle/144
                 let primary = sin(3*a + 1.4*t + 3*offset) + 0.52*cos(5*a - t + 5*offset)
                 let fine = sin(9*a + 2*t + 1.8*offset) + 0.4*cos(13*a - 3*t)
-                let distance = r*(0.594 + 0.106*offset + (0.045 + energy*0.03)*primary + (0.014+energy*0.02)*fine)
+                let distance: Double = r*(0.594 + 0.106*offset + (0.045 + energy*0.03)*primary + (0.014+energy*0.02)*fine)
                 let point = CGPoint(x: distance*cos(a), y: distance*sin(a))
                 if i == 0 { trace.move(to: point) } else { trace.addLine(to: point) }
             }
