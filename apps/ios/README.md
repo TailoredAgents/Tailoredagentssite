@@ -1,10 +1,8 @@
 # Tailored Agents for iPhone
 
-**January 1, 2027** — Open **Vision → Page options → Native workspace** in a rebuilt companion. The [native feature matrix and progress log](NATIVE.md) covers access, endpoint dependencies, recovery and remaining acceptance. Existing installations are unchanged. Vision and Mail retain their original tabs and separate sessions.
+**Build 4** opens Home in the [native five-tab workspace](NATIVE.md) after a successful session check. Sign in through the existing Vision form if prompted. Tap the raised V for Vision. Use **Inbox → Mail** for the full mailbox and the × button to return. **More → Open full Vision** opens the full first-party site. There is no separate bottom Mail tab. Build 3 remains the earlier two-tab launch until updated.
 
-Version 1.1 opens Vision first. The Vision tab shares its existing WebKit dashboard session, reviews, records and chat history with the TA web service. Mail keeps its separate tab and sign-in. It has no separate backend, database, embedded credentials, analytics SDK, or paid dependencies. The iOS app requires iOS 17 or later and an internet connection.
-
-Each tab retains its own web view when switching. Both use WebKit's persistent website data store. Sign in separately to Mail and Vision with the existing account credentials. Session expiration, password resets, and authorization remain controlled by the servers. Browser sessions in Safari are separate from the app's sessions.
+Requires iOS 17 or later and internet access. The dashboard and Mail retain separate WebKit sessions. Save drafts before changing accounts and sign out of Mail separately. Passwords, authorization and session expiry remain server-controlled. Safari is independent.
 
 ## Build and install
 
@@ -45,13 +43,13 @@ Release uses **DWARF with dSYM File**. Debug keeps **DWARF**. The unsigned packa
 
 - Vision opens [the work app](https://www.tailoredagents.com/vision). Chat, My work, Files, Activity and Settings share the same conversation. In Page options choose **Dashboard home** for the rest of TA or **Open Vision** to start again. Mail opens the existing inbox.
 - A push can return only to chat or one validated thread or review. The server resolves the signed-in employee and checks access again. If sign-in is needed the work app keeps the intended destination. Never put a conversation title or message in a notification.
-- First-party HTTPS links stay in the appropriate tab. External websites, phone links, and email links open through iOS. New-window links work without creating untracked web views. Unknown URL schemes, credential-bearing URLs, and insecure versions of the app origins are blocked.
-- The web views use native safe areas and the keyboard layout guide. A Done button dismisses the keyboard so the bottom tabs are reachable while composing. The Back button and swipe navigation follow web history. The page menu provides Reload and Open in Safari. Reloading a compose/thread page asks the user to check the draft's Saved status first.
+- First-party HTTPS links open in their matching full view. External websites, phone links, and email links open through iOS. New-window links work without creating untracked web views. Unknown URL schemes, credential-bearing URLs, and insecure versions of the app origins are blocked.
+- The web views use native safe areas and the keyboard layout guide. A Done button dismisses the keyboard while composing. The Back button and swipe navigation follow web history. The page menu provides Reload and Open in Safari. Reloading a compose/thread page asks the user to check the draft's Saved status first.
 - Attachment downloads and CSV/PDF exports use WebKit's authenticated download flow and the iOS share sheet, including Save to Files. Download filenames are bounded and reduced to a single safe path component. Temporary files are protected, excluded from backup, and removed after sharing or on the next launch. Cross-origin download redirects are rejected; current attachment endpoints stream through their original host.
 - Existing web file inputs provide Photos/Files uploads. Camera and microphone usage descriptions cover taking a photo or recording a video when explicitly chosen from the attachment picker.
 - Google Search Console account linking is completed in Safari, then Dashboard can be reloaded in the app. This avoids attempting Google's sign-in inside an embedded browser and keeps the OAuth cookies together.
 - The app switcher obscures the workspace when the app becomes inactive. TLS verification and server-side access controls retain their platform defaults.
-- Assistant native push is optional and disabled in the default free-account build; activation steps are below. The native More tab offers a device-owner lock with Face ID or passcode. Background mailbox fetching, offline mail and a unified single sign-in remain outside the current release.
+- Assistant native push is optional and disabled in the default free-account build; activation steps are below. The More tab offers a device-owner lock with Face ID or passcode. Background mailbox fetching, offline mail and a unified single sign-in remain outside the current release.
 
 Website changes appear through the existing deployments. Native changes require rebuilding and reinstalling the IPA. Pushing this repository does not deploy the Cloudflare mail service or install the iOS app.
 

@@ -147,7 +147,7 @@ struct NativeWorkspace: View {
                 }
             }
             .environmentObject(session).tint(Ink.blue)
-            .preferredColorScheme(palette == "System" ? nil : palette == "Charcoal" ? .dark : .light)
+            .onChange(of: palette) { _, choice in session.applyAppearance(choice) }
             .onChange(of: session.epoch) { _, _ in visited = [.home] }
             .task { await session.activate() }
     }
@@ -219,7 +219,7 @@ struct TodayPage: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack {
-                    Image("vision").resizable().frame(width: 26, height: 26)
+                    Image("vision.png").renderingMode(.original).resizable().frame(width: 26, height: 26)
                         .clipShape(RoundedRectangle(cornerRadius: 7)).accessibilityHidden(true)
                     Text("Tailored Agents").font(.subheadline.bold()).lineLimit(1)
                 }

@@ -12,6 +12,12 @@ final class WorkspaceController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         session.locked = UserDefaults.standard.bool(forKey: "workspaceLock")
+        // A child hosting controller cannot set its parent's presentation style.
+        session.applyAppearance = { [weak self] palette in
+            self?.overrideUserInterfaceStyle = palette == "System" ? .unspecified : palette == "Slate & Blue" ? .light : .dark
+            self?.setNeedsStatusBarAppearanceUpdate()
+        }
+        session.applyAppearance(UserDefaults.standard.string(forKey: "nativePalette") ?? "Charcoal")
         session.close = { [weak self] url in
             guard let self else { return }
             if let url {

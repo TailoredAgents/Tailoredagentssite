@@ -65,6 +65,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     @Published var checking = true
     @Published var epoch = UUID()
     var close: (URL?) -> Void = { _ in }
+    var applyAppearance: (String) -> Void = { _ in }
     var showMail: () -> Void = {}
     var needsSignIn: () -> Void = {}
     var authenticated: () -> Void = {}

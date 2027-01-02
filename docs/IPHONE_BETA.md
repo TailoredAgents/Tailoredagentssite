@@ -2,16 +2,21 @@
 
 January 1, 2027 · [Native coverage](../apps/ios/NATIVE.md) · [Companion build guide](../apps/ios/README.md)
 
-## Austin’s first iPhone check
+## Build 4 handoff
 
-The internal TestFlight invitation was reported received at 6:36 PM Eastern on January 1, 2027, after the upload check below. Installation and phone results are still unconfirmed.
+Austin reported a physical installation after his internal invitation on January 1. The installed app opened the Vision and Mail tab bar, consistent with the older shell. The exact installed build was not read from the phone. The corrected build requires a new signed archive.
 
-1. Save unsent work before updating. In TestFlight choose **Tailored Agents 1.1.0 (3)**, Apple ID `6855269916`. Edith is separate. Build 2 on TestFlight has only the older companion. Stop if installation would remove existing work.
-2. Cold launch. The two Vision and Mail tabs are expected. On Vision, open **… (Page options) → Native workspace**. While signed out, expect a sign-in prompt and no previous preview. Return to the companion for sign-in. If the menu item is missing, check the build and selected tab.
-3. With an authorized fictional account in an isolated workspace, confirm Home shows the expected name and role. Check Inbox, the raised VISION button opening chat history directly, Sales and More → Team calendar. Compare accepted overall with confirmed deliveries in seven days when available. Neither count means a conversation or booking. Do not send, call, book, upload, approve or run a model.
-4. Follow the role and sign-out checks below with separate fictional owner and member accounts. Report build, iOS version, first failing step and sanitized error text. Stop if identity or visibility is wrong. Keep personal records, codes and invitation links out of reports.
+1. Use the verified source below on the authorized Mac. Check the current TestFlight train before archiving, and stop if 1.1.0 (4) has already been used. Open `apps/ios/TailoredAgents.xcodeproj`, scheme `TailoredAgents`, Release, Any iOS Device. Use the existing team for `com.tailoredagents.workspace`, Apple ID `6855269916`. Leave Edith, credentials, capabilities and push untouched.
+2. Verify the signature, version, provisioning, dSYM UUIDs and SDK on the new archive. With separate upload authorization, choose **TestFlight Internal Only** in Organizer. After processing and compliance checks, verify build 4 is available to Austin’s existing group. No new invitations or public submission are needed for this check.
+3. Save unsent work before updating. Confirm **Tailored Agents 1.1.0 (4)** in TestFlight. Stop if the phone would remove an existing installation. Build 3 retains the old launch experience.
 
-Build 3 has push disabled and no built-in fictional mode. The simulator fixture requires a Debug build. If an isolated workspace is unavailable, limit demo testing to launch and the signed-out menu check. Do not create test records in production.
+## Austin’s build 4 check
+
+1. Cold launch with a valid session, or complete Vision sign-in. Home should appear automatically with no Vision/Mail tab bar. Confirm the name and role. Stop on a wrong identity or unexpected data.
+2. In an isolated fictional workspace, open Inbox → Mail, close with × and check that Inbox is retained. Tap the raised V for Vision history. Compare accepted overall with confirmed deliveries in seven days on Sales when available. Neither count means a conversation or booking. Open More → Team calendar.
+3. Follow the role and sign-out checks below using separate fictional accounts. Report build, iOS version, first failing step and sanitized error text. Do not send, call, book, upload, approve or run a model. Keep customer records, codes and invitation links out of reports.
+
+TestFlight has no built-in fictional mode. The simulator fixture requires a Debug build. If an isolated workspace is unavailable, limit demo testing to launch and the sign-in boundary. Do not create test records in production.
 
 ## Release evidence
 
@@ -31,7 +36,7 @@ Build 3 has push disabled and no built-in fictional mode. The simulator fixture 
 1. Start with **no deployment**. If later releases change the handler, compare it with the verified projection in `5434c73`. Confirm that the target environment already runs the required CRM schema and first-party Mail sign-in. Use the regular web release owner’s schedule and leave Outreach, Social Opportunities, Vision workers, cron and provider settings alone.
 2. On an approved isolated instance with fictional accounts, exercise the mobile profile, Home and Inbox. Verify the profile against the active membership. Compare scoped data with the same employee’s dashboard. Repeat after suspension, role change and logout. Confirm an unavailable section reports partial data. Inbox discovery and recurring calendar maintenance can run through the existing read services, so avoid production test records.
 3. Only if the handler is missing or stale, propose the web service alone at a reviewed revision containing `app/api/mobile/v1/route.ts` and `lib/mobile/inbox.ts`. No new database migration, secret, provider, new grant, budget or worker is required by those files. Review any pending unrelated migrations or retention work before a release. Do not release a broad main snapshot for this check.
-4. On failure, exit to the existing companion. Withhold beta distribution and investigate the affected route. Coordinate any web rollback with the release owner so later unrelated changes remain intact.
+4. On failure, use the full Vision view. Withhold beta distribution and investigate the affected route. Coordinate any web rollback with the release owner so later unrelated changes remain intact.
 
 ## Session and isolation checks
 
@@ -65,9 +70,9 @@ Obtain separate approval for signing and the chosen delivery action. Use only an
 
 ## Physical acceptance with isolated data
 
-Record device model, iOS, build, role, observed result and any defect. All items below remain unverified on physical hardware.
+Record device model, iOS, build, role, observed result and any defect. Build 4 checks remain unverified on physical hardware.
 
-- [ ] Cold launch opens the existing Vision companion. Sign in to the fictional workspace. Page options → Native workspace opens Home. The raised center VISION control opens native chat history directly. Tab switches preserve the intended thread.
+- [ ] Cold launch and sign-in to the fictional workspace open native Home automatically. The raised center VISION control opens native chat history directly. Tab switches preserve the intended thread.
 - [ ] With a synthetic outreach member, compare assigned work and authorized thread previews. Confirm Finance, Agreements, hidden mailboxes, provider configuration and ungranted actions are absent. Test direct unauthorized reads. Repeat as a fictional owner with distinct records. Verify the owner sees only the intended additional permissions.
 - [ ] Use isolated Sales fixtures with different accepted and confirmed counts. Verify accepted requests, confirmed deliveries over seven days, a reply and a booked meeting remain distinct. Verify blocked or unverified requesters never appear as qualified. No real collection, handoff, calls or texts.
 - [ ] Sign out from an owner Inbox thread. Check the app switcher, terminate and reopen. The previous preview must be absent before and after signing in as the member. Verify the old session fails, the member sees no previous account draft, and revoking the active grant blocks further reads. Check the separate Mail session independently.
