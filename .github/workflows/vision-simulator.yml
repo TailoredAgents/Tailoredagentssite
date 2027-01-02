@@ -57,7 +57,7 @@ jobs:
               if "testNativeWorkspaceLaunch" not in test.get("testIdentifier", ""):
                   continue
               for item in test["attachments"]:
-                  for name in ("Native Home", "Native Vision", "Native Speaking"):
+                  for name in ("Native Home", "Native Vision", "Native Chat", "Native Speaking"):
                       if item.get("suggestedHumanReadableName", "").replace("_", " ").startswith(name):
                           shutil.copyfile(root / item["exportedFileName"], f"apps/ios/build/{name}.png")
           PY

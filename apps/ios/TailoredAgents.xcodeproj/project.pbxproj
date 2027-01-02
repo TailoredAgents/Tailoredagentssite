@@ -190,6 +190,42 @@
 			<key>fileRef</key>
 			<string>6E8AA0F92B575B20E905AEDF</string>
 		</dict>
+		<key>6B66989DB62CDFB14B1066F9</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>VisionLibrary.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>45655B49128989D76C66806B</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>6B66989DB62CDFB14B1066F9</string>
+		</dict>
+		<key>C6FEED723A46D1EE61248FFC</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>VoiceRoom.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>B744079DA79AA5D6F32719DA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>C6FEED723A46D1EE61248FFC</string>
+		</dict>
 		<key>2657221D3003B9E9508347D1</key>
 		<dict>
 			<key>isa</key>
@@ -390,6 +426,8 @@
 				<string>55FF220C210D2269A80DB598</string>
 				<string>0297DAC56C414FE6E0BDC8B0</string>
 				<string>6E8AA0F92B575B20E905AEDF</string>
+				<string>6B66989DB62CDFB14B1066F9</string>
+				<string>C6FEED723A46D1EE61248FFC</string>
 				<string>2657221D3003B9E9508347D1</string>
 				<string>2C5CC42A798A5EDF7DCDB185</string>
 				<string>FC1B62AB345BA9AA15525E59</string>
@@ -465,6 +503,8 @@
 				<string>086D9E1488BCC5DD6BEF5A7A</string>
 				<string>9A5A2940B4E058022D841739</string>
 				<string>FBCE977DA55D988EE125D8B3</string>
+				<string>45655B49128989D76C66806B</string>
+				<string>B744079DA79AA5D6F32719DA</string>
 				<string>439FE67D268B3C37C02F4780</string>
 				<string>E0CDDF47121E06D4EA8EDBE2</string>
 				<string>79AD8DA87ADC1B7DEB6CD0FA</string>
@@ -552,7 +592,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>5</string>
+				<string>6</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
@@ -625,7 +665,7 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>5</string>
+				<string>6</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>

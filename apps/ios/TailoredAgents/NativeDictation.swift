@@ -9,6 +9,7 @@ final class NativeDictation: ObservableObject {
     @Published var requesting = false
     @Published var transcript = ""
     @Published var notice: String?
+    private(set) var finalized = false
     private(set) var meter = VoiceLevel()
     private let engine = AVAudioEngine()
     private var recognition: SFSpeechRecognitionTask?
@@ -22,6 +23,7 @@ final class NativeDictation: ObservableObject {
         let ticket = UUID()
         generation = ticket
         requesting = true
+        finalized = false
         notice = nil
         defer { requesting = false }
         guard let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition else {
@@ -56,11 +58,13 @@ final class NativeDictation: ObservableObject {
             try engine.start()
             recognition = recognizer.recognitionTask(with: stream) { [weak self] result, error in
                 let text = result?.bestTranscription.formattedString
-                let finished = result?.isFinal == true || error != nil
+                let final = result?.isFinal == true && error == nil
+                let finished = final || error != nil
                 Task { @MainActor in
                     guard let self, self.generation == ticket else { return }
                     if let text { self.transcript = text }
                     if finished {
+                        self.finalized = final
                         if self.transcript.isEmpty { self.notice = "No words captured. Try again." }
                         self.stop()
                     }

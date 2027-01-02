@@ -8,8 +8,8 @@ enum Ink {
                            blue: CGFloat(n & 255) / 255, alpha: 1)
         })
     }
-    static let canvas = pair(0x0a111b, 0xf2f5fa)
-    static let card = pair(0x131f2d, 0xffffff)
+    static let canvas = pair(0x000000, 0xf2f5fa)
+    static let card = pair(0x1c1c1e, 0xffffff)
     static let blue = pair(0x90b6ff, 0x1851ad)
     static let teal = pair(0x65ded2, 0x00675f)
     static let amber = pair(0xffca70, 0x875200)
@@ -181,7 +181,7 @@ private struct WorkspaceDock: View {
                     }.frame(maxWidth: .infinity, minHeight: 50, alignment: .bottom)
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .foregroundStyle(center ? Ink.teal : active ? Ink.blue : Ink.pair(0xa5b6cb, 0x465971))
+                    .foregroundStyle(center ? Ink.teal : active ? Ink.blue : Ink.pair(0xababaf, 0x465971))
                     .accessibilityLabel(desk.rawValue).accessibilityIdentifier("desk-" + desk.rawValue)
                     .accessibilityAddTraits(active ? .isSelected : [])
             }

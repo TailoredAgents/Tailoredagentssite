@@ -1,163 +1,36 @@
 import SwiftUI
 import AVFAudio
 
-struct VisionPage: View {
-    @EnvironmentObject var session: NativeSession
-    @State private var refresh = UUID()
-    @State private var section = "Chats"
+private extension Ink {
+    static let chatAccent = Color(red: 0.19, green: 0.36, blue: 0.83)
+    static let chatSurface = Color(uiColor: .systemGroupedBackground)
+}
+
+private struct VisionMark: View {
+    let size: CGFloat
     var body: some View {
-        DeskPage(title: "Vision") {
-            VStack(spacing: 8) {
-                NavigationLink { NewConversation(voiceMode: true) } label: {
-                    VisionHalo().frame(width: 148, height: 148)
-                }.buttonStyle(.plain).accessibilityLabel("Talk to Vision")
-                Text("How can I help?").font(.title2.bold())
-            }.frame(maxWidth: .infinity)
-            Picker("Workspace", selection: $section) {
-                ForEach(["Chats","My Work","Files","Activity"], id: \.self) { Text($0) }
-            }.pickerStyle(.segmented).frame(minHeight: 44)
-            VStack(alignment: .leading, spacing: 12) {
-                switch section {
-                case "My Work": WorkSection()
-                case "Activity":
-                    Resource(path: "/api/assistant/work", fallback: "/vision") { (feed: WorkFeed) in
-                        if feed.notifications.isEmpty { Text("No recent activity") }
-                        ForEach(feed.notifications) { notice in
-                            VStack(alignment: .leading) {
-                                Text(notice.createdAt.when).font(.caption)
-                                Text(notice.title).font(.headline)
-                                if let url = PushPolicy.destination(notice.url) {
-                                    Button("Open in Vision") { session.close(url) }.frame(minHeight: 44)
-                                }
-                            }.panel()
-                        }
-                    }
-                case "Files": FileShelf()
-                default:
-                    NavigationLink { NewConversation() } label: {
-                        Label("New conversation", systemImage: "square.and.pencil").frame(minHeight: 44)
-                    }
-                    Resource(path: "/api/assistant/chat", fallback: "/vision") { (chat: Chat) in
-                        if chat.connection == nil { Jump(title: "Check Vision connection", path: "/vision") }
-                        if chat.threads.isEmpty { Text("No conversations yet") }
-                        ForEach(chat.threads) { thread in
-                            NavigationLink { Conversation(id: thread.id, title: thread.title) } label: {
-                                Label(thread.title, systemImage: "bubble.left").panel()
-                            }.accessibilityIdentifier("thread-" + thread.id)
-                        }
-                        if chat.hasMore { Jump(title: "More conversations", path: "/vision") }
-                    }
-                }
-            }.id(refresh)
-            Jump(title: "Full Vision workspace", path: "/vision")
-        }.tint(Ink.teal).toolbar {
-            Button("Refresh", systemImage: "arrow.clockwise") { refresh = UUID() }
-        }
+        Image("vision.png").renderingMode(.original).resizable().frame(width: size, height: size).accessibilityHidden(true)
     }
 }
 
-struct WorkSection: View {
-    var reviewsOnly = false
-    @State private var version = UUID()
-    var body: some View {
-        Resource(path: "/api/assistant/work", fallback: "/vision") { (feed: WorkFeed) in
-            let jobs = feed.work.filter { !reviewsOnly || $0.reviewID != nil }
-            Text(reviewsOnly ? "Reviews" : "Assignments").font(.headline)
-            if jobs.isEmpty { Text(reviewsOnly ? "No reviews in your work queue." : "No recent assignments.").foregroundStyle(.secondary) }
-            ForEach(jobs) { job in
-                VStack(alignment: .leading, spacing: 6) {
-                    NavigationLink(job.title) { Conversation(id: job.threadId, title: job.title) }.frame(minHeight: 44)
-                    Text(job.status.readable).foregroundStyle(job.status == "completed" ? Ink.green : Ink.amber)
-                    if let reason = job.reason { Text(reason) }
-                    if let id = job.reviewID { ReviewLink(id: id) }
-                    if !reviewsOnly {
-                        ForEach(job.plan ?? []) { step in
-                            Text(step.label + " · " + step.status.readable).font(.subheadline)
-                        }
-                        AssignmentActions(job: job) { version = UUID() }
-                    }
-                }.panel()
-            }
-        }.id(version)
-    }
-}
-
-struct AssignmentActions: View {
-    let job: WorkFeed.Job
-    let refresh: () -> Void
-    @EnvironmentObject var session: NativeSession
-    @State private var pending = false
-    @State private var uncertain = false
-    @State private var stop = false
-    var body: some View {
-        if !session.preview && session.person?.viewer == false {
-            if uncertain {
-                Text("Status unknown. Refresh My Work before continuing.").foregroundStyle(Ink.amber)
-                Button("Refresh My Work", action: refresh).frame(minHeight: 44)
-            } else if ["queued","running","waiting","waiting_input","paused","blocked","outcome_unknown"].contains(job.status) {
-                HStack {
-                    if job.managed != true && ["queued","running","waiting"].contains(job.status) {
-                        Button("Pause work") { Task { await change(false) } }.frame(minHeight: 44)
-                    }
-                    Button("Stop work", role: .destructive) { stop = true }.frame(minHeight: 44)
-                }.disabled(pending).confirmationDialog("Stop " + job.title + "?", isPresented: $stop, titleVisibility: .visible) {
-                    Button("Stop work", role: .destructive) { Task { await change(true) } }
-                } message: { Text("Actions already in progress may still finish.") }
-            }
-        }
-    }
-    private func change(_ stopping: Bool) async {
-        guard !pending, !uncertain else { return }
-        pending = true
-        var fields = ["id": job.id, "threadId": job.threadId, "operation": stopping ? "stop" : "assignment"]
-        if !stopping { fields["action"] = "pause" }
-        do {
-            _ = try await session.request("/api/assistant/work", body: JSONEncoder().encode(fields))
-            refresh()
-        } catch { uncertain = true }
-    }
-}
-
-struct ReviewLink: View {
-    let id: String
-    var body: some View {
-        NavigationLink {
-            DeskPage(title: "Review") {
-                Resource(path: "/api/assistant/reviews", query: [.init(name: "id", value: id)], fallback: "/vision") { (review: Review) in
-                    Text(review.tool.readable).font(.headline)
-                    Text(review.stale ? "Out of date" : review.status.readable).foregroundStyle(Ink.amber)
-                    if let input = review.input, let to = input.to, let subject = input.subject, let body = input.text {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Mailbox · " + (input.mailboxId ?? "Check sender in Vision"))
-                            Text("To · " + to)
-                            Text("Cc · " + (input.cc ?? []).joined(separator: ", "))
-                            Text("Bcc · " + (input.bcc ?? []).joined(separator: ", "))
-                            Text(subject).font(.headline)
-                            Text(verbatim: body)
-                            ForEach(input.attachments ?? [], id: \.id) { file in
-                                Text("Attachment · \(file.id)\n\(file.hash)").font(.caption.monospaced())
-                            }
-                            Text("Version · " + review.inputHash).font(.caption.monospaced())
-                        }.panel().textSelection(.enabled)
-                    }
-                    Text("Confirm the current version, recipients and attachments in Vision before approving.")
-                    Jump(title: "Check current review", path: "/vision?action=" + id)
-                }
-            }
-        } label: { Label("Review draft", systemImage: "doc.text").frame(minHeight: 44) }.tint(Ink.amber)
+private extension View {
+    @ViewBuilder func visionAnchor() -> some View {
+        if #available(iOS 18, *) {
+            defaultScrollAnchor(.bottom, for: .initialOffset).defaultScrollAnchor(.bottom, for: .alignment)
+        } else { defaultScrollAnchor(.bottom) }
     }
 }
 
 struct NewConversation: View {
     var context: Agenda.Entry?
     @EnvironmentObject var session: NativeSession
-    var voiceMode = false
     @State private var id: String?
     var body: some View {
         Group {
-            if let id { Conversation(id: id, title: "New conversation", fresh: true, context: context, voiceMode: voiceMode) }
+            if let id { Conversation(id: id, title: "New conversation", fresh: true, context: context) }
             else { ProgressView() }
         }.task {
+            guard id == nil else { return }
             let key = session.draftKey + "new"
             if !session.preview, let data = try? Vault.read(key), let saved = String(data: data, encoding: .utf8),
                UUID(uuidString: saved) != nil { id = saved }
@@ -172,7 +45,6 @@ struct Conversation: View {
     var fresh = false
     var context: Agenda.Entry?
     @EnvironmentObject var session: NativeSession
-    var voiceMode = false
     @State private var voiceOpen = false
     @State private var spoken: SpokenTurn?
     @State private var readNew = false
@@ -190,89 +62,39 @@ struct Conversation: View {
     @StateObject private var voice = NativeDictation()
     @FocusState private var typing: Bool
     private var key: String { session.draftKey + id }
+    @State private var following = true
+    @State private var uncertainVoice = false
     var body: some View {
-        DeskPage(title: title) {
-            if loading { ProgressView("Checking conversation") }
-            if let issue { Text(issue).foregroundStyle(Ink.amber) }
-            if draft.requestId != nil {
-                Text("Submission unconfirmed. Refresh this conversation before trying again.").foregroundStyle(Ink.amber)
-                Text(verbatim: draft.message).textSelection(.enabled).panel()
-                Button("Check submission") { Task { await refresh() } }.frame(minHeight: 44).disabled(loading)
-                if checkedPending && chat?.canSend == true {
-                    Button("Retry original request") { confirm = true }.frame(minHeight: 44).disabled(loading)
-                }
-            }
-            if let chat {
-                if chat.historyLimited { Text("Most recent 100 turns") }
-                ForEach(chat.turns) { turn in TurnCard(turn: turn) }
-                ForEach(chat.briefs ?? []) { brief in
-                    Text(brief.label).font(.headline)
-                    Text(brief.answer ?? brief.status.readable)
-                    ForEach(brief.citations.indices, id: \.self) { i in
-                        let citation = brief.citations[i]
-                        Text(verbatim: citation.quote)
-                        if let path = citation.url, NativePolicy.destination(path) != nil { Jump(title: "View source", path: path) }
-                    }
-                }
-                if draft.requestId == nil && chat.canSend && draft.threadId == id {
-                    if let context {
-                        Button("Include \(context.title)") {
-                            draft.message += "\n\(context.title) · \(context.detail) \(context.due ?? "")\n\(context.path)"
-                        }.frame(minHeight: 44)
-                    }
-                    Text("Vision · \(chat.connection?.mode.readable ?? "") mode").font(.caption)
-                    TextField("Message Vision", text: $draft.message, axis: .vertical)
-                        .lineLimit(2...10).focused($typing).panel().accessibilityIdentifier("vision-message")
-                    if !session.preview {
-                        Button {
-                            voiceOpen = true
-                            dictate()
-                        } label: {
-                            Label(voice.recording ? "Stop dictation" : "Dictate on this iPhone",
-                                  systemImage: voice.recording ? "stop.circle" : "mic")
-                                .frame(minHeight: 44)
-                        }.disabled(voice.requesting || (!voice.recording && !voice.transcript.isEmpty))
-                        if let notice = voice.notice { Text(notice).font(.footnote) }
-                        if !voice.transcript.isEmpty {
-                            Text(verbatim: voice.transcript).panel()
-                            if !voice.recording {
-                                HStack {
-                                    Button("Add to draft") {
-                                        draft.message += (draft.message.isEmpty ? "" : " ") + voice.transcript
-                                        voice.transcript = ""
-                                    }
-                                    Spacer()
-                                    Button("Discard dictation") { voice.transcript = "" }
-                                }.frame(minHeight: 44)
-                            }
-                        }
-                    }
-                    HStack {
-                        Button("Files (\(draft.fileIds.count))", systemImage: "paperclip") { files = true }.disabled(voice.recording)
-                        Spacer()
-                        Button("Send", systemImage: "arrow.up.circle.fill") { typing = false; confirm = true }
-                            .disabled(session.preview || loading || voice.recording || !voice.transcript.isEmpty || draft.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.message.utf16.count > 8000)
-                    }.frame(minHeight: 44)
-                    Text("Use the keyboard microphone to dictate. Review your words before sending.").font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            Jump(title: "Continue in full Vision", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
+        VStack(spacing: 0) {
+            transcript
+            composer
         }
+        .background(Color(uiColor: .systemBackground))
+        .navigationTitle(fresh ? "Vision" : title)
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if voiceOpen && !typing {
-                VoicePanel(voice: voice, speech: speech, readNew: $readNew, chat: chat,
-                           canDictate: canDictate, dictate: dictate, stop: { stopping = true })
+        .toolbar {
+            if fresh {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink { VisionLibrary() } label: { VisionMark(size: 30) }
+                        .accessibilityLabel("History, work and files").accessibilityIdentifier("vision-library")
+                }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { readNew.toggle(); if !readNew { speech.stop() } } label: {
+                    Image(systemName: readNew ? "speaker.wave.2.fill" : "speaker.slash")
+                }.accessibilityLabel(readNew ? "Mute spoken replies" : "Speak new replies")
+                Menu {
+                    NavigationLink("New conversation") { NewConversation() }
+                    NavigationLink("History, work and files") { VisionLibrary() }
+                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
+                    Jump(title: "Continue in full Vision", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
+                } label: { Image(systemName: "person.crop.circle") }.accessibilityLabel("Conversation options")
             }
         }
-        .toolbar {
-            Button(voiceOpen ? "Close voice" : "Voice", systemImage: voiceOpen ? "xmark" : "waveform") {
-                typing = false
-                if voiceOpen { silence() }
-                voiceOpen.toggle()
-            }
-            if typing { Button("Done") { typing = false } }
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
+        .fullScreenCover(isPresented: $voiceOpen, onDismiss: {
+            if uncertainVoice || chat?.busy == true { Task { await refresh() } }
+        }) {
+            VoiceRoom(thread: id, chat: $chat, uncertain: $uncertainVoice, update: apply)
         }
         .confirmationDialog("Stop this response? Work already in progress might still finish.", isPresented: $stopping) {
             Button("Stop request", role: .destructive) { Task { await cancelTurn() } }
@@ -300,7 +122,7 @@ struct Conversation: View {
         } message: { Text("Mode · \(chat?.connection?.mode.readable ?? ""). Direct mode can take actions. \(draft.fileIds.count) selected files.") }
         .task {
             active = true
-            if voiceMode { voiceOpen = true }
+            guard draft.threadId != id else { return }
             do {
                 if !session.preview, let data = try Vault.read(key) {
                     draft = try JSONDecoder().decode(VisionDraft.self, from: data)
@@ -308,14 +130,15 @@ struct Conversation: View {
                 await refresh()
             } catch { issue = "Couldn’t open your protected draft." }
         }
-        .task(id: chat?.busy) {
-            while chat?.busy == true && !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(voiceOpen && spoken != nil ? 2 : 5)) } catch { return }
+        .task(id: chat?.busy == true && !voiceOpen) {
+            while chat?.busy == true && !voiceOpen && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(spoken != nil ? 2 : 5)) } catch { return }
                 await refresh()
                 if issue != nil { break }
             }
         }
         .onChange(of: typing) { _, value in if value { speech.stop() } }
+        .onChange(of: session.locked) { _, locked in if locked { silence() } }
         .onChange(of: session.tab) { _, _ in silence() }
         .onChange(of: session.inFullView) { _, opened in if opened { silence() } }
         .onChange(of: readNew) { _, value in if !value { spoken = nil } }
@@ -328,6 +151,140 @@ struct Conversation: View {
         .onDisappear { active = false; silence() }
         .onChange(of: draft.message) { _, _ in saveChanges() }
         .onChange(of: draft.fileIds) { _, _ in saveChanges() }
+    }
+    private var transcript: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    if let issue { Text(issue).foregroundStyle(Ink.amber) }
+                    if uncertainVoice {
+                        Text("Voice request unconfirmed. Check the conversation before continuing.").foregroundStyle(Ink.amber)
+                        Button("Check conversation") { Task { await refresh() } }.frame(minHeight: 44)
+                    }
+                    if draft.requestId != nil {
+                        Text("Submission unconfirmed. Refresh this conversation before trying again.").foregroundStyle(Ink.amber)
+                        Text(verbatim: draft.message).textSelection(.enabled).panel()
+                        Button("Check submission") { Task { await refresh() } }.frame(minHeight: 44).disabled(loading)
+                        if checkedPending && chat?.canSend == true {
+                            Button("Retry original request") { confirm = true }.frame(minHeight: 44).disabled(loading)
+                        }
+                    }
+                    if let chat {
+                        if chat.historyLimited { Text("Most recent 100 turns") }
+                        if chat.turns.isEmpty && chat.canSend && draft.requestId == nil && !uncertainVoice {
+                            starters
+                        }
+                        ForEach(chat.turns) { turn in TurnCard(turn: turn) }
+                        ForEach(chat.briefs ?? []) { brief in
+                            Text(brief.label).font(.headline)
+                            Text(brief.answer ?? brief.status.readable)
+                            ForEach(brief.citations.indices, id: \.self) { i in
+                                let citation = brief.citations[i]
+                                Text(verbatim: citation.quote)
+                                if let path = citation.url, NativePolicy.destination(path) != nil { Jump(title: "View source", path: path) }
+                            }
+                        }
+                        if chat.busy && !chat.viewer && chat.turns.last?.managed != true && chat.analysisContext == nil {
+                            Button("Stop request", systemImage: "stop.fill") { stopping = true }.frame(minHeight: 44)
+                        } else if !chat.canSend {
+                            Jump(title: "Continue in full Vision", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
+                        }
+                    } else if loading {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                    } else {
+                        Jump(title: "Continue in full Vision", path: "/vision")
+                    }
+                    Color.clear.frame(height: 1).id("bottom")
+                        .onGeometryChange(for: Bool.self) { marker in
+                            (marker.bounds(of: .scrollView)?.maxY ?? 0) >= -16
+                        } action: { following = $0 }
+                }.padding(.horizontal, 18).padding(.top, 16)
+            }
+            .visionAnchor()
+            .scrollDismissesKeyboard(.interactively)
+            .refreshable { await refresh() }
+            .onChange(of: chat?.turns.last?.assistant_message) { _, _ in
+                if following { DispatchQueue.main.async { proxy.scrollTo("bottom", anchor: .bottom) } }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !following && chat?.turns.isEmpty == false {
+                    Button { proxy.scrollTo("bottom", anchor: .bottom) } label: {
+                        Image(systemName: "arrow.down").padding(12).background(.regularMaterial, in: Circle()).shadow(radius: 2)
+                    }.accessibilityLabel("Latest reply").padding()
+                }
+            }
+        }
+    }
+
+    private var starters: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VisionMark(size: 46)
+            Text("What’s on your mind?").font(.title.bold())
+            ForEach(["What needs my attention today?", "Prepare me for my next meeting.", "What am I waiting on?"], id: \.self) { prompt in
+                Button { draft.message = prompt; typing = true } label: {
+                    HStack { Text(prompt); Spacer(); Image(systemName: "arrow.up.left") }
+                        .padding().background(Ink.chatSurface, in: RoundedRectangle(cornerRadius: 18))
+                }.disabled(!draft.message.isEmpty || voice.recording)
+            }
+        }.padding(.vertical, 32)
+    }
+
+    private var composer: some View {
+        VStack(spacing: 8) {
+            if speech.running {
+                Button("Stop speaking", systemImage: "stop.fill") { speech.stop() }.frame(minHeight: 44)
+            } else if let issue = speech.issue { Text(issue).font(.footnote) }
+            if !voice.recording && chat != nil && draft.requestId == nil && !uncertainVoice {
+                Button {
+                    typing = false
+                    silence()
+                    voiceOpen = true
+                } label: {
+                    Label("Talk to Vision", systemImage: "waveform")
+                        .font(.subheadline.bold()).padding(.horizontal, 18).frame(minHeight: 44)
+                        .foregroundStyle(.white).background(Ink.chatAccent, in: Capsule())
+                }.disabled(voice.requesting || loading || !voice.transcript.isEmpty || chat?.busy == true)
+            }
+            if chat?.canSend == true && draft.requestId == nil && draft.threadId == id && !uncertainVoice {
+                if let context {
+                    Button("Include \(context.title)") {
+                        draft.message += "\n\(context.title) · \(context.detail) \(context.due ?? "")\n\(context.path)"
+                    }.frame(minHeight: 44)
+                }
+                if voice.recording { Label("Listening · Tap stop to edit", systemImage: "waveform").foregroundStyle(Ink.teal) }
+                if let notice = voice.notice { Text(notice).font(.footnote) }
+                if !voice.transcript.isEmpty {
+                    ScrollView { Text(verbatim: voice.transcript) }.frame(maxHeight: 80)
+                    if !voice.recording {
+                        HStack {
+                            Button("Add to draft") {
+                                draft.message += (draft.message.isEmpty ? "" : " ") + voice.transcript
+                                voice.transcript = ""
+                            }
+                            Spacer()
+                            Button("Discard dictation") { voice.transcript = "" }
+                        }.frame(minHeight: 44)
+                    }
+                }
+                if draft.message.utf16.count > 8000 { Text("Shorten your message to 8,000 characters.").foregroundStyle(Ink.amber) }
+                HStack(alignment: .bottom, spacing: 4) {
+                    Button { files = true } label: { Image(systemName: "paperclip").frame(width: 44,height: 44) }
+                        .disabled(voice.recording).accessibilityLabel("Files (\(draft.fileIds.count))")
+                        .overlay(alignment: .topTrailing) { if !draft.fileIds.isEmpty { Text("\(draft.fileIds.count)").font(.caption) } }
+                    TextField("Message Vision", text: $draft.message, axis: .vertical).focused($typing).lineLimit(1...6)
+                        .disabled(voice.recording).padding(.vertical, 11).accessibilityIdentifier("composer")
+                    Button(action: dictate) {
+                        Image(systemName: voice.recording ? "stop.circle.fill" : "mic").frame(width: 44,height: 44)
+                    }.disabled(!voice.recording && !canDictate).accessibilityLabel(voice.recording ? "Stop listening" : "Speak a request")
+                    Button { typing = false; confirm = true } label: {
+                        Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)).frame(width: 44,height: 44)
+                    }.disabled(session.preview || loading || voice.recording || voice.requesting || !voice.transcript.isEmpty ||
+                               draft.message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.message.utf16.count > 8000)
+                        .accessibilityLabel("Send request")
+                }.padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(Ink.chatSurface, in: RoundedRectangle(cornerRadius: 24))
+            }
+        }.padding(.horizontal, 12).padding(.vertical, 8).font(.body)
     }
     private var canDictate: Bool {
         !session.preview && draft.requestId == nil && draft.threadId == id && chat?.canSend == true &&
@@ -379,7 +336,7 @@ struct Conversation: View {
         if value.threads.contains(where: { $0.id == id }) || !value.turns.isEmpty { existing = true }
         if let pending = spoken, !value.busy {
             spoken = nil
-            if active, voiceOpen, readNew, !session.locked, !session.inFullView,
+            if active, !voiceOpen, readNew, !session.locked, !session.inFullView,
                UIApplication.shared.applicationState == .active,
                let answer = pending.response(in: value, threadID: id) {
                 speech.read(answer)
@@ -393,11 +350,11 @@ struct Conversation: View {
         loading = true
         defer { loading = false }
         do {
-            let query = fresh && !existing && draft.requestId == nil ? [] : [URLQueryItem(name: "thread", value: id)]
+            let query = fresh && !existing && draft.requestId == nil && !uncertainVoice ? [] : [URLQueryItem(name: "thread", value: id)]
             let value: Chat
             do {
                 value = try await session.get("/api/assistant/chat", query: query)
-            } catch DeskError.incompatible where fresh && draft.requestId != nil {
+            } catch DeskError.incompatible where fresh && (draft.requestId != nil || uncertainVoice) {
                 // A lost first POST may never have created the thread. Read the server list
                 // and permit only replay of the original immutable request identifier.
                 let latest: Chat = try await session.get("/api/assistant/chat")
@@ -407,6 +364,7 @@ struct Conversation: View {
             issue = nil
             apply(value)
             checkedPending = draft.requestId != nil
+            uncertainVoice = false
         } catch { silence(); issue = error.localizedDescription; chat = nil }
     }
     private func submit() async {
@@ -423,7 +381,7 @@ struct Conversation: View {
         }
         do {
             speech.stop()
-            if voiceOpen && readNew && replay == nil {
+            if readNew && replay == nil {
                 spoken = SpokenTurn(thread: id, request: payload.requestId)
             }
             let data = try await session.request("/api/assistant/chat", body: JSONEncoder().encode(payload))
@@ -436,9 +394,15 @@ struct Conversation: View {
 struct TurnCard: View {
     let turn: Chat.Turn
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: turn.user_message).panel(Ink.blue.opacity(0.12))
-            Label("Vision · " + turn.status.readable, systemImage: "diamond.circle").foregroundStyle(Ink.teal)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(verbatim: turn.user_message).padding(.horizontal, 16).padding(.vertical, 12)
+                .foregroundStyle(.white).background(Ink.chatAccent, in: RoundedRectangle(cornerRadius: 20))
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 36)
+            HStack {
+                VisionMark(size: 24)
+                Text("Vision").font(.subheadline.bold())
+                if turn.status != "completed" { Text(turn.status.readable).font(.subheadline).foregroundStyle(.secondary) }
+            }
             if let response = turn.assistant_message { Text(verbatim: response).textSelection(.enabled) }
             if let reason = turn.blocked_reason { Text(reason).foregroundStyle(Ink.amber) }
             if let review = turn.waiting_action_id { ReviewLink(id: review) }

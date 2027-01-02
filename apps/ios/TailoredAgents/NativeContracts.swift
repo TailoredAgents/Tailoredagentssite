@@ -70,6 +70,8 @@ struct WorkFeed: Decodable {
     let notifications: [Notice]
 }
 struct Chat: Decodable {
+    let voiceConversation: Bool?
+    var canTalk: Bool { voiceConversation == true && canSend }
     struct Thread: Decodable, Identifiable { let id, title: String }
     struct Connection: Decodable { let mode: String; let paused: Bool }
     struct Activity: Decodable { let label, status: String }

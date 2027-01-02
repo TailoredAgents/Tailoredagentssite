@@ -57,12 +57,15 @@ final class WorkspaceUITests: XCTestCase {
         company.tap()
         XCTAssertTrue(app.staticTexts["Thursday works for me."].waitForExistence(timeout: 5))
         control("desk-VISION").tap()
+        XCTAssertTrue(app.staticTexts["What’s on your mind?"].waitForExistence(timeout: 8))
+        saveScreenshot("Native Vision", app: app)
+        control("vision-library").tap()
         let chat = control("thread-00000000-0000-4000-8000-000000000001")
         XCTAssertTrue(chat.waitForExistence(timeout: 5))
-        saveScreenshot("Native Vision", app: app)
         chat.tap()
         XCTAssertTrue(app.staticTexts["Discuss intake."].waitForExistence(timeout: 5))
-        app.navigationBars.buttons["Voice"].tap()
+        saveScreenshot("Native Chat", app: app)
+        app.buttons["Talk to Vision"].tap()
         let read = app.buttons["Read reply"]
         XCTAssertTrue(read.waitForExistence(timeout: 8))
         read.tap()
@@ -72,6 +75,7 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertTrue(read.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Speaking"].exists)
         XCTAssertTrue(app.staticTexts["Output measured"].waitForExistence(timeout: 4))
+        app.buttons["End conversation"].tap()
         control("desk-Sales").tap()
         XCTAssertTrue(app.staticTexts["Intake automation"].waitForExistence(timeout: 5))
         control("desk-More").tap()
@@ -96,12 +100,15 @@ final class WorkspaceUITests: XCTestCase {
             let center = app.buttons["desk-VISION"]
             XCTAssertTrue(center.waitForExistence(timeout: 15))
             center.tap()
+            let library = app.descendants(matching: .any)["vision-library"]
+            XCTAssertTrue(library.waitForExistence(timeout: 10))
+            library.tap()
             let thread = app.descendants(matching: .any)["thread-00000000-0000-4000-8000-000000000001"]
             XCTAssertTrue(thread.waitForExistence(timeout: 10))
             thread.tap()
             let answer = app.staticTexts["Discuss intake."]
             XCTAssertTrue(answer.waitForExistence(timeout: 10))
-            app.navigationBars.buttons["Voice"].tap()
+            app.buttons["Talk to Vision"].tap()
             let read = app.buttons["Read reply"]
             XCTAssertTrue(read.waitForExistence(timeout: 10))
             read.tap()
@@ -118,10 +125,37 @@ final class WorkspaceUITests: XCTestCase {
                     print("VOICE_RESULT system speech mixer signal verified")
                 }
             }
-            XCTAssertTrue(answer.exists)
+            app.buttons["End conversation"].tap()
+            XCTAssertTrue(answer.waitForExistence(timeout: 8))
             XCTAssertFalse(app.buttons["Stop speaking"].exists)
             app.terminate()
         }
+    }
+
+    @MainActor
+    func testVoiceTurnsAndInterruption() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fictional-workspace", "-fictional-dialogue"]
+        app.launch()
+        func tap(_ label: String) {
+            let button = app.buttons[label]
+            XCTAssertTrue(button.waitForExistence(timeout: 12), label)
+            button.tap()
+        }
+        tap("desk-VISION")
+        tap("Talk to Vision")
+        tap("Start voice")
+        XCTAssertTrue(app.staticTexts["Speaking"].waitForExistence(timeout: 12))
+        tap("Interrupt")
+        let correction = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Thursday at 3 Eastern")).firstMatch
+        XCTAssertTrue(correction.waitForExistence(timeout: 12))
+        tap("Pause")
+        XCTAssertTrue(app.staticTexts["Paused"].waitForExistence(timeout: 6))
+        tap("End conversation")
+        XCTAssertTrue(app.staticTexts["Unsent — Jeffrey, review Thursday at 3 Eastern."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Jeffrey, please review the sample Tuesday at 2 Eastern. Unsent."].exists)
+        XCTAssertFalse(app.staticTexts["Listening"].exists)
     }
 
     @MainActor

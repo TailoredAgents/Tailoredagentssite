@@ -32,3 +32,20 @@ struct SpokenTurn {
         return turn.assistant_message
     }
 }
+
+
+// Require actual input and stable words. Never submit on error, noise or timeout.
+struct VoiceBoundary {
+    enum Decision { case listen, submit, pause }
+    private var words = ""
+    private var heard = false
+    private var lastChange: TimeInterval = 0
+    mutating func observe(_ text: String, level: Double, elapsed: TimeInterval, final: Bool = false) -> Decision {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if elapsed >= 50 || clean.utf16.count > 2000 { return .pause }
+        if level > 0.105 { heard = true; lastChange = elapsed }
+        if clean != words { words = clean; lastChange = elapsed }
+        guard heard && !clean.isEmpty else { return final || elapsed >= 12 ? .pause : .listen }
+        return final || elapsed - lastChange >= 1.15 ? .submit : .listen
+    }
+}

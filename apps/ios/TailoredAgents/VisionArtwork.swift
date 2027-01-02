@@ -1,13 +1,12 @@
 import SwiftUI
 
 enum VoicePhase: String {
-    case idle = "Ready", listening = "Listening", thinking = "Thinking"
+    case paused = "Paused", idle = "Ready", listening = "Listening", thinking = "Thinking"
     case preparing = "Preparing voice", speaking = "Speaking"
 }
 
 struct VisionEmblem: View {
     var active = false
-    var hero = false
 
     var body: some View {
         #if DEBUG || TA_INTERNAL
@@ -16,10 +15,10 @@ struct VisionEmblem: View {
             context.translateBy(x: size.width / 2, y: size.height / 2)
             context.scaleBy(x: unit, y: unit)
             context.translateBy(x: -50, y: -50)
-            Self.portrait(&context, lit: active, detailed: hero)
+            Self.portrait(&context, lit: active)
         }.accessibilityHidden(true)
         #else
-        Text("V").font(.system(size: hero ? 28 : 22, weight: .bold, design: .rounded))
+        Text("V").font(.system(size: 22, weight: .bold, design: .rounded))
             .foregroundStyle(active ? Ink.canvas : Ink.teal)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(active ? Ink.teal : Ink.pair(0x1b414b, 0xdaf5f2), in: Circle())
@@ -29,7 +28,7 @@ struct VisionEmblem: View {
     }
 
     #if DEBUG || TA_INTERNAL
-    private static func portrait(_ g: inout GraphicsContext, lit: Bool, detailed: Bool) {
+    private static func portrait(_ g: inout GraphicsContext, lit: Bool) {
         func poly(_ points: [CGFloat]) -> Path {
             var p = Path()
             p.move(to: CGPoint(x: points[0], y: points[1]))
@@ -67,7 +66,7 @@ struct VisionEmblem: View {
             facet([24,49,32,55,41,54,34,64,29,67], shade(0xfa4669,0x8f133b,50,67))
             facet([19,49,30,67,39,74,41,89,26,73,20,60], shade(0x338692,0x0c2435,48,85))
             facet([30,67,42,55,46,62,39,70,39,75], .color(ink(mirror ? 0xad1b41 : 0xe14561)))
-            if detailed {
+            if !mirror {
                 facet([23,58,31,69,37,75,37,78,28,70], .color(ink(0x79c3cc)))
                 facet([24,37,34,16,31,29], .color(ink(0xf89aa3)))
             }
@@ -77,6 +76,18 @@ struct VisionEmblem: View {
         g.fill(poly([38,74,46,72,50,73,54,72,62,74,50,76]), with: .color(ink(0x390d29)))
         g.fill(poly([42,76,58,76,54,79,46,79]), with: .color(ink(0xfd7180)))
         g.fill(poly([41,84,50,81,59,84,56,91,50,93,44,91]), with: shade(0xc93e5d,0x8b203f,81,92))
+        // Diffuse edge shadow and asymmetric specular light across the cheek and brow.
+        var metal = g
+        metal.clip(to: mask)
+        metal.fill(mask, with: .radialGradient(Gradient(colors: [.clear, .black.opacity(0.08), .black.opacity(0.52)]),
+            center: CGPoint(x: 39,y: 35), startRadius: 13, endRadius: 54))
+        metal.blendMode = .screen
+        for (x,y,r) in [(36.0,19.0,20.0),(33,56,10),(49,57,6),(47,84,8)] {
+            metal.fill(mask, with: .radialGradient(Gradient(colors: [ink(0xffb595).opacity(0.58),.clear]),
+                center: CGPoint(x: x,y: y), startRadius: 0, endRadius: r))
+        }
+        g.fill(poly([48,45,50,45,50,61,46,62]), with: shade(0x93314d,0xffb5a2,45,62))
+        g.fill(poly([50,45,53,52,56,62,50,64]), with: shade(0xac2949,0x660f29,48,64))
         let gem = poly([50,11,59,21,50,35,41,21])
         g.stroke(gem, with: .color(ink(0x472032)), lineWidth: 3)
         g.fill(gem, with: shade(0xfffcd0,0xff9b13,11,32))
@@ -90,72 +101,83 @@ struct VisionEmblem: View {
     #endif
 }
 
-struct VisionHalo: View {
-    var phase: VoicePhase = .idle
-    var meter: VoiceLevel?
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.scenePhase) private var scene
-    @Environment(\.colorScheme) private var scheme
+struct VoiceRing: View {
+    let meter: VoiceLevel
+    let phase: VoicePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let still = reduced || scene != .active || phase == .idle
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: still)) { clock in
-            let level = still ? 0 : meter?.read() ?? 0
-            let t = still ? 0 : clock.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 200 * .pi)
-            ZStack {
-                Canvas { g, size in
-                    Self.rings(&g, size: size, phase: phase, time: t, energy: level, dark: scheme == .dark)
-                }
-                VisionEmblem(active: phase == .speaking || phase == .listening, hero: true)
-                    .padding(0).scaleEffect(0.48)
+        let still = reduceMotion || phase == .paused || phase == .idle
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { timeline in
+            let now = timeline.date.timeIntervalSinceReferenceDate
+            let intensity = still ? 0 : meter.read()
+            Canvas { context, size in
+                draw(&context, size: size, time: still ? 0 : now.truncatingRemainder(dividingBy: 200 * .pi), level: intensity)
             }
-        }.aspectRatio(1, contentMode: .fit).accessibilityHidden(true)
+        }.opacity(phase == .paused ? 0.45 : 1)
     }
 
-    private static func rings(_ g: inout GraphicsContext, size: CGSize, phase: VoicePhase, time: Double, energy: Double, dark: Bool) {
-        let r = Double(min(size.width, size.height)) * 0.5
+    private func draw(_ g: inout GraphicsContext, size: CGSize, time: Double, level: Double) {
+        let r = min(size.width, size.height) / 2
+        let turn = 2 * Double.pi
         let t = time * (phase == .thinking ? 2 : 1)
-        let hue: Color = phase == .speaking ? .purple : .cyan
-        let light: Color = dark ? Color(red: 0.58, green: 1, blue: 1) : .teal
-        let colors = Gradient(colors: [light,hue,.blue,hue,light])
+        let glint = Color(red: 0.57, green: 1, blue: 1)
+        let blue = Color(red: 0.10, green: 0.36, blue: 1)
+        let accent = phase == .speaking ? Color(red: 0.64, green: 0.39, blue: 1) : .cyan
+        let color = Gradient(colors: [glint, accent, blue, accent, glint])
         g.translateBy(x: r, y: r)
-        let paint = GraphicsContext.Shading.conicGradient(colors, center: .zero, angle: .radians(-0.3 * t))
-        g.fill(Path(ellipseIn: CGRect(x: -r,y: -r,width: 2*r,height: 2*r)), with: .radialGradient(Gradient(colors: [hue.opacity(0.18),.blue.opacity(0.07),hue.opacity(0.1+0.15*energy),.clear]), center: .zero, startRadius: 0, endRadius: r))
-        if dark { g.blendMode = .plusLighter }
-        let circle = 2 * Double.pi
-        for (index, radius) in [0.52,0.81,0.966].enumerated() {
-            var marks = Path()
+        func point(_ angle: Double, _ radius: Double) -> CGPoint {
+            CGPoint(x: r * radius * cos(angle), y: r * radius * sin(angle))
+        }
+        func disc(_ radius: Double) -> Path {
+            Path(ellipseIn: CGRect(x: -r * radius, y: -r * radius, width: 2*r*radius, height: 2*r*radius))
+        }
+        g.fill(disc(1), with: .radialGradient(Gradient(colors: [blue.opacity(0.26), blue.opacity(0.05), accent.opacity(0.16 + level * 0.15), .clear]), center: .zero, startRadius: 0, endRadius: r))
+        g.blendMode = .plusLighter
+        let paint = GraphicsContext.Shading.conicGradient(color, center: .zero, angle: .radians(-t * 0.3))
+        for i in 0..<3 {
+            let radius = [0.38, 0.79, 0.94][i]
+            g.stroke(disc(radius), with: .color(.cyan.opacity(0.22)), lineWidth: 0.6)
             for j in 0..<4 {
-                let a = Double(j) * .pi/2 + t * (index == 1 ? -0.4 : 0.2)
+                let start = Double(j)*turn/4 + (i == 1 ? -0.4 : 0.2) * t
                 var arc = Path()
-                arc.addArc(center: .zero, radius: r * radius, startAngle: .radians(a), endAngle: .radians(a + (j % 2 == 0 ? 0.72 : 0.19)), clockwise: false)
-                marks.addPath(arc)
+                arc.addArc(center: .zero, radius: r*radius, startAngle: .radians(start), endAngle: .radians(start + (j.isMultiple(of: 2) ? 0.72 : 0.19)), clockwise: false)
+                g.stroke(arc, with: paint, lineWidth: i == 1 ? 1.6 : 0.9)
             }
-            g.stroke(marks, with: paint, lineWidth: index == 1 ? 1.5 : 0.8)
         }
-        var tick = Path()
-        for n in 0..<144 {
-            let angle = Double(n)*circle/144
-            let x: Double = cos(angle) * r
-            let y: Double = sin(angle) * r
-            let length = (n % 12 == 0 ? 0.06 : 0.02) + energy*0.06*pow(sin(7*angle+2*t),2)
-            tick.move(to: CGPoint(x: x*0.91, y: y*0.91))
-            tick.addLine(to: CGPoint(x: x*(0.91-length), y: y*(0.91-length)))
+        var ticks = Path()
+        for i in 0..<144 {
+            let a = Double(i) * turn/144
+            let height = (i.isMultiple(of: 12) ? 0.055 : 0.014) + level * 0.055 * pow(sin(7*a + 2*t), 2)
+            ticks.move(to: point(a, 0.9))
+            ticks.addLine(to: point(a, 0.9-height))
         }
-        g.stroke(tick, with: .color(light.opacity(0.66)), lineWidth: 0.75)
-        for n in 0..<20 {
-            let offset = Double(n)/19
-            var trace = Path()
-            for i in 0...144 {
-                let a = Double(i)*circle/144
-                let primary = sin(3*a + 1.4*t + 3*offset) + 0.52*cos(5*a - t + 5*offset)
-                let fine = sin(9*a + 2*t + 1.8*offset) + 0.4*cos(13*a - 3*t)
-                let distance: Double = r*(0.594 + 0.106*offset + (0.045 + energy*0.03)*primary + (0.014+energy*0.02)*fine)
-                let point = CGPoint(x: distance*cos(a), y: distance*sin(a))
-                if i == 0 { trace.move(to: point) } else { trace.addLine(to: point) }
+        g.stroke(ticks, with: .color(glint.opacity(0.6)), lineWidth: 0.9)
+
+        // Layer continuous polar curves. Their crests drift through one another as
+        // microphone energy or a spoken syllable expands the band.
+        for i in 0..<28 {
+            let u = Double(i)/27
+            var wave = Path()
+            for j in 0..<181 {
+                let a = Double(j)*turn/180
+                let crest = sin(3*a + t*1.4 + u*3) + 0.55*cos(5*a - t + u*5)
+                let ripple = sin(9*a + 2*t + u*1.8) + 0.42*cos(13*a - 3*t)
+                let radius = 0.55 + u*0.1 + crest*(0.06 + level*0.044) + ripple*(0.016 + level*0.02)
+                let p = point(a, radius)
+                if j == 0 { wave.move(to: p) } else { wave.addLine(to: p) }
             }
-            g.opacity = n % 6 == 0 ? 0.94 : 0.31
-            g.stroke(trace, with: paint, lineWidth: n % 6 == 0 ? 1.1 : 0.65)
+            var layer = g
+            layer.opacity = i.isMultiple(of: 9) ? 0.9 : 0.32
+            layer.stroke(wave, with: paint, lineWidth: i.isMultiple(of: 9) ? 1.3 : 0.6)
+        }
+        for i in -6...6 {
+            let x = Double(i)
+            let peak = cos(x * 0.23)
+            let signal = abs(sin(1.8*x + t*3)) * (0.008 + level*0.16)
+            let h = r * (0.018 + peak * (signal + 0.055))
+            let bar = CGRect(x: x*r*0.038-r*0.009, y: -h, width: r*0.018, height: h*2)
+            g.fill(Path(roundedRect: bar, cornerRadius: 3), with: .color(glint))
         }
     }
 }
