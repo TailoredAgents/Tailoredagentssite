@@ -175,9 +175,16 @@ private struct CommunicationReceipts: View {
                 Text("All channels").tag("")
                 ForEach(Set(rows.map(\.channel)).sorted(), id: \.self) { Text(verbatim: $0).tag($0) }
             }.pickerStyle(.menu).frame(minHeight: 44)
-            TextField("Find a reference or status", text: $search)
-                .textFieldStyle(.roundedBorder).autocorrectionDisabled()
-                .textInputAutocapitalization(.never).submitLabel(.done).frame(minHeight: 44)
+            HStack {
+                TextField("Find a reference or status", text: $search)
+                    .textFieldStyle(.roundedBorder).autocorrectionDisabled()
+                    .textInputAutocapitalization(.never).submitLabel(.done).frame(minHeight: 44)
+                if !search.isEmpty {
+                    Button { search = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Clear receipt search")
+                }
+            }
             let matches = rows.filter { $0.matches(channel: channel, query: search) }
             if matches.isEmpty { Text("No matching receipts in this list.") }
             ForEach(matches) { row in
@@ -189,6 +196,7 @@ private struct CommunicationReceipts: View {
                     Text("Reference " + row.reference).font(.caption.monospaced()).textSelection(.enabled)
                     if row.pendingEmail, session.workActor?.eligible == true {
                         Button("Review draft") { selected = row.id }.frame(minHeight: 44)
+                            .accessibilityIdentifier("receipt-review-" + row.reference)
                     }
                 }.panel()
             }

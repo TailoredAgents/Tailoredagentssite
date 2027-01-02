@@ -93,6 +93,7 @@ struct VoiceRoom: View {
                 }.buttonStyle(.plain)
                     .accessibilityLabel(speech.running ? (loop == nil ? "Stop speaking" : "Interrupt") : "Resume")
                     .disabled(!speech.running && (phase != .paused || !available || !started))
+                    .accessibilityHidden(!speech.running && (phase != .paused || !available || !started))
                 Text(phase.rawValue).font(.system(.title, design: .rounded, weight: .semibold))
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -297,7 +298,8 @@ struct VoiceRoom: View {
                 (sample == 0 ? "I’m preparing a handoff for Jeffrey. Give me one plain-English sentence confirming review the sample Tuesday at 2 Eastern and leave it unsent" : "Move it to Thursday at 3 and shorten it")
             userLine = line
             _ = gate.observe(line, level: 0.4, elapsed: 0)
-            try await Task.sleep(for: .milliseconds(1200))
+            // Give the simulator time to inspect Listening before injecting silence.
+            try await Task.sleep(for: .seconds(3))
             sample += 1
             return gate.observe(line, level: 0, elapsed: 1.2) == .submit ? line : nil
         }

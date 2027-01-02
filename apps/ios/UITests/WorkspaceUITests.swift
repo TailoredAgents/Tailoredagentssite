@@ -56,12 +56,13 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Approve and send email"].exists)
         let search = app.textFields["Find a reference or status"]
         search.tap()
-        search.typeText("00000008")
+        search.typeText("00000008\n")
         XCTAssertTrue(app.staticTexts["Mail accepted · Delivery unconfirmed"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Review draft"].exists)
+        let pending = "receipt-review-00000000-0000-4000-8000-000000000007"
+        XCTAssertFalse(app.descendants(matching: .any)[pending].exists)
         XCTAssertFalse(app.staticTexts["Delivered"].exists)
-        search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "\n")
-        tap("Review draft")
+        tap("Clear receipt search")
+        tap(pending)
         XCTAssertTrue(app.staticTexts["guest@example.test"].waitForExistence(timeout: 10))
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.staticTexts["Receipts unavailable. Check your Vision connection and access before trying again."].waitForExistence(timeout: 10))
@@ -246,7 +247,9 @@ final class WorkspaceUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Speaking"].exists)
         XCTAssertFalse(app.buttons["Resume"].exists)
         tap("Back to chat")
-        tap("Review draft")
+        let review = app.descendants(matching: .any).matching(identifier: "chat-review-00000000-0000-4000-8000-000000000007").firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 12))
+        review.tap()
         XCTAssertTrue(app.staticTexts["Needs your review"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.staticTexts["guest@example.test"].exists)
         XCTAssertFalse(app.staticTexts["Listening"].exists)
@@ -354,13 +357,15 @@ final class WorkspaceUITests: XCTestCase {
             XCTAssertTrue(library.waitForExistence(timeout: 10))
             library.tap()
             tap("My Work")
-            reveal(app.buttons["Review draft"])
-            tap("Review draft")
+            let review = app.descendants(matching: .any).matching(identifier: "work-review-00000000-0000-4000-8000-000000000007").firstMatch
+            XCTAssertTrue(review.waitForExistence(timeout: 10))
+            reveal(review)
+            review.tap()
             XCTAssertTrue(app.staticTexts["Needs your review"].waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["sales@example.test"].exists)
             XCTAssertTrue(app.staticTexts["guest@example.test"].exists)
             XCTAssertTrue(app.staticTexts["archive@example.test"].exists)
-            let consent = app.switches["review-consent"]
+            let consent = app.switches["review-consent"].firstMatch
             reveal(consent)
             let approve = app.buttons["Approve and send email"]
             XCTAssertFalse(approve.isEnabled)

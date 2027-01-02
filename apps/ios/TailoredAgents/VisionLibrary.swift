@@ -82,7 +82,10 @@ struct WorkSection: View {
                     NavigationLink(job.title) { Conversation(id: job.threadId, title: job.title) }.frame(minHeight: 44)
                     Text(job.status.readable).foregroundStyle(job.status == "completed" ? Ink.green : Ink.amber)
                     if let reason = job.reason { Text(reason) }
-                    if let id = job.reviewID { ReviewLink(id: id) }
+                    if let id = job.reviewID {
+                        ReviewLink(id: id)
+                            .accessibilityIdentifier((reviewsOnly ? "home-review-" : "work-review-") + id)
+                    }
                     if !reviewsOnly {
                         ForEach(job.plan ?? []) { step in
                             Text(step.label + " · " + step.status.readable).font(.subheadline)

@@ -115,7 +115,7 @@ struct Conversation: View {
                         else { setup = .voice }
                     } label: {
                         Image(systemName: "phone.fill")
-                            .font(.system(size: 17, weight: .medium)).foregroundStyle(Ink.teal)
+                            .font(.system(size: 18)).foregroundStyle(Ink.teal)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .accessibilityLabel("Talk to Vision")
@@ -125,9 +125,9 @@ struct Conversation: View {
                 }
             }
         }
-        .confirmationDialog("Use Vision on this iPhone?", isPresented: Binding(
+        .alert("Use Vision on this iPhone?", isPresented: Binding(
             get: { setup != nil }, set: { if !$0 { setup = nil } }
-        ), titleVisibility: .visible, presenting: setup) { choice in
+        ), presenting: setup) { choice in
             Button(choice == .voice ? "Allow and talk" : "Allow chat") {
                 Task { await connect(choice == .voice) }
             }
@@ -513,7 +513,9 @@ struct TurnCard: View {
                     .environment(\.openURL, OpenURLAction { _ in .discarded })
             }
             if let reason = turn.blocked_reason { Text(reason).foregroundStyle(Ink.amber) }
-            if let review = turn.waiting_action_id { ReviewLink(id: review) }
+            if let review = turn.waiting_action_id {
+                ReviewLink(id: review).accessibilityIdentifier("chat-review-" + review)
+            }
             if let activity = turn.activity, !activity.isEmpty {
                 DisclosureGroup("Activity") {
                     ForEach(activity.indices, id: \.self) { index in
