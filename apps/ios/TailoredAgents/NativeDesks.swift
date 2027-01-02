@@ -211,24 +211,29 @@ struct DirectoryPage: View {
                     if lockError { Text("Device authentication was not completed.") }
                 }
                 Group {
-                    Button("Sign out of Vision", role: .destructive) { confirmSignOut = true }
-                        .disabled(signingOut).frame(minHeight: 44)
-                        .confirmationDialog("End this dashboard session? Mail stays signed in separately.", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                            Button("Sign out", role: .destructive) {
-                                signingOut = true
-                                Task {
-                                    do { try await session.signOut() }
-                                    catch { signOutIssue = true; await session.activate() }
-                                    signingOut = false
-                                }
-                            }
-                        }
+                    Button(role: .destructive) { confirmSignOut = true } label: {
+                        Text("Sign out of Vision")
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }.disabled(signingOut)
                     if signOutIssue { Text("Sign-out unconfirmed. Check your dashboard account.").foregroundStyle(Ink.amber) }
                 }
                 Jump(title: "Dashboard account", path: "/dashboard")
                 Button("Advanced Vision tools on the web") { session.close(nil) }.frame(minHeight: 44)
             }
         }.searchable(text: $search, prompt: "Find a workspace")
+        // Keep the confirmation attached to the page, independent of lazy rows.
+        .alert("End this dashboard session?", isPresented: $confirmSignOut) {
+            Button("Sign out", role: .destructive) {
+                signingOut = true
+                Task {
+                    do { try await session.signOut() }
+                    catch { signOutIssue = true; await session.activate() }
+                    signingOut = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Mail stays signed in separately.") }
     }
 }
 

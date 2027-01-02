@@ -401,12 +401,15 @@ final class WorkspaceUITests: XCTestCase {
         more.tap()
         let signOut = app.buttons["Sign out of Vision"]
         for _ in 0..<5 {
-            if signOut.isHittable { break }
+            if signOut.exists && signOut.isHittable && signOut.frame.maxY < more.frame.minY { break }
             app.swipeUp()
         }
         XCTAssertTrue(app.descendants(matching: .any)["module-finance"].exists)
+        XCTAssertTrue(signOut.isHittable)
         signOut.tap()
-        app.buttons["Sign out"].tap()
+        let confirm = app.alerts.buttons["Sign out"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        confirm.tap()
         XCTAssertTrue(app.navigationBars["Vision"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["desk-More"].exists)
         app.terminate()
