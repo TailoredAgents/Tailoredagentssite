@@ -44,7 +44,7 @@ jobs:
           if [[ -d "$result" ]]; then
             xcrun xcresulttool get test-results summary --path "$result"
           fi
-      - name: Export only the two fictional workspace previews
+      - name: Export only the fictional workspace previews
         if: always()
         run: |
           result=apps/ios/build/SimulatorTests.xcresult
@@ -57,7 +57,7 @@ jobs:
               if "testNativeWorkspaceLaunch" not in test.get("testIdentifier", ""):
                   continue
               for item in test["attachments"]:
-                  for name in ("Native Home", "Native Vision"):
+                  for name in ("Native Home", "Native Vision", "Native Speaking"):
                       if item.get("suggestedHumanReadableName", "").replace("_", " ").startswith(name):
                           shutil.copyfile(root / item["exportedFileName"], f"apps/ios/build/{name}.png")
           PY

@@ -68,6 +68,7 @@ final class WorkspaceController: UIViewController {
         page.view.removeFromSuperview()
         page.removeFromParent()
         self.visible = nil
+        session.inFullView = false
         host.view.accessibilityElementsHidden = false
         host.view.isHidden = false
         UIAccessibility.post(notification: .screenChanged, argument: nil)
@@ -96,6 +97,7 @@ final class WorkspaceController: UIViewController {
         hidePage()
         view.endEditing(true)
         visible = tab
+        session.inFullView = true
         host.view.isHidden = true
         host.view.accessibilityElementsHidden = true
         embed(page)

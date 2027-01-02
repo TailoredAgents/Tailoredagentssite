@@ -168,12 +168,9 @@ private struct WorkspaceDock: View {
                 } label: {
                     VStack(spacing: 4) {
                         if center {
-                            Text("V").font(.system(size: 22, weight: .bold, design: .rounded))
-                                .foregroundStyle(active ? Ink.canvas : Ink.teal)
-                                .frame(width: 54, height: 54)
-                                .background(active ? Ink.teal : Ink.pair(0x1b414b, 0xdaf5f2), in: Circle())
-                                .overlay(Circle().stroke(Ink.teal, lineWidth: 1.2))
-                                .shadow(color: Ink.teal.opacity(active ? 0.26 : 0.10), radius: 8)
+                            VisionEmblem(active: active)
+                                .frame(width: 56, height: 56)
+                                .shadow(color: Ink.teal.opacity(active ? 0.45 : 0.17), radius: 7)
                         } else {
                             Image(systemName: desk.icon).font(.system(size: 21, weight: active ? .semibold : .regular))
                                 .symbolVariant(active ? .fill : .none).frame(height: 30)

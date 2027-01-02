@@ -88,6 +88,34 @@ enum PolicyTests {
         let state = try! JSONDecoder().decode(Chat.self, from: Data(json.utf8))
         draft.reconcile(state)
         precondition(draft.message.isEmpty && draft.requestId == nil && state.busy && !state.canSend)
+        let silence = [Float](repeating: 0, count: 512)
+        let pulse = (0..<512).map { Float(sin(Double($0) * 0.19) * 0.2) }
+        precondition(silence.withUnsafeBufferPointer(VisionSignal.rms) == 0)
+        let rms = pulse.withUnsafeBufferPointer(VisionSignal.rms)
+        precondition(rms > 0.13 && rms < 0.15)
+        var signal = VisionSignal()
+        signal.update(rms: rms, duration: 0.05)
+        let attack = signal.energy
+        signal.update(rms: 0, duration: 0.05)
+        precondition(attack > 0.6 && signal.energy < attack && signal.energy > 0.35)
+        signal.update(rms: 0, duration: 1)
+        precondition(signal.energy < 0.001)
+        let intent = SpokenTurn(thread: pushId, request: sent.requestId)
+        precondition(intent.response(in: state, threadID: pushId) == nil)
+        let done = json.replacingOccurrences(of: #""status":"queued""#, with: #""status":"completed","assistant_message":"First answer""#)
+        let answered = try! JSONDecoder().decode(Chat.self, from: Data(done.utf8))
+        precondition(intent.response(in: answered, threadID: pushId) == "First answer")
+        precondition(intent.response(in: answered, threadID: "another") == nil)
+        draft.message = "And the second meeting?"
+        let followUp = draft.prepare()!
+        precondition(followUp.threadId == sent.threadId && followUp.requestId != sent.requestId)
+        let second = SpokenTurn(thread: followUp.threadId, request: followUp.requestId)
+        precondition(second.response(in: answered, threadID: pushId) == nil)
+        let later = done.replacingOccurrences(of: sent.requestId, with: followUp.requestId)
+            .replacingOccurrences(of: "First answer", with: "Next answer")
+        let next = try! JSONDecoder().decode(Chat.self, from: Data(later.utf8))
+        precondition(second.response(in: next, threadID: pushId) == "Next answer")
+        precondition(intent.response(in: next, threadID: pushId) == nil)
         let rows = ["false", "true", "null"].map { blocked in
             #"{"id":"\#(blocked)","source_name":"Example","status":"new","original_text":"Example","contact_blocked":\#(blocked),"score":90,"qualification_status":"completed","qualification":{"category":"software_integration","evidence":"Example","title":"Test"},"receipts":[]}"#
         }.joined(separator: ",")

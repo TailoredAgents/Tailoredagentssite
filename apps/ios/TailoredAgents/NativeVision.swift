@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFAudio
 
 struct VisionPage: View {
     @EnvironmentObject var session: NativeSession
@@ -7,9 +8,9 @@ struct VisionPage: View {
     var body: some View {
         DeskPage(title: "Vision") {
             VStack(spacing: 8) {
-                Text("V").font(.system(size: 29, weight: .bold, design: .rounded)).foregroundStyle(Ink.teal)
-                    .frame(width: 68, height: 68).background(Ink.teal.opacity(0.10), in: Circle())
-                    .overlay(Circle().stroke(Ink.teal)).accessibilityHidden(true)
+                NavigationLink { NewConversation(voiceMode: true) } label: {
+                    VisionHalo().frame(width: 148, height: 148)
+                }.buttonStyle(.plain).accessibilityLabel("Talk to Vision")
                 Text("How can I help?").font(.title2.bold())
             }.frame(maxWidth: .infinity)
             Picker("Workspace", selection: $section) {
@@ -150,10 +151,11 @@ struct ReviewLink: View {
 struct NewConversation: View {
     var context: Agenda.Entry?
     @EnvironmentObject var session: NativeSession
+    var voiceMode = false
     @State private var id: String?
     var body: some View {
         Group {
-            if let id { Conversation(id: id, title: "New conversation", fresh: true, context: context) }
+            if let id { Conversation(id: id, title: "New conversation", fresh: true, context: context, voiceMode: voiceMode) }
             else { ProgressView() }
         }.task {
             let key = session.draftKey + "new"
@@ -170,6 +172,13 @@ struct Conversation: View {
     var fresh = false
     var context: Agenda.Entry?
     @EnvironmentObject var session: NativeSession
+    var voiceMode = false
+    @State private var voiceOpen = false
+    @State private var spoken: SpokenTurn?
+    @State private var readNew = false
+    @State private var stopping = false
+    @State private var active = false
+    @StateObject private var speech = VisionPlayback()
     @State private var chat: Chat?
     @State private var draft = VisionDraft(threadId: "")
     @State private var issue: String?
@@ -216,8 +225,8 @@ struct Conversation: View {
                         .lineLimit(2...10).focused($typing).panel().accessibilityIdentifier("vision-message")
                     if !session.preview {
                         Button {
-                            if voice.recording { voice.stop() }
-                            else { Task { await voice.start() } }
+                            voiceOpen = true
+                            dictate()
                         } label: {
                             Label(voice.recording ? "Stop dictation" : "Dictate on this iPhone",
                                   systemImage: voice.recording ? "stop.circle" : "mic")
@@ -250,9 +259,23 @@ struct Conversation: View {
             Jump(title: "Continue in full Vision", path: fresh && !existing ? "/vision" : "/vision?thread=" + id)
         }
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if voiceOpen && !typing {
+                VoicePanel(voice: voice, speech: speech, readNew: $readNew, chat: chat,
+                           canDictate: canDictate, dictate: dictate, stop: { stopping = true })
+            }
+        }
         .toolbar {
+            Button(voiceOpen ? "Close voice" : "Voice", systemImage: voiceOpen ? "xmark" : "waveform") {
+                typing = false
+                if voiceOpen { silence() }
+                voiceOpen.toggle()
+            }
             if typing { Button("Done") { typing = false } }
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.disabled(loading)
+        }
+        .confirmationDialog("Stop this response? Work already in progress might still finish.", isPresented: $stopping) {
+            Button("Stop request", role: .destructive) { Task { await cancelTurn() } }
         }
         .sheet(isPresented: $files) {
             NavigationStack {
@@ -276,6 +299,8 @@ struct Conversation: View {
             Button("Send to Vision") { Task { await submit() } }
         } message: { Text("Mode · \(chat?.connection?.mode.readable ?? ""). Direct mode can take actions. \(draft.fileIds.count) selected files.") }
         .task {
+            active = true
+            if voiceMode { voiceOpen = true }
             do {
                 if !session.preview, let data = try Vault.read(key) {
                     draft = try JSONDecoder().decode(VisionDraft.self, from: data)
@@ -285,18 +310,56 @@ struct Conversation: View {
         }
         .task(id: chat?.busy) {
             while chat?.busy == true && !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                do { try await Task.sleep(for: .seconds(voiceOpen && spoken != nil ? 2 : 5)) } catch { return }
                 await refresh()
                 if issue != nil { break }
             }
         }
-        .onChange(of: session.tab) { _, _ in voice.stop() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            if voice.recording { voice.stop() }
+        .onChange(of: typing) { _, value in if value { speech.stop() } }
+        .onChange(of: session.tab) { _, _ in silence() }
+        .onChange(of: session.inFullView) { _, opened in if opened { silence() } }
+        .onChange(of: readNew) { _, value in if !value { spoken = nil } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in silence() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in silence() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { note in
+            if let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+               reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { silence() }
         }
-        .onDisappear { voice.stop() }
+        .onDisappear { active = false; silence() }
         .onChange(of: draft.message) { _, _ in saveChanges() }
         .onChange(of: draft.fileIds) { _, _ in saveChanges() }
+    }
+    private var canDictate: Bool {
+        !session.preview && draft.requestId == nil && draft.threadId == id && chat?.canSend == true &&
+            !voice.requesting && voice.transcript.isEmpty && !loading
+    }
+    private func dictate() {
+        if voice.recording { voice.stop(); return }
+        guard canDictate else { return }
+        speech.stop()
+        typing = false
+        Task { await voice.start() }
+    }
+    private func silence() {
+        spoken = nil
+        readNew = false
+        speech.stop()
+        voice.stop()
+    }
+    private func cancelTurn() async {
+        guard !session.preview, !loading, let chat, chat.busy, !chat.viewer,
+              let last = chat.turns.last, last.managed != true, chat.analysisContext == nil else { return }
+        silence()
+        loading = true
+        defer { loading = false }
+        do {
+            let body = ["operation":"stop", "threadId":id, "requestId":last.id]
+            let data = try await session.request("/api/assistant/chat", body: JSONEncoder().encode(body))
+            apply(try JSONDecoder().decode(Chat.self, from: data))
+        } catch {
+            self.chat = nil
+            issue = "Stop unconfirmed. Refresh the conversation to check its status."
+        }
     }
     private func persist() throws {
         guard !session.preview, session.person != nil, draft.threadId == id else { return }
@@ -314,6 +377,14 @@ struct Conversation: View {
     private func apply(_ value: Chat) {
         chat = value
         if value.threads.contains(where: { $0.id == id }) || !value.turns.isEmpty { existing = true }
+        if let pending = spoken, !value.busy {
+            spoken = nil
+            if active, voiceOpen, readNew, !session.locked, !session.inFullView,
+               UIApplication.shared.applicationState == .active,
+               let answer = pending.response(in: value, threadID: id) {
+                speech.read(answer)
+            }
+        }
         draft.reconcile(value)
         saveChanges()
     }
@@ -336,7 +407,7 @@ struct Conversation: View {
             issue = nil
             apply(value)
             checkedPending = draft.requestId != nil
-        } catch { issue = error.localizedDescription; chat = nil }
+        } catch { silence(); issue = error.localizedDescription; chat = nil }
     }
     private func submit() async {
         guard !loading, !session.preview, chat?.canSend == true else { return }
@@ -351,10 +422,14 @@ struct Conversation: View {
             return
         }
         do {
+            speech.stop()
+            if voiceOpen && readNew && replay == nil {
+                spoken = SpokenTurn(thread: id, request: payload.requestId)
+            }
             let data = try await session.request("/api/assistant/chat", body: JSONEncoder().encode(payload))
             issue = nil
             apply(try JSONDecoder().decode(Chat.self, from: data))
-        } catch { issue = DeskError.uncertain.localizedDescription }
+        } catch { spoken = nil; issue = DeskError.uncertain.localizedDescription }
     }
 }
 

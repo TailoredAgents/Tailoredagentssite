@@ -190,6 +190,60 @@
 			<key>fileRef</key>
 			<string>6E8AA0F92B575B20E905AEDF</string>
 		</dict>
+		<key>2657221D3003B9E9508347D1</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>VisionSignal.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>439FE67D268B3C37C02F4780</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>2657221D3003B9E9508347D1</string>
+		</dict>
+		<key>2C5CC42A798A5EDF7DCDB185</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>VisionVoice.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>E0CDDF47121E06D4EA8EDBE2</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>2C5CC42A798A5EDF7DCDB185</string>
+		</dict>
+		<key>FC1B62AB345BA9AA15525E59</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXFileReference</string>
+			<key>lastKnownFileType</key>
+			<string>sourcecode.swift</string>
+			<key>path</key>
+			<string>VisionArtwork.swift</string>
+			<key>sourceTree</key>
+			<string>&lt;group&gt;</string>
+		</dict>
+		<key>79AD8DA87ADC1B7DEB6CD0FA</key>
+		<dict>
+			<key>isa</key>
+			<string>PBXBuildFile</string>
+			<key>fileRef</key>
+			<string>FC1B62AB345BA9AA15525E59</string>
+		</dict>
 		<key>88A8701101B26C6A9F57F73D</key>
 		<dict>
 			<key>isa</key>
@@ -336,6 +390,9 @@
 				<string>55FF220C210D2269A80DB598</string>
 				<string>0297DAC56C414FE6E0BDC8B0</string>
 				<string>6E8AA0F92B575B20E905AEDF</string>
+				<string>2657221D3003B9E9508347D1</string>
+				<string>2C5CC42A798A5EDF7DCDB185</string>
+				<string>FC1B62AB345BA9AA15525E59</string>
 				<string>88A8701101B26C6A9F57F73D</string>
 				<string>C6650571ACADCCCCE628CD81</string>
 				<string>21361330423B76F7C777DBDE</string>
@@ -408,6 +465,9 @@
 				<string>086D9E1488BCC5DD6BEF5A7A</string>
 				<string>9A5A2940B4E058022D841739</string>
 				<string>FBCE977DA55D988EE125D8B3</string>
+				<string>439FE67D268B3C37C02F4780</string>
+				<string>E0CDDF47121E06D4EA8EDBE2</string>
+				<string>79AD8DA87ADC1B7DEB6CD0FA</string>
 				<string>172AEC5CDA87D7A331D183D1</string>
 				<string>B7859B88F9CDD6FA233A7322</string>
 				<string>09007AAD85FB924FBC3E1D9C</string>
@@ -492,11 +552,13 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>4</string>
+				<string>5</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
 				<string>disabled</string>
+				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
+				<string>$(inherited) $(TA_INTERNAL_FLAGS)</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>1</string>
 				<key>SUPPORTED_PLATFORMS</key>
@@ -563,11 +625,13 @@
 				<key>CODE_SIGN_STYLE</key>
 				<string>Automatic</string>
 				<key>CURRENT_PROJECT_VERSION</key>
-				<string>4</string>
+				<string>5</string>
 				<key>MARKETING_VERSION</key>
 				<string>1.1.0</string>
 				<key>TA_APNS_ENVIRONMENT</key>
 				<string>disabled</string>
+				<key>SWIFT_ACTIVE_COMPILATION_CONDITIONS</key>
+				<string>$(inherited) $(TA_INTERNAL_FLAGS)</string>
 				<key>TARGETED_DEVICE_FAMILY</key>
 				<string>1</string>
 				<key>SUPPORTED_PLATFORMS</key>

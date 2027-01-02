@@ -9,6 +9,7 @@ final class NativeDictation: ObservableObject {
     @Published var requesting = false
     @Published var transcript = ""
     @Published var notice: String?
+    private(set) var meter = VoiceLevel()
     private let engine = AVAudioEngine()
     private var recognition: SFSpeechRecognitionTask?
     private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -48,7 +49,8 @@ final class NativeDictation: ObservableObject {
             stream.requiresOnDeviceRecognition = true
             stream.shouldReportPartialResults = true
             request = stream
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in stream.append(buffer) }
+            meter = VoiceLevel()
+            input.installTap(onBus: 0, bufferSize: 1024, format: format, block: Self.receive(stream, meter))
             installed = true
             engine.prepare()
             try engine.start()
@@ -71,6 +73,13 @@ final class NativeDictation: ObservableObject {
         } catch {
             stop()
             notice = "Couldn’t start the microphone. Try keyboard dictation."
+        }
+    }
+
+    nonisolated private static func receive(_ stream: SFSpeechAudioBufferRecognitionRequest, _ meter: VoiceLevel) -> AVAudioNodeTapBlock {
+        { buffer, _ in
+            meter.sample(buffer)
+            stream.append(buffer)
         }
     }
 

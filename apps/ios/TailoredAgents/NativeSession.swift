@@ -62,6 +62,7 @@ final class NativeSession: NSObject, ObservableObject, WKHTTPCookieStoreObserver
     @Published var error: String?
     @Published var tab: Desk = .home
     @Published var locked = false
+    @Published var inFullView = false
     @Published var checking = true
     @Published var epoch = UUID()
     var close: (URL?) -> Void = { _ in }
